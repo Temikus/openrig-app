@@ -1,4 +1,5 @@
 import AppKit
+import RigDomain
 import RigModel
 import ServiceManagement
 import SwiftUI
@@ -42,6 +43,10 @@ struct GeneralSettings: View {
                     ForEach(AppSettings.Appearance.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                Picker("Terminal theme", selection: $settings.terminalTheme) {
+                    ForEach(TerminalThemeChoice.all) { Text($0.title).tag($0) }
+                }
+                .help("Match Appearance uses Solarized Light when the app is light, and Solarized Dark when it's dark.")
             }
         }
         .settingsForm()
