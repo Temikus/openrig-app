@@ -82,13 +82,19 @@ public enum TerminalThemeChoice: Hashable, Sendable, Identifiable {
 
     public var id: String { rawValue }
 
+    /// Nothing saved, or a theme that's gone, reads as OpenRig Dark: the tiles' look before themes, so an update
+    /// changes no one's terminals until they pick.
     public init(rawValue: String?) {
-        guard let rawValue, rawValue != "match", TerminalTheme.named(rawValue) != nil else {
+        if rawValue == "match" {
             self = .matchAppearance
-            return
+        } else if let rawValue, TerminalTheme.named(rawValue) != nil {
+            self = .theme(rawValue)
+        } else {
+            self = .default
         }
-        self = .theme(rawValue)
     }
+
+    public static let `default` = TerminalThemeChoice.theme(TerminalTheme.openRigDark.id)
 
     /// What Settings saves.
     public var rawValue: String {

@@ -33,8 +33,11 @@ import Testing
             #expect(TerminalThemeChoice(rawValue: choice.rawValue) == choice)
         }
         #expect(TerminalThemeChoice.all.count == 11)
-        #expect(TerminalThemeChoice(rawValue: nil) == .matchAppearance, "never set: the default")
-        #expect(TerminalThemeChoice(rawValue: "no-such-theme") == .matchAppearance, "a removed theme")
+        // Never set, or a removed theme: today's look, so an update changes no one's terminals.
+        #expect(TerminalThemeChoice(rawValue: nil) == .theme("openrig-dark"))
+        #expect(TerminalThemeChoice(rawValue: "no-such-theme") == .theme("openrig-dark"))
+        #expect(TerminalThemeChoice.default.resolve(dark: false) == .openRigDark, "even in light mode")
+        #expect(TerminalThemeChoice(rawValue: "match") == .matchAppearance)
         #expect(TerminalThemeChoice.theme("nord").title == "Nord")
         #expect(TerminalThemeChoice.matchAppearance.title == "Match Appearance")
     }

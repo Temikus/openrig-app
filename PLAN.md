@@ -614,7 +614,7 @@ An iPhone app (`Remote/`, `OpenRigRemote`) that pairs with the Mac app from a QR
 ### Terminal themes, 2026-11-26
 
 Settings › General › Display › **Terminal theme**, under Appearance. It applies live to every tile and to the typing terminal. The app's chrome stays native light or dark, from Appearance.
-- **Choices:** Match Appearance (the default), then ten themes: OpenRig Dark (the look before themes), Solarized Dark and Light, Dracula, Nord, Gruvbox Dark and Light, One Dark and One Light, and Tomorrow Night. Match Appearance uses Solarized Light when the app is light and Solarized Dark when it's dark. That's a fixed pair, which keeps Settings to one picker. It's saved as `terminalTheme`: `match` or a theme id. An unknown or missing value reads as Match Appearance.
+- **Choices:** Match Appearance, then ten themes: OpenRig Dark (the look before themes, and the default), Solarized Dark and Light, Dracula, Nord, Gruvbox Dark and Light, One Dark and One Light, and Tomorrow Night. Match Appearance uses Solarized Light when the app is light and Solarized Dark when it's dark. That's a fixed pair, which keeps Settings to one picker. It's saved as `terminalTheme`: `match` or a theme id. A missing or unknown value reads as OpenRig Dark, so an update changes no one's terminals until they pick (the lead's call, after review, 2026-11-26).
 - **The data** is `TerminalTheme` in RigDomain, tested. Each theme has a background, foreground, cursor, selection and the 16 ANSI colours.
   - The values are iTerm2-Color-Schemes' (MIT), as Ghostty ships them, and each scheme is itself MIT.
   - Two selections are each scheme's own palette grey rather than the file's value: Nord's (the file has near-white) and Gruvbox Light's (the file has the foreground). SwiftTerm only fills behind a selection and keeps the text's colour, so the file values would hide selected text.
@@ -629,4 +629,5 @@ Settings › General › Display › **Terminal theme**, under Appearance. It ap
   - Solarized Dark, Solarized Light and Dracula in the tiles;
   - Dracula and Solarized Light in the typing terminal;
   - Match Appearance through `OPENRIG_DEBUG_APPEARANCE`. A sampled tile-body pixel was the same in light as Solarized Light's, and in dark as Solarized Dark's.
+- **Default check** (after the default change): with no `terminalTheme` saved, in light appearance, the kernel's tiles drew OpenRig Dark. A sampled body pixel was #1A1A1A, against the other themes' shifted samples.
 - **Not seen:** the Settings picker itself (the theme was set with `-terminalTheme` at launch), a live switch while open, and a needs-you border.
