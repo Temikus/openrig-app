@@ -28,7 +28,7 @@ struct NewRigSheet: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
-        .frame(width: Self.side(960, room?.width, floor: 600), height: Self.side(640, room?.height, floor: 380))
+        .frame(width: Self.side(1120, room?.width, floor: 600), height: Self.side(640, room?.height, floor: 380))
         .background(ParentWindowSize(size: $room))
         .task { await model.load() }
         .onDisappear { model.discardStaging() }
@@ -267,6 +267,10 @@ struct TemplateCard: View {
 struct NewRigSeats: View {
     @Bindable var model: NewRigStore
     @State private var addingSeat = false
+    /// The step's width and the table's own: the preview goes beside the table when both fit, else under it.
+    @State private var width: CGFloat = 0
+    @State private var tableWidth: CGFloat = 600
+    static let previewWidth: CGFloat = 280
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -287,23 +291,14 @@ struct NewRigSeats: View {
                 .foregroundStyle(.secondary)
             }
             if let draft = model.draft {
-                ScrollView(.horizontal) {
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                        GridRow {
-                            Text("Seat")
-                            Text("Role")
-                            Text("Runtime")
-                            Text("Model")
-                            Text("Effort")
-                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        Divider()
-                        ForEach(draft.seats) { seat in
-                            SeatRow(model: model, seat: seat)
-                        }
+                if width >= tableWidth + 24 + Self.previewWidth {
+                    HStack(alignment: .top, spacing: 24) {
+                        table(draft)
+                        SeatsPreview(draft: draft, width: Self.previewWidth)
                     }
+                } else {
+                    table(draft)
+                    SeatsPreview(draft: draft, width: max(160, min(width, 520)))
                 }
             }
             Text(
@@ -319,7 +314,39 @@ struct NewRigSeats: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+        } action: {
+            width = $0
+        }
         .sheet(isPresented: $addingSeat) { AddSeatSheet(model: model) }
+    }
+
+    private func table(_ draft: RigDraft) -> some View {
+        ScrollView(.horizontal) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                GridRow {
+                    Text("Seat")
+                    Text("Role")
+                    Text("Runtime")
+                    Text("Model")
+                    Text("Effort")
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                Divider()
+                ForEach(draft.seats) { seat in
+                    SeatRow(model: model, seat: seat)
+                }
+            }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width
+            } action: {
+                tableWidth = $0
+            }
+        }
+        .frame(maxWidth: tableWidth)
     }
 
     /// The added seats' edges, said plainly: the Review spec shows them in full.
