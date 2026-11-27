@@ -64,7 +64,18 @@ private struct AskRow: View {
         Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.summary.isEmpty ? "No summary" : item.summary).lineLimit(2)
-                Text(subtitle(asker: asker)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(subtitle(asker: asker)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    // Asked without choices to click (the human-asks format): it needs a typed reply.
+                    if askGaps(item, me: me).contains(.options) {
+                        Text("No options")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 5)
+                            .overlay(Capsule().strokeBorder(.tertiary))
+                            .help("Asked without options to pick from: answer with Reply…")
+                    }
+                }
             }
         } icon: {
             Image(systemName: icon).foregroundStyle(forYou(item, me: me) == .update ? Color.secondary : .attention)
