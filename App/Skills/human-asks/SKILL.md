@@ -35,9 +35,10 @@ guessing at their taste. One ask per decision. Don't ask to report progress; sen
 4. **Recommendation**: mark one option `"recommended": true`, and say why in one line of the body.
 
 ```bash
-rig queue create --destination <person address> --human-intent decision \
+rig queue create --destination <id>@external --human-intent decision \
   --summary "Ship the login fix today, or wait for the slow test?" \
-  --body-file brief.md --human-questions-file questions.json --verify --json
+  --body-file brief.md --human-questions-file questions.json \
+  --evidence-ref <path to the proof behind the brief> --verify --json
 ```
 
 `questions.json`:
@@ -51,5 +52,6 @@ rig queue create --destination <person address> --human-intent decision \
 `brief.md` ends: "I recommend shipping today: the fast suite covers the changed path, and the slow test has passed on
 the last 30 runs."
 
-Get the person's address from `rig gateway human list --json` (see `messaging-the-human`); without a registered
-person, it's `human@<this host>`. Block your own row on the new ask's id, not on the person.
+Send to the registered person: the `address` from `rig gateway human list --json`, which is `<id>@external` (see
+`messaging-the-human`). If nobody is registered, say so to your lead rather than guessing an address. Block your own
+row on the new ask's id, not on the person.

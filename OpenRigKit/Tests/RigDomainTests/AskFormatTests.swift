@@ -52,6 +52,15 @@ import Testing
         #expect(askGaps(fyi, me: me).followsFormat)
     }
 
+    /// A row held on the person, or on an outside gate, is resolved in Needs You, not answered with options.
+    @Test func aHeldRowIsntChecked() {
+        let held = item("held", .blocked, from: "lead@kernel", to: "dev@kernel", blockedOn: "external:pr")
+        #expect(askGaps(held, me: me).followsFormat)
+        let onMe = item("on-me", .blocked, from: "lead@kernel", to: "dev@kernel", blockedOn: me)
+        #expect(askGaps(onMe, me: me).followsFormat)
+        #expect(rigsToTeach([held, onMe], me: me, lacking: ["kernel": ["dev@kernel"]], dismissed: []).isEmpty)
+    }
+
     @Test func rigsToTeachNeedAFlaggedAskAndASeatWithoutTheSkill() {
         let asks = [
             ask("good", from: "lead@kernel"), ask("bad1", from: "dev@apptest", questions: nil),

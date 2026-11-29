@@ -17,9 +17,10 @@ public struct AskGaps: OptionSet, Hashable, Sendable {
     public var followsFormat: Bool { isEmpty }
 }
 
-/// The gaps in an ask, or none for an FYI, which isn't asking anything.
+/// The gaps in an ask sent to the person, or none for an FYI, which isn't asking anything, and none for a row held on
+/// the person or an outside gate, which is resolved, not answered with options.
 public func askGaps(_ item: QItem, me: String) -> AskGaps {
-    if forYou(item, me: me) == .update { return [] }
+    guard forYou(item, me: me) == .decision else { return [] }
     var gaps: AskGaps = []
     if item.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { gaps.insert(.summary) }
     if (item.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { gaps.insert(.body) }
