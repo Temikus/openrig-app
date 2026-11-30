@@ -76,6 +76,17 @@ struct SeatInspector: View {
         }
     }
 
+    /// "4 (3 auto, 1 manual) since 24 Nov 14:06"; "—" for a seat whose transcript isn't read (not Claude Code, or the
+    /// daemon isn't on this Mac).
+    private var compactionsText: String {
+        guard let tally = rig.compactions[seat.id] else { return "—" }
+        var text = "\(tally.total) (\(tally.auto) auto, \(tally.manual) manual)"
+        if let since = tally.since {
+            text += " since " + since.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+        }
+        return text
+    }
+
     private var overview: some View {
         VStack(alignment: .leading, spacing: 14) {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
@@ -83,6 +94,7 @@ struct SeatInspector: View {
                 row("Status", seat.status.rawValue)
                 row("Runtime", seat.runtime ?? "—")
                 row("Context used", seat.contextUsedPercent.map { "\($0)%" } ?? "—")
+                row("Compactions", compactionsText)
                 row(
                     "Work",
                     "\(seat.work.inProgress) in progress · \(seat.work.pending) pending · \(seat.work.blocked) blocked")

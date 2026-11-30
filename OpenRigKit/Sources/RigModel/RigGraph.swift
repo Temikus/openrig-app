@@ -75,6 +75,8 @@ public struct Seat: Sendable, Identifiable, Hashable {
     public var contextUsedPercent: Int?
     public var currentQItems: [QItemRef]
     public var work: WorkCounts
+    /// The runtime's own conversation id (Claude Code's session id): it names the occupant's transcript file.
+    public var resumeToken: String?
 
     /// Short name the UI shows, e.g. `orch-lead`.
     public var displayName: String {
@@ -90,7 +92,7 @@ public struct Seat: Sendable, Identifiable, Hashable {
         status: SeatStatus = .running, startupStatus: String? = nil, activity: AgentActivity? = nil,
         tmuxPane: String? = nil,
         needsAttention: Bool = false, heldReason: String? = nil, contextUsedPercent: Int? = nil,
-        currentQItems: [QItemRef] = [], work: WorkCounts = WorkCounts()
+        currentQItems: [QItemRef] = [], work: WorkCounts = WorkCounts(), resumeToken: String? = nil
     ) {
         self.id = id
         self.podID = podID
@@ -108,6 +110,7 @@ public struct Seat: Sendable, Identifiable, Hashable {
         self.contextUsedPercent = contextUsedPercent
         self.currentQItems = currentQItems
         self.work = work
+        self.resumeToken = resumeToken
     }
 
     init(_ node: RawNode) {
@@ -132,7 +135,8 @@ public struct Seat: Sendable, Identifiable, Hashable {
                 pending: d.pendingWorkCount ?? 0,
                 inProgress: d.inProgressWorkCount ?? 0,
                 blocked: d.blockedWorkCount ?? 0
-            )
+            ),
+            resumeToken: d.resumeToken
         )
     }
 }
@@ -317,13 +321,14 @@ struct RawNodeData: Decodable {
     var pendingWorkCount: Int?
     var inProgressWorkCount: Int?
     var blockedWorkCount: Int?
+    var resumeToken: String?
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case logicalId, podLabel, canonicalSessionName, nodeKind, runtime, model, status, startupStatus, agentActivity
         case binding, needsAttention, heldReason, contextUsedPercentage, currentQitems
-        case pendingWorkCount, inProgressWorkCount, blockedWorkCount
+        case pendingWorkCount, inProgressWorkCount, blockedWorkCount, resumeToken
     }
 
     init(from decoder: any Decoder) throws {
@@ -345,5 +350,6 @@ struct RawNodeData: Decodable {
         pendingWorkCount = c.lenient(Int.self, .pendingWorkCount)
         inProgressWorkCount = c.lenient(Int.self, .inProgressWorkCount)
         blockedWorkCount = c.lenient(Int.self, .blockedWorkCount)
+        resumeToken = c.lenient(String.self, .resumeToken)
     }
 }
