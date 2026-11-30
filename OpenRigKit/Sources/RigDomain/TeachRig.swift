@@ -143,6 +143,11 @@ public enum TeachRig {
         case working([String])
         /// Seats holding open queue work (pending, in progress or held).
         case openWork([String])
+        /// The rig's seats haven't been read yet.
+        case checking
+        /// Seats work in more than one folder and the spec names a relative `cwd`, which `rig up` would resolve
+        /// against the spec's own folder without one `--cwd` to give it.
+        case splitFolders
 
         public var message: String {
             switch self {
@@ -151,12 +156,22 @@ public enum TeachRig {
             case .working(let seats): "Wait until \(list(seats)) \(seats.count == 1 ? "is" : "are") idle."
             case .openWork(let seats):
                 "\(list(seats)) \(seats.count == 1 ? "holds" : "hold") open queue work, which a fresh start would drop."
+            case .checking: "Checking the seats…"
+            case .splitFolders:
+                "Its seats work in different folders and its spec has a relative working folder, so a restart would "
+                    + "start them in the wrong place."
             }
         }
     }
 
-    public static func restartBlock(seats: [RigModel.Seat], hasSpec: Bool) -> RestartBlock? {
+    /// `seats` is nil until the rig's seats have been read: unknown seats might be busy, so that blocks too.
+    /// `splitRelative`: the seats work in more than one folder and the spec has a relative `cwd`.
+    public static func restartBlock(seats: [RigModel.Seat]?, hasSpec: Bool, splitRelative: Bool = false)
+        -> RestartBlock?
+    {
         guard hasSpec else { return .noSpec }
+        guard let seats else { return .checking }
+        if splitRelative { return .splitFolders }
         let working = seats.filter { [.running, .needsInput].contains($0.activity?.state) }.map(\.displayName)
         if !working.isEmpty { return .working(working) }
         let busy = seats.filter {
@@ -173,6 +188,14 @@ public enum TeachRig {
         var up = ["up", spec]
         if folders.count == 1, let folder = folders.first { up += ["--cwd", folder] }
         return [["down", rig, "--delete"], up + ["--yes"]]
+    }
+
+    /// Whether a rig spec names a member `cwd` that isn't absolute (or none, which is the rig root).
+    public static func specHasRelativeCwd(_ yaml: String) -> Bool {
+        guard let root = try? Yams.compose(yaml: yaml) else { return false }
+        return (root["pods"]?.sequence ?? []).contains { pod in
+            (pod["members"]?.sequence ?? []).contains { !($0["cwd"]?.string?.hasPrefix("/") ?? false) }
+        }
     }
 
     private static func list(_ names: [String]) -> String {

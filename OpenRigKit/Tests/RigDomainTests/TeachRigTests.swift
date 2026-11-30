@@ -86,6 +86,16 @@ import Yams
                 == .openWork(["dev-a"]))
         #expect(TeachRig.restartBlock(seats: [seat("a"), seat("b")], hasSpec: true) == nil)
         #expect(TeachRig.RestartBlock.working(["a", "b", "c"]).message == "Wait until a, b and c are idle.")
+        // Seats not read yet might be busy: no restart until they are (review on 168f48c).
+        #expect(TeachRig.restartBlock(seats: nil, hasSpec: true) == .checking)
+        #expect(TeachRig.restartBlock(seats: nil, hasSpec: false) == .noSpec)
+        #expect(TeachRig.restartBlock(seats: [seat("a")], hasSpec: true, splitRelative: true) == .splitFolders)
+    }
+
+    @Test func aRelativeCwdIsFound() {
+        #expect(TeachRig.specHasRelativeCwd("pods:\n  - id: dev\n    members:\n      - id: a\n        cwd: \".\"\n"))
+        #expect(TeachRig.specHasRelativeCwd("pods:\n  - id: dev\n    members:\n      - id: a\n"), "none is the root")
+        #expect(!TeachRig.specHasRelativeCwd("pods:\n  - id: dev\n    members:\n      - id: a\n        cwd: /code\n"))
     }
 
     @Test func theRestartDeletesThenStartsFromTheSpec() {

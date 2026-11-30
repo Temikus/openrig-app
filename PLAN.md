@@ -631,7 +631,7 @@ Needs You shows "<rig>'s asks don't use the format. Teach Rig" under the list. I
   It writes only after "Make These Changes". A catalog skill the app didn't write (no `owner: openrig-app`) is never replaced. A `project.yaml` with comments is left for the person to edit by hand, since rewriting it would drop them.
 - **Then "Restart <rig> from Its Spec…"**, behind a confirm that says every seat starts a fresh conversation and loses what it was doing. It runs `rig down <rig> --delete` (which snapshots first) and `rig up <spec> [--cwd <folder>] --yes`, then sends each seat that now has the skill one `rig send` line.
   - The spec is the person's library rig spec named after the rig (`rig specs ls`, `user_file`), as New Rig saves it. A rig without one gets "no saved spec", and no button.
-  - It's disabled, with the reason shown, while any seat is running or waiting for input, or holds open queue work.
+  - It's disabled, with the reason shown, while any seat is running or waiting for input, or holds open queue work. The sheet reads the rig's own store, since another rig's starts with no seats (review). Until that store has loaded it says "Checking the seats…", and it reads the seats again just before running. It's also refused when the seats work in different folders and the spec has a relative `cwd`. If `rig up` fails after the delete, the message gives the exact `rig up` command to bring the rig back.
 - `OPENRIG_DEBUG_ASKS=<file>` (DEBUG) adds made-up rows to the person's rows, as `rig queue show --json` prints them, so the window and Teach Rig can be checked without creating a real ask.
 - **Seen in a background copy** (AX, rig `openrig-apptest-teach2` with its spec in the library, a made-up ask with no options):
   - the prompt;
@@ -641,4 +641,4 @@ Needs You shows "<rig>'s asks don't use the format. Teach Rig" under the list. I
   - after it, loadout --seat listing human-asks, the prompt gone, and the seat sent its line.
   - The rig and the spec were then removed.
 - **Once, after the first restart, my copy was the frontmost app.** A second full run, polling the front app every 0.4 s, never showed it, and the system log shows nothing. The cause is unknown.
-- **Not seen:** real clicks and keys; a Codex seat; a rig whose seats work in different folders.
+- **Not seen:** real clicks and keys; a Codex seat; a rig whose seats work in different folders. Also not seen: macOS's privacy prompt. A project in Documents, Desktop or iCloud Drive (the person's dr rig is in Documents) may raise it the first time Teach Rig reads or writes its project.yaml from a new bundle id. Nobody opened dr's sheet, since even building its plan reads that file.

@@ -153,6 +153,10 @@ final class TeachStore {
             let out = try? await cli.run(arguments: command)
             guard out?.succeeded == true else {
                 status = "rig \(command.prefix(2).joined(separator: " ")) failed: \(out?.stderr ?? "no answer")"
+                // After the delete, the rig is gone: say how to bring it back.
+                if command.first == "up" {
+                    status! += "\n\(rig) was removed. To start it again: rig \(command.joined(separator: " "))"
+                }
                 return
             }
         }
@@ -249,6 +253,9 @@ struct TeachSheet: View {
     @State private var applied = false
     @State private var spec: String?
     @State private var confirmRestart = false
+    /// The rig's own store, read here: another rig's from `rigStore(named:)` starts with no seats.
+    @State private var store: RigStore?
+    @State private var splitRelative = false
 
     var body: some View {
         let teach = app.teach
@@ -298,24 +305,45 @@ struct TeachSheet: View {
             root = await teach.catalogRoot(cli)
             plan = teach.plan(for: rig, root: root)
             spec = await teach.savedSpec(for: rig, cli: cli)
+            if let spec, Set((teach.seats[rig] ?? []).map(\.seat.cwd)).count > 1,
+                let text = try? String(contentsOfFile: spec, encoding: .utf8)
+            {
+                splitRelative = TeachRig.specHasRelativeCwd(text)
+            }
+            if let fresh = app.rigStore(named: rig) {
+                if fresh !== app.rig { await fresh.refresh() }
+                store = fresh
+            }
         }
         .confirmationDialog(
             "Restart \(rig) from its spec?", isPresented: $confirmRestart, titleVisibility: .visible
         ) {
             Button("Restart \(rig)", role: .destructive) {
-                if let spec { Task { await teach.restart(rig, spec: spec, app: app) } }
+                guard let spec else { return }
+                Task {
+                    // The seats again, just before: one may have started work since the sheet read them.
+                    await store?.refresh()
+                    if let block = TeachRig.restartBlock(
+                        seats: store?.graph?.seats, hasSpec: true, splitRelative: splitRelative)
+                    {
+                        teach.status = "Not restarted: \(block.message)"
+                    } else {
+                        await teach.restart(rig, spec: spec, app: app)
+                    }
+                }
             }
         } message: {
             Text(
-                "Every seat in \(rig) starts a fresh conversation and loses what it was doing. "
-                    + "OpenRig takes a snapshot first, then runs rig down \(rig) --delete and rig up on its saved spec."
+                "Every seat in \(rig) starts a fresh conversation and loses what it was doing. This runs rig down "
+                    + "\(rig) --delete, then rig up on its saved spec. OpenRig may take a snapshot, but a deleted rig "
+                    + "can't be restored from it."
             )
         }
     }
 
     @ViewBuilder private var restartSection: some View {
-        let seats = app.rigStore(named: rig)?.graph?.seats ?? []
-        let block = TeachRig.restartBlock(seats: seats, hasSpec: spec != nil)
+        let block = TeachRig.restartBlock(
+            seats: store?.graph?.seats, hasSpec: spec != nil, splitRelative: splitRelative)
         Divider()
         VStack(alignment: .leading, spacing: 6) {
             Button("Restart \(rig) from Its Spec…") { confirmRestart = true }
