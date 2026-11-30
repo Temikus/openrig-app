@@ -48,6 +48,9 @@ final class AppSettings {
     /// `MenuBarExtra(isInserted:)` writes its value back at launch. Saving only changes keeps "never set" unset.
     var menuBarItem: Bool { didSet { if menuBarItem != oldValue { save(menuBarItem, "menuBarItem") } } }
     var appearance: Appearance { didSet { save(appearance.rawValue, "appearance") } }
+    /// A seat's compactions turn its mark orange at this many, red at `compactionsHigh` (the person's 4 and 6).
+    var compactionsWarn: Int { didSet { save(compactionsWarn, "compactionsWarn") } }
+    var compactionsHigh: Int { didSet { save(compactionsHigh, "compactionsHigh") } }
     /// Written as the person moves around; read by "Open to" and "Reopen the last rig".
     var lastRigName: String? { didSet { save(lastRigName, "lastRigName") } }
     var lastView: ViewMode { didSet { save(lastView.rawValue, "lastView") } }
@@ -87,6 +90,11 @@ final class AppSettings {
         // Absent means on. `bool(forKey:)` also reads a `-menuBarItem NO` launch argument, which is a string.
         menuBarItem = defaults.object(forKey: "menuBarItem") == nil || defaults.bool(forKey: "menuBarItem")
         appearance = defaults.string(forKey: "appearance").flatMap(Appearance.init) ?? .system
+        // integer(forKey:) also reads a launch argument (`-compactionsWarn 1`), which arrives as a string.
+        compactionsWarn =
+            defaults.object(forKey: "compactionsWarn") == nil ? 4 : defaults.integer(forKey: "compactionsWarn")
+        compactionsHigh =
+            defaults.object(forKey: "compactionsHigh") == nil ? 6 : defaults.integer(forKey: "compactionsHigh")
         lastRigName = defaults.string(forKey: "lastRigName")
         lastView = defaults.string(forKey: "lastView").flatMap(ViewMode.init) ?? .canvas
         actAs = defaults.string(forKey: "actAs")

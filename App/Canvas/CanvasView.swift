@@ -185,7 +185,10 @@ struct CanvasContent: View {
                         showsModel: seat.model != nil && seat.model != commonModel,
                         prompt: prompt, linked: prompt?.linkedQItem(in: rig.items), rigStarting: rig.op == .starting,
                         rigStopped: rig.op != .starting && rig.op != .stopping
-                            && app.selectedRig.map(isStopped) == true
+                            && app.selectedRig.map(isStopped) == true,
+                        compactions: rig.compactions[seat.id].map {
+                            ($0, app.settings.compactionsWarn, app.settings.compactionsHigh)
+                        }
                     ) { selection.select(seat: seat, in: rig) }
                     .onGeometryChange(for: CGFloat.self) {
                         $0.size.height

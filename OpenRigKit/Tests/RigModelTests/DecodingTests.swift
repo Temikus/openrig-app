@@ -86,6 +86,7 @@ func fixture<T: Decodable>(_ name: String, as type: T.Type = T.self) throws -> T
         #expect(b1.needsAttention)
         #expect(b1.heldReason == "waiting on human")
         #expect(b1.contextUsedPercent == 42)
+        #expect(b1.resumeToken == "cddcfa24-bdad-4af9-b15c-3927fa65c8d5", "names the seat's transcript")
         #expect(b1.currentQItems.map(\.id) == ["qitem-20261111110308-f963e5f7"])
         #expect(b1.work == WorkCounts(pending: 2, inProgress: 1, blocked: 1))
 
@@ -93,6 +94,7 @@ func fixture<T: Decodable>(_ name: String, as type: T.Type = T.self) throws -> T
         #expect(b2.displayName == "dev-b2", "falls back to the logical id when there is no session name")
         #expect(b2.activity?.state.rawValue == "daydreaming")
         #expect(b2.contextUsedPercent == nil)
+        #expect(b2.resumeToken == nil)
         #expect(b2.heldReason == nil)
         #expect(b2.status.rawValue == "unknown")
 

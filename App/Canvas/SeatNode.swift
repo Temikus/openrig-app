@@ -112,6 +112,8 @@ struct SeatNode: View {
     var linked: QItem?
     var rigStarting = false
     var rigStopped = false
+    /// The seat's compactions and the thresholds that color them; nil for a seat whose count isn't known.
+    var compactions: (tally: CompactionTally, warn: Int, high: Int)?
     var select: () -> Void = {}
     @Environment(\.appearsActive) private var appearsActive
 
@@ -179,6 +181,11 @@ struct SeatNode: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
+                if let compactions {
+                    CompactionMark(
+                        tally: compactions.tally, contextUsed: seat.contextUsedPercent, warn: compactions.warn,
+                        high: compactions.high)
+                }
                 if showsModel, let model = seat.model {
                     Text(shortModelName(model))
                         .font(.caption2.monospaced())
