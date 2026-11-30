@@ -130,3 +130,56 @@ public actor CompactionReader {
         scans = scans.filter { files.contains($0.key) }
     }
 }
+
+/// The compaction mark's colours, as sRGB, so their contrast is checked in a test. They are fixed rather than
+/// appearance-adaptive, so the same ratio holds in light and dark mode.
+public enum CompactionColors {
+    public struct RGB: Sendable, Equatable {
+        public var red, green, blue: Double
+
+        public init(_ red: Double, _ green: Double, _ blue: Double) {
+            self.red = red
+            self.green = green
+            self.blue = blue
+        }
+
+        public init(hex: UInt32) {
+            self.init(Double(hex >> 16 & 0xFF) / 255, Double(hex >> 8 & 0xFF) / 255, Double(hex & 0xFF) / 255)
+        }
+
+        /// WCAG relative luminance.
+        var luminance: Double {
+            func linear(_ c: Double) -> Double { c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+            return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+        }
+    }
+
+    /// System orange, with black text: about 9.6:1. (White on it is 2.2:1.)
+    public static let warnFill = RGB(hex: 0xFF9500)
+    public static let warnText = RGB(0, 0, 0)
+    /// A deeper red than system red, so white caption text reads: about 5.6:1. (White on system red is about 3.5:1.)
+    public static let highFill = RGB(hex: 0xC62828)
+    public static let highText = RGB(1, 1, 1)
+
+    public static func fill(_ level: CompactionLevel) -> RGB? {
+        switch level {
+        case .fine: nil
+        case .warn: warnFill
+        case .high: highFill
+        }
+    }
+
+    public static func text(_ level: CompactionLevel) -> RGB? {
+        switch level {
+        case .fine: nil
+        case .warn: warnText
+        case .high: highText
+        }
+    }
+
+    /// WCAG contrast ratio, 1 to 21.
+    public static func contrast(_ a: RGB, _ b: RGB) -> Double {
+        let (x, y) = (a.luminance, b.luminance)
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+}

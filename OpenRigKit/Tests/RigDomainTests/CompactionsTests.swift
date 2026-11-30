@@ -89,4 +89,21 @@ import Testing
         #expect(CompactionLevel.of(5, warn: 6, high: 4) == .fine, "red never comes before orange")
         #expect(CompactionLevel.of(6, warn: 6, high: 4) == .high)
     }
+
+    /// The mark's caption text needs 4.5:1 on its fill (review of 54f5103: white on system orange was 2.2:1).
+    @Test func theMarksTextReadsOnItsFill() throws {
+        for level in [CompactionLevel.warn, .high] {
+            let text = try #require(CompactionColors.text(level))
+            let fill = try #require(CompactionColors.fill(level))
+            #expect(CompactionColors.contrast(text, fill) >= 4.5, "\(level)")
+        }
+        #expect(CompactionColors.fill(.fine) == nil)
+        // The ratios as computed, and the pairs they replaced.
+        let white = CompactionColors.RGB(1, 1, 1)
+        #expect(abs(CompactionColors.contrast(CompactionColors.warnText, CompactionColors.warnFill) - 9.6) < 0.1)
+        #expect(abs(CompactionColors.contrast(white, CompactionColors.highFill) - 5.6) < 0.1)
+        #expect(CompactionColors.contrast(white, CompactionColors.warnFill) < 4.5)
+        #expect(CompactionColors.contrast(white, CompactionColors.RGB(hex: 0xFF3B30)) < 4.5, "system red")
+        #expect(CompactionColors.contrast(white, CompactionColors.RGB(0, 0, 0)) == 21)
+    }
 }
