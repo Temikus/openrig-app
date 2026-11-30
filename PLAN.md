@@ -618,3 +618,27 @@ An iPhone app (`Remote/`, `OpenRigRemote`) that pairs with the Mac app from a QR
 - **The opened ask** shows the TL;DR, rig, seat and age, the body as Context, then the For You panel (or Resolve, for a held row) against a store for the asking rig, so Tell and Reply… reach that seat. Open the seat shows its tile on Terminals in the main window.
 - **Checked on two throwaway rigs, the kernel selected:** Send answers and Approve closed their rows and the rows left the list; focus never moved. Not checked: typing (an AX-set value doesn't reach the field's binding, so Resolve stayed disabled), and Open the seat, which brings the app forward.
 - **`OPENRIG_DEBUG_NEEDS_YOU=queue[/<qitem id>]`** opens the window at launch, with that ask open. The scene opens itself (`defaultLaunchBehavior`): an `openWindow` call at launch brought the app to the front. That only applies when no windows are restored, so launch with `--args -ApplePersistenceIgnoreState YES` (QA saw 2 launches with restored windows that didn't open it).
+
+### Teach Rig, 2026-11-30
+
+Needs You shows "<rig>'s asks don't use the format. Teach Rig" under the list. It appears for a rig that has an ask to the person that doesn't follow the human-asks format, and a Claude Code or Codex seat that OpenRig doesn't list the skill for (`rig skill loadout --seat <seat> --json`). It's checked every 30 s, so a seat added later brings it back. The × dismisses it for that rig (`teachDismissed`).
+- **The route is OpenRig's managed skill catalog** (the person's choice, 2026-11-29). The skill goes into `skills.root` (here `~/.openrig/skills`). That catalog is a Git checkout, and OpenRig reads only committed `<id>/SKILL.md` folders. Each seat's project selects it: `project.yaml` `install.skills` in the seat's working folder, which is where a launch reads it (`profile-resolver`, `projectRoot: cwd`). No rig command creates the catalog or adds a skill to it, so Teach Rig uses `git init` and `git commit`, under the person's own identity, locally.
+- **Checked on rig 0.7.22 (throwaway rigs, one Claude haiku seat):** the skill reaches a seat only when its rig is created from its spec. None of these pick it up: OpenRig's resume (`rig snapshot`, `rig seat stop`, `rig launch`), which keeps the conversation; `rig skill loadout --seat --apply`; or `rig seat launch --fresh`. `rig down --delete` then `rig up <spec>` does. A brand-new rig has no snapshot, so `rig launch` refuses it.
+- **The sheet lists every change before making any:**
+  - `git -C <catalog> init` when it isn't a repo;
+  - the skill copied into the catalog and committed ("Add" or "Update human-asks (OpenRig app)");
+  - each `project.yaml` path, created or edited.
+  It writes only after "Make These Changes". A catalog skill the app didn't write (no `owner: openrig-app`) is never replaced. A `project.yaml` with comments is left for the person to edit by hand, since rewriting it would drop them.
+- **Then "Restart <rig> from Its Spec…"**, behind a confirm that says every seat starts a fresh conversation and loses what it was doing. It runs `rig down <rig> --delete` (which snapshots first) and `rig up <spec> [--cwd <folder>] --yes`, then sends each seat that now has the skill one `rig send` line.
+  - The spec is the person's library rig spec named after the rig (`rig specs ls`, `user_file`), as New Rig saves it. A rig without one gets "no saved spec", and no button.
+  - It's disabled, with the reason shown, while any seat is running or waiting for input, or holds open queue work.
+- `OPENRIG_DEBUG_ASKS=<file>` (DEBUG) adds made-up rows to the person's rows, as `rig queue show --json` prints them, so the window and Teach Rig can be checked without creating a real ask.
+- **Seen in a background copy** (AX, rig `openrig-apptest-teach2` with its spec in the library, a made-up ask with no options):
+  - the prompt;
+  - the sheet listing the catalog update and the new project.yaml in the throwaway folder;
+  - after the confirm, project.yaml written and catalog commit "Update human-asks (OpenRig app)";
+  - the restart enabled, naming the spec, with its confirm;
+  - after it, loadout --seat listing human-asks, the prompt gone, and the seat sent its line.
+  - The rig and the spec were then removed.
+- **Once, after the first restart, my copy was the frontmost app.** A second full run, polling the front app every 0.4 s, never showed it, and the system log shows nothing. The cause is unknown.
+- **Not seen:** real clicks and keys; a Codex seat; a rig whose seats work in different folders.

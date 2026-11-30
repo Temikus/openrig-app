@@ -32,6 +32,7 @@ struct NeedsYouWindow: View {
                         description: Text("Asks from every rig show here."))
                 }
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) { TeachPrompts(asks: asks) }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320)
         } detail: {
             // A decided ask leaves the list, and its detail with it.
