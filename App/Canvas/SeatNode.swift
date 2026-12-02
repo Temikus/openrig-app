@@ -114,6 +114,8 @@ struct SeatNode: View {
     var rigStopped = false
     /// The seat's compactions and the thresholds that color them; nil for a seat whose count isn't known.
     var compactions: (tally: CompactionTally, warn: Int, high: Int)?
+    /// Opens Hand Over Seat; nil where it isn't offered (not a Claude Code seat).
+    var handOver: (() -> Void)?
     var select: () -> Void = {}
     @Environment(\.appearsActive) private var appearsActive
 
@@ -141,6 +143,9 @@ struct SeatNode: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .contextMenu {
+                if let handOver { Button("Hand Over Seat…", action: handOver) }
+            }
             // On the button, not the node: a label on the node is inherited by the prompt's buttons inside it.
             .accessibilityLabel("\(seat.displayName), \(phase.label)")
             .accessibilityAddTraits(isSelected ? .isSelected : [])

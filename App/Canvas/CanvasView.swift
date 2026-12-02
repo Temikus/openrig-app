@@ -187,7 +187,9 @@ struct CanvasContent: View {
                         rigStopped: rig.op == nil && app.selectedRig.map(isStopped) == true,
                         compactions: rig.compactions[seat.id].map {
                             ($0, app.settings.compactionsWarn, app.settings.compactionsHigh)
-                        }
+                        },
+                        handOver: seat.runtime == "claude-code" && seat.sessionName != nil
+                            ? { app.showHandover(seat: seat) } : nil
                     ) { selection.select(seat: seat, in: rig) }
                     .onGeometryChange(for: CGFloat.self) {
                         $0.size.height

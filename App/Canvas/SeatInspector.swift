@@ -8,6 +8,7 @@ struct SeatInspector: View {
     @Environment(SelectionStore.self) private var selection
     @State private var tab: Tab = .queue
     @Environment(RigStore.self) private var rig
+    @Environment(AppStore.self) private var app
 
     enum Tab: String, CaseIterable, Identifiable {
         case queue = "Queue", overview = "Overview", spec = "Spec"
@@ -95,6 +96,13 @@ struct SeatInspector: View {
                 row("Runtime", seat.runtime ?? "—")
                 row("Context used", seat.contextUsedPercent.map { "\($0)%" } ?? "—")
                 row("Compactions", compactionsText)
+                if seat.runtime == "claude-code", seat.sessionName != nil {
+                    GridRow {
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        Button("Hand Over Seat…") { app.showHandover(seat: seat) }
+                            .help("Hand this seat to a fresh successor rebuilt from its durable files")
+                    }
+                }
                 row(
                     "Work",
                     "\(seat.work.inProgress) in progress · \(seat.work.pending) pending · \(seat.work.blocked) blocked")

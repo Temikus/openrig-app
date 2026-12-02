@@ -1,0 +1,97 @@
+{
+  "ok": true,
+  "dryRun": true,
+  "willMutate": false,
+  "seat": {
+    "ref": "dev-worker@openrig-apptest-handover",
+    "rigId": "01M8TDBEBKQX1Z50VEWDEBRP4D",
+    "rigName": "openrig-apptest-handover",
+    "logicalId": "dev.worker",
+    "podId": "01M8TDBEBMSBF1A6GX2AF0NKY1",
+    "podNamespace": "dev",
+    "runtime": "claude-code"
+  },
+  "source": {
+    "mode": "rebuild",
+    "ref": null,
+    "raw": "rebuild",
+    "defaulted": false
+  },
+  "reason": "context-wall",
+  "operator": null,
+  "currentOccupant": "dev-worker@openrig-apptest-handover",
+  "currentStatus": {
+    "sessionStatus": "running",
+    "startupStatus": "ready",
+    "occupantLifecycle": "active",
+    "continuityOutcome": null,
+    "handoverResult": null,
+    "previousOccupant": null,
+    "handoverAt": null,
+    "restoreOutcome": "n-a"
+  },
+  "phases": [
+    {
+      "id": "prepare",
+      "title": "Phase A - prepare successor with seat binding unchanged",
+      "bindingUnchangedUntilComplete": true,
+      "steps": [
+        {
+          "id": "validate-seat",
+          "title": "Validate seat",
+          "description": "Confirm the seat exists and capture current occupant/status from node inventory.",
+          "willMutate": false
+        },
+        {
+          "id": "capture-departing-context",
+          "title": "Capture departing context",
+          "description": "Would collect final pane state, queue state, and session log tail before successor creation.",
+          "willMutate": false
+        },
+        {
+          "id": "create-successor",
+          "title": "Create successor occupant",
+          "description": "Would create a successor using artifact rebuild source while leaving the current seat binding unchanged. Context carrier: durable artifact chain (authored recap / LEARNED / restore record) delivered as a priming packet; the executed set and its gaps are recorded.",
+          "willMutate": false
+        },
+        {
+          "id": "verify-successor-readiness",
+          "title": "Verify successor readiness",
+          "description": "Would run runtime readiness checks before allowing any seat rebind.",
+          "willMutate": false
+        }
+      ]
+    },
+    {
+      "id": "commit",
+      "title": "Phase B - commit atomic seat rebind after successor readiness",
+      "bindingUnchangedUntilComplete": false,
+      "steps": [
+        {
+          "id": "archive-departing-occupant",
+          "title": "Archive departing occupant",
+          "description": "Would mark the departing occupant lifecycle and preserve handover provenance.",
+          "willMutate": false
+        },
+        {
+          "id": "rebind-seat",
+          "title": "Rebind seat",
+          "description": "Would atomically point the stable seat identity at the successor session.",
+          "willMutate": false
+        },
+        {
+          "id": "deliver-startup-context",
+          "title": "Deliver startup context",
+          "description": "Would deliver handover context through startup orchestration.",
+          "willMutate": false
+        },
+        {
+          "id": "record-provenance",
+          "title": "Record provenance",
+          "description": "Would finalize the handover record and append the pod shared session log.",
+          "willMutate": false
+        }
+      ]
+    }
+  ]
+}

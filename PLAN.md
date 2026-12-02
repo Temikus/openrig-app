@@ -626,3 +626,23 @@ Design: the seat-health assessment (`~/.openrig/workspace/missions/seat-health/A
   - The inspector read "2 (2 auto, 0 manual) since 24 Nov at 3:06 pm" for dev-build2.
   - CPU settled at 0–1.5% after the first reads of 7–24 MB transcripts.
   - Found then: a launch argument arrives as a string, so the thresholds are read with `integer(forKey:)`.
+
+### Seat health: Hand Over Seat, 2026-12-02
+
+Design: the seat-health assessment, section 4.
+- **Entry points:** Hand Over Seat… is in the canvas seat node's context menu (the node carries the compaction mark) and in the seat inspector's Overview. Only Claude Code seats with a session get it, so never terminal, stub or Codex seats.
+- **The sheet** (`HandoverStore`, `HandoverSheet`):
+  - the reason, "context-wall" by default;
+  - "Ask <seat> to write its handover packet first", on by default;
+  - OpenRig's plan (`rig seat handover <seat> --source rebuild --reason … --dry-run --json`), as phases and steps;
+  - "Primed from": the rebuild chain, each file present or missing;
+  - Ask for Packet, then Hand Over.
+- **The packet ask** is a queue row to the seat (`HandoverAsk`): follow `retiring-and-inheriting-a-seat`, write the packet and `rig context recap-write`, close the row. The sheet checks the row every 10 s. Any closed state ends the wait: `written` when the seat's `RECAP.md` is newer than the ask, otherwise "closed without writing a recap", with the row's resolution. Cancel Ask and the sheet closing withdraw an open ask (they close it as canceled). The plan and chain are read again after the ask.
+- **The priming set isn't in the dry-run's JSON** (rig 0.7.22), so `RebuildPriming.chain` mirrors the daemon's `rebuild-priming-chain.js`: `<topology root>/rigs/<rig>/seats/<member>/RECAP.md`, then `LEARNED.md`, then the restore packet a `compaction/restore-pending/<session>.json` marker names. The topology root comes from `rig config get topology.root`.
+- **Hand Over is disabled, with the reason,** when the plan refuses (`ok: false`, or a seat that isn't running and ready), when the seat is mid-turn (activity `running`), or when it's at a permission prompt.
+- `ActionStore.result(of:)` returns the CLI's output for a created row's id and the handover's reply. It's identical to New Rig's, so the two merge cleanly.
+- **Seen live (2026-12-02),** on throwaway rig `openrig-apptest-handover` (one haiku seat, `permission_policy: builtin:auto` so it never asked):
+  - the sheet showed the plan, and RECAP.md and LEARNED.md as missing;
+  - Ask for Packet: the seat wrote RECAP.md and closed its row within 30 s, and the sheet said "wrote its packet" and showed the recap as present;
+  - Hand Over ran. OpenRig's handover then failed at `start_agent` (`successor_not_ready`), and the sheet showed the error.
+- **Why OpenRig's step failed:** the respawned pane's zsh showed oh-my-zsh's "Would you like to update? [Y/n]" prompt, which swallowed the `/` of OpenRig's typed `/bin/sh <launch script>`. A fresh `rig up` of the same spec then failed the same way. This is the person's shell setup against OpenRig's typed launch, not the app. It has to be cleared (`omz update`, or `zstyle ':omz:update' mode reminder`) before a handover can be seen succeeding.

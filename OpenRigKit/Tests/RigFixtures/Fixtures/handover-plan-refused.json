@@ -1,0 +1,6 @@
+{
+  "ok": false,
+  "code": "seat_not_found",
+  "message": "Seat \"dev-nobody@openrig-apptest-handover\" not found",
+  "guidance": "List seats with: rig ps --nodes"
+}

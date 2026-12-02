@@ -96,6 +96,7 @@ struct ContentView: View {
                     ? { showsStopConfirmation = true } : nil)
         )
         .sheet(isPresented: $showsGoTo) { GoToPalette().environment(store) }
+        .sheet(item: $store.handover) { HandoverSheet(model: $0).environment(store.actions) }
         #if DEBUG
             // OPENRIG_DEBUG_GOTO=1 opens Go To once launch has settled, for screenshots without ⌘K.
             .task {
