@@ -131,7 +131,8 @@ import Testing
             error: "Handover failed at step \"start_agent\": Successor did not become a ready agent",
             sessionStatus: "running", startupStatus: "attention_required", occupantLifecycle: "unknown")
         #expect(ended.message.contains("no successor started"))
-        #expect(ended.message.contains("rig seat launch dev-worker@apptest --fresh --stop"))
+        #expect(ended.message.contains("rig seat launch dev-worker@apptest --fresh --reason context-wall"))
+        #expect(!ended.message.contains("--stop"), "a pane back at a shell is replaced without it")
         #expect(ended.message.contains("start_agent"), "OpenRig's own words are kept")
         #expect(ended.recover == nil)
         let unchanged = HandoverFailure.describe(
@@ -141,7 +142,11 @@ import Testing
         let adoptable = HandoverFailure.describe(
             seat: "s@r", reason: "context-wall", error: "commit failed; adopt it with --recover",
             sessionStatus: "running", startupStatus: "ready", occupantLifecycle: "active")
-        #expect(adoptable.recover == "rig seat handover s@r --recover --reason \"context-wall\"")
+        #expect(adoptable.recover == "rig seat handover s@r --recover --reason context-wall")
+        let quoted = HandoverFailure.describe(
+            seat: "s@r", reason: "Bob's \"wall\"", error: "adopt it with --recover", sessionStatus: nil,
+            startupStatus: nil, occupantLifecycle: nil)
+        #expect(quoted.recover == #"rig seat handover s@r --recover --reason 'Bob'\''s "wall"'"#, "pastes intact")
         let gone = HandoverFailure.describe(
             seat: "s@r", reason: "x", error: nil, sessionStatus: nil, startupStatus: nil, occupantLifecycle: nil)
         #expect(gone.message.contains("isn't running"))

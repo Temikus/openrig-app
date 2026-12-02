@@ -167,7 +167,7 @@ public struct HandoverFailure: Sendable, Equatable {
         if error?.contains("--recover") == true {
             return HandoverFailure(
                 message: "A successor was launched but not adopted. \(said)",
-                recover: "rig seat handover \(seat) --recover --reason \"\(reason)\"")
+                recover: "rig seat handover \(quote(seat)) --recover --reason \(quote(reason))")
         }
         switch (sessionStatus, startupStatus, occupantLifecycle) {
         case ("running"?, "ready"?, "active"?):
@@ -175,15 +175,24 @@ public struct HandoverFailure: Sendable, Equatable {
                 message: "Nothing changed: the current occupant is still running. \(said)", recover: nil)
         case ("running"?, _, _):
             return HandoverFailure(
+                // A pane that returned to the shell is replaced without --stop, and an executing launch needs a reason
+                // (`rig seat launch --help`, rig 0.7.22; review of 269a0f4).
                 message: "The old conversation has ended and no successor started: the seat's pane holds a shell, "
-                    + "not an agent. Start the seat again (rig seat launch \(seat) --fresh --stop); its recap is kept. "
-                    + said,
+                    + "not an agent. Start the seat again (rig seat launch \(quote(seat)) --fresh --reason "
+                    + "\(quote(reason))); its recap is kept. " + said,
                 recover: nil)
         default:
             return HandoverFailure(
                 message: "The seat isn't running (\(sessionStatus ?? "no session")). \(said)", recover: nil)
         }
     }
+}
+
+/// Quotes `s` for a shell the way RigCLI's `shellQuote` does, so a pasted command survives a reason with a quote.
+func quote(_ s: String) -> String {
+    let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "@%+=:,./-_"))
+    if !s.isEmpty && s.unicodeScalars.allSatisfy(safe.contains) { return s }
+    return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
 }
 
 /// A handover's result: who sits in the seat now and how continuity went. Read back from `rig seat status <seat>
