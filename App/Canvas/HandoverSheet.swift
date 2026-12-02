@@ -6,6 +6,7 @@ struct HandoverSheet: View {
     @Bindable var model: HandoverStore
     @Environment(\.dismiss) private var dismiss
     @Environment(ActionStore.self) private var actions
+    @State private var confirming = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -17,7 +18,11 @@ struct HandoverSheet: View {
                             + "its latest restore packet. The current conversation ends; its transcript stays on disk."
                     )
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    if case .done(let outcome) = model.phase { done(outcome) } else { steps }
+                    switch model.phase {
+                    case .done(let outcome): done(outcome)
+                    case .handoverFailed(let failure): failed(failure)
+                    default: steps
+                    }
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -26,6 +31,14 @@ struct HandoverSheet: View {
             footer.padding(.horizontal, 20).padding(.vertical, 12)
         }
         .frame(width: 620, height: 560)
+        .confirmationDialog("Hand over \(model.seatName)?", isPresented: $confirming) {
+            Button("Hand Over", role: .destructive) { Task { await model.handOver() } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "\(model.seatName)'s current conversation ends. A successor starts from its files: its recap, its "
+                    + "lessons and its latest restore packet.")
+        }
         .task { await model.loadPlan() }
         .onDisappear { model.withdraw() }
     }
@@ -110,11 +123,26 @@ struct HandoverSheet: View {
         }
     }
 
+    private func failed(_ failure: HandoverFailure) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("The handover didn't complete", systemImage: "exclamationmark.triangle").font(.headline)
+                .foregroundStyle(.orange)
+            Text(failure.message).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            if let recover = failure.recover {
+                Text("To adopt the successor it launched:").font(.caption).foregroundStyle(.secondary)
+                Text(recover).font(.callout.monospaced()).textSelection(.enabled)
+            }
+        }
+    }
+
     private func done(_ outcome: HandoverOutcome) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Handed over", systemImage: "checkmark.circle").font(.headline).foregroundStyle(.green)
             if let occupant = outcome.newOccupant { Text("New occupant: \(occupant)") }
             if let continuity = outcome.continuityOutcome { Text("Continuity: \(continuity)") }
+            if let result = outcome.result {
+                Text("OpenRig recorded: \(result)" + (outcome.at.map { ", at \($0)" } ?? ""))
+            }
             if let note = outcome.error { Text(note).foregroundStyle(.secondary) }
             Text("Its compaction count starts again: it's a new conversation.").font(.caption)
                 .foregroundStyle(.secondary)
@@ -123,7 +151,9 @@ struct HandoverSheet: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            if case .failed(let message)? = actions.status[HandoverStore.actionKey] {
+            if case .handoverFailed = model.phase {
+                EmptyView()
+            } else if case .failed(let message)? = actions.status[HandoverStore.actionKey] {
                 Text(message).foregroundStyle(.red).lineLimit(2).textSelection(.enabled)
             } else if model.phase == .ready, let blocker = model.blocker {
                 Text(blocker).foregroundStyle(.secondary).lineLimit(2)
@@ -131,6 +161,8 @@ struct HandoverSheet: View {
             Spacer(minLength: 8)
             if case .done = model.phase {
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+            } else if case .handoverFailed = model.phase {
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             } else {
                 Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
                 if model.askFirst && model.ask == nil {
@@ -138,8 +170,8 @@ struct HandoverSheet: View {
                         .keyboardShortcut(.defaultAction)
                         .disabled(model.phase != .ready || model.blocker != nil)
                 } else {
-                    Button("Hand Over") { Task { await model.handOver() } }
-                        .keyboardShortcut(.defaultAction)
+                    // No Return shortcut, and a confirm: it ends the current conversation for good (review of 844c64d).
+                    Button("Hand Over…") { confirming = true }
                         .disabled(model.phase != .ready || model.blocker != nil)
                 }
             }

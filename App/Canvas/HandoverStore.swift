@@ -15,6 +15,8 @@ final class HandoverStore: Identifiable {
         case handingOver
         case done(HandoverOutcome)
         case failed(String)
+        /// The handover itself failed: what the seat was left in, read back from its status.
+        case handoverFailed(HandoverFailure)
     }
 
     static let actionKey = "handover"
@@ -56,6 +58,7 @@ final class HandoverStore: Identifiable {
             return "\(seatName) is at a permission prompt. Answer it first."
         }
         if seat.activity?.state == .running { return "\(seatName) is mid-turn. Wait until it's idle." }
+        if seat.activity?.state == .needsInput { return "\(seatName) is waiting for input. Answer it first." }
         return nil
     }
 
@@ -171,13 +174,39 @@ final class HandoverStore: Identifiable {
                 of: .handOverSeat(session: session, reason: trimmedReason, dryRun: false), key: Self.actionKey,
                 success: "Handed \(seatName) over")
         else {
-            phase = .failed("The handover didn't complete. The command's error is below.")
+            var error: String?
+            if case .failed(let text)? = actions.status[Self.actionKey] { error = text }
+            phase = .handoverFailed(await failure(error))
+            await rig.refresh()
             return
         }
+        // What OpenRig recorded on the seat, rather than the command's own reply.
+        var recorded: HandoverOutcome?
+        if let cli = actions.cli, let status = try? await cli.run(arguments: ["seat", "status", session, "--json"]) {
+            recorded = HandoverOutcome.fromStatus(Data(status.stdout.utf8))
+        }
         let outcome =
-            (try? JSONDecoder().decode(HandoverOutcome.self, from: Data(out.stdout.utf8)))
+            recorded ?? (try? JSONDecoder().decode(HandoverOutcome.self, from: Data(out.stdout.utf8)))
             ?? HandoverOutcome.unread
-        phase = outcome.ok ? .done(outcome) : .failed(outcome.error ?? "OpenRig refused the handover.")
+        phase = outcome.ok ? .done(outcome) : .handoverFailed(await failure(outcome.error))
         await rig.refresh()
+    }
+
+    /// Reads the seat's status after a failed handover, to say which state it is in.
+    private func failure(_ error: String?) async -> HandoverFailure {
+        struct Status: Decodable {
+            var sessionStatus: String?
+            var startupStatus: String?
+            var occupantLifecycle: String?
+        }
+        var status: Status?
+        if let cli = actions.cli, let out = try? await cli.run(arguments: ["seat", "status", session, "--json"]) {
+            let decoder = JSONDecoder()
+            decoder.keyDecodingStrategy = .convertFromSnakeCase
+            status = try? decoder.decode(Status.self, from: Data(out.stdout.utf8))
+        }
+        return HandoverFailure.describe(
+            seat: session, reason: trimmedReason, error: error, sessionStatus: status?.sessionStatus,
+            startupStatus: status?.startupStatus, occupantLifecycle: status?.occupantLifecycle)
     }
 }

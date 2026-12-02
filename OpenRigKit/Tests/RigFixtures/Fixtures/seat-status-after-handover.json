@@ -1,0 +1,14 @@
+{
+ "seat_ref": "dev-worker@openrig-apptest-handover",
+ "runtime": "claude-code",
+ "current_occupant": "dev-worker@openrig-apptest-handover",
+ "session_status": "running",
+ "lifecycle_state": "running",
+ "startup_status": "ready",
+ "occupant_lifecycle": "active",
+ "continuity_outcome": "rebuilt",
+ "handover_result": "complete",
+ "previous_occupant": "dev-worker@openrig-apptest-handover",
+ "handover_at": "2026-12-02T04:34:53.191Z",
+ "restore_outcome": "n-a"
+}

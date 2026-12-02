@@ -93,10 +93,17 @@ public enum RebuildPriming {
         let key = session.replacing(/[^a-zA-Z0-9_.@-]/, with: "_")
         let marker = openRigHome.appending(path: "compaction/restore-pending/\(key).json")
         struct Marker: Decodable { var outputDir: String? }
-        if let data = try? Data(contentsOf: marker),
-            let dir = (try? JSONDecoder().decode(Marker.self, from: data))?.outputDir, !dir.isEmpty
-        {
-            chain.append(artifact(URL(filePath: dir), "Latest restore packet"))
+        if let data = try? Data(contentsOf: marker) {
+            let dir = (try? JSONDecoder().decode(Marker.self, from: data))?.outputDir?
+                .trimmingCharacters(in: .whitespaces)
+            if let dir, !dir.isEmpty {
+                chain.append(artifact(URL(filePath: dir), "Latest restore packet"))
+            } else {
+                // The daemon lists such a marker itself, as INVALID: its packet address can't be used.
+                var invalid = artifact(marker, "Restore-packet marker INVALID: no usable packet address")
+                invalid.present = false
+                chain.append(invalid)
+            }
         }
         return chain
     }
@@ -142,12 +149,75 @@ public enum HandoverAsk {
     }
 }
 
-/// `rig seat handover … --json` once it has run: who sits in the seat now and how continuity went.
+/// What a failed handover left the seat in, from `rig seat status <seat> --json`, so the person knows whether the old
+/// occupant is still there, gone, or replaced by a successor OpenRig launched but didn't adopt.
+public struct HandoverFailure: Sendable, Equatable {
+    public var message: String
+    /// `rig seat handover <seat> --recover --reason …`, when OpenRig says a launched successor can be adopted.
+    public var recover: String?
+
+    /// `status` is the seat status report's fields (`session_status`, `startup_status`, `occupant_lifecycle`);
+    /// `error` is OpenRig's failure text. Seen live (rig 0.7.22): after `start_agent` failed, the seat read
+    /// running / attention_required / unknown, with the old conversation ended and a plain shell in its pane.
+    public static func describe(
+        seat: String, reason: String, error: String?, sessionStatus: String?, startupStatus: String?,
+        occupantLifecycle: String?
+    ) -> HandoverFailure {
+        let said = error.map { "OpenRig: \($0)" } ?? "OpenRig gave no reason."
+        if error?.contains("--recover") == true {
+            return HandoverFailure(
+                message: "A successor was launched but not adopted. \(said)",
+                recover: "rig seat handover \(seat) --recover --reason \"\(reason)\"")
+        }
+        switch (sessionStatus, startupStatus, occupantLifecycle) {
+        case ("running"?, "ready"?, "active"?):
+            return HandoverFailure(
+                message: "Nothing changed: the current occupant is still running. \(said)", recover: nil)
+        case ("running"?, _, _):
+            return HandoverFailure(
+                message: "The old conversation has ended and no successor started: the seat's pane holds a shell, "
+                    + "not an agent. Start the seat again (rig seat launch \(seat) --fresh --stop); its recap is kept. "
+                    + said,
+                recover: nil)
+        default:
+            return HandoverFailure(
+                message: "The seat isn't running (\(sessionStatus ?? "no session")). \(said)", recover: nil)
+        }
+    }
+}
+
+/// A handover's result: who sits in the seat now and how continuity went. Read back from `rig seat status <seat>
+/// --json` after the command succeeds (`fromStatus`): its handover fields are what OpenRig recorded.
 public struct HandoverOutcome: Decodable, Sendable, Equatable {
     public var ok: Bool
     public var newOccupant: String?
     public var continuityOutcome: String?
     public var error: String?
+    /// `handover_result` (`complete`) and `handover_at`, from the seat's status.
+    public var result: String?
+    public var at: String?
+
+    /// The seat's status after a handover (rig 0.7.22): `handover_result`, `continuity_outcome`, `current_occupant`,
+    /// `handover_at`. `ok` is whether OpenRig recorded the handover as complete.
+    public static func fromStatus(_ data: Data) -> HandoverOutcome? {
+        struct Status: Decodable {
+            var currentOccupant: String?
+            var continuityOutcome: String?
+            var handoverResult: String?
+            var handoverAt: String?
+        }
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        guard let status = try? decoder.decode(Status.self, from: data), status.handoverResult != nil else {
+            return nil
+        }
+        var outcome = HandoverOutcome(
+            ok: status.handoverResult == "complete", newOccupant: status.currentOccupant,
+            continuityOutcome: status.continuityOutcome)
+        outcome.result = status.handoverResult
+        outcome.at = status.handoverAt
+        return outcome
+    }
 
     public init(ok: Bool, newOccupant: String? = nil, continuityOutcome: String? = nil, error: String? = nil) {
         self.ok = ok

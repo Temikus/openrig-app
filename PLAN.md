@@ -645,4 +645,17 @@ Design: the seat-health assessment, section 4.
   - the sheet showed the plan, and RECAP.md and LEARNED.md as missing;
   - Ask for Packet: the seat wrote RECAP.md and closed its row within 30 s, and the sheet said "wrote its packet" and showed the recap as present;
   - Hand Over ran. OpenRig's handover then failed at `start_agent` (`successor_not_ready`), and the sheet showed the error.
-- **Why OpenRig's step failed:** the respawned pane's zsh showed oh-my-zsh's "Would you like to update? [Y/n]" prompt, which swallowed the `/` of OpenRig's typed `/bin/sh <launch script>`. A fresh `rig up` of the same spec then failed the same way. This is the person's shell setup against OpenRig's typed launch, not the app. It has to be cleared (`omz update`, or `zstyle ':omz:update' mode reminder`) before a handover can be seen succeeding.
+- **Fixes after review and QA (2026-12-02):**
+  - Hand Over has no Return shortcut and asks first, as Stop Rig does: "<seat>'s current conversation ends. A successor starts from its files…".
+  - A failed handover reads the seat's status and says which state it's in (`HandoverFailure`). It offers `rig seat handover <seat> --recover` only when OpenRig's message names `--recover` (a launched successor it didn't adopt).
+  - A present but unusable restore-packet marker is listed as INVALID, as the daemon lists it.
+  - Hand Over is also disabled while the seat waits for input (`needs_input`).
+  - The result is read back from `rig seat status`: `handover_result`, `continuity_outcome`, `current_occupant`, `handover_at`.
+- **What the start_agent failure left:** the seat read `session_status` running, `startup_status` attention_required, `occupant_lifecycle` unknown, `previous_occupant` none. OpenRig's attempt record said `departing_process` ended-forced, `context_delivery` not_sent, `phase` failed. The old conversation had ended, and the pane held a zsh shell, not an agent. A fresh launch refused while the seat was "live". So the sheet's message for that state is: the old conversation has ended and no successor started; start the seat again with `rig seat launch <seat> --fresh --stop`, and its recap is kept.
+- **Seen succeeding (2026-12-02)** on a throwaway rig whose member sets `env: {DISABLE_AUTO_UPDATE: "true"}`, which keeps oh-my-zsh's update prompt out of the pane:
+  - the packet ask was answered in 30 s;
+  - the confirm dialog appeared, then "Handed over";
+  - `rig seat status` read `previous_occupant` set, `handover_at` 04:34:53Z, `handover_result` complete, `continuity_outcome` rebuilt;
+  - the seat's `resumeToken` changed (`b9622f91…` → `a8de8834…`), and the inspector's compactions went from "since 3:31 pm" to "0 … since 3:34 pm";
+  - a second handover, with the ask unticked, showed the occupant, "Continuity: rebuilt" and "OpenRig recorded: complete, at …".
+- **Why OpenRig's step first failed:** the respawned pane's zsh showed oh-my-zsh's "Would you like to update? [Y/n]" prompt, which swallowed the `/` of OpenRig's typed `/bin/sh <launch script>`. A fresh `rig up` of the same spec then failed the same way. This is the person's shell setup against OpenRig's typed launch, not the app. It has to be cleared (`omz update`, or `zstyle ':omz:update' mode reminder`) before a handover can be seen succeeding.
