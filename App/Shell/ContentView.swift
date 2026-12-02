@@ -19,11 +19,8 @@ struct ContentView: View {
     /// Bumped by Rig › Needs You… to open the toolbar button's list.
     @State private var needsYouRequests = 0
     @State private var fit = ToolbarFit.regular
-    /// The side panes' own widths, so the window can't shrink until the panes overflow it and the sidebar is cut off.
-    /// Hazard: measure each pane itself. Window width minus detail width read the two a frame apart during a resize,
-    /// overstated the minimum, and the window grew and re-measured until AppKit aborted the layout loop.
-    @State private var sidebarWidth: CGFloat = 0
-    @State private var inspectorWidth: CGFloat = 0
+    /// Grows while the inspector shows, so the window can't shrink until the panes overflow it and cut off the sidebar.
+    @State private var minimumWidth: CGFloat = 820
 
     var body: some View {
         @Bindable var store = store
@@ -33,7 +30,8 @@ struct ContentView: View {
                 .onGeometryChange(for: CGFloat.self) {
                     $0.size.width.rounded()
                 } action: {
-                    sidebarWidth = $0
+                    measured.sidebarWidth = $0
+                    paneMeasured()
                     debugWidths("sidebar \($0)")
                 }
         } detail: {
@@ -57,13 +55,16 @@ struct ContentView: View {
         }
         .inspector(isPresented: inspectorBinding) {
             InspectorPanel()
-                .inspectorColumnWidth(min: 260, ideal: InspectorRoom.ideal, max: 420)
                 .onGeometryChange(for: CGFloat.self) {
                     $0.size.width.rounded()
                 } action: {
-                    inspectorWidth = $0
+                    measured.inspectorWidth = $0
+                    paneMeasured()
                     debugWidths("inspector \($0)")
                 }
+                // Hazard: keep this after `onGeometryChange`. Before it, the inspector never got these limits,
+                // stayed 270 pt wide, and a drag on its divider could only snap it shut or open.
+                .inspectorColumnWidth(min: 260, ideal: InspectorRoom.ideal, max: 840)
                 .toolbar {
                     ToolbarItem(placement: .primaryAction) { inspectorToggle }
                 }
@@ -79,8 +80,10 @@ struct ContentView: View {
         .onChange(of: selectedRow, initial: true) { store.rig?.selectedQItemID = selectedRow.qitem }
         .onChange(of: store.inspectorRequests) { requestInspector() }
         .onChange(of: wantsInspector) { updateInspector() }
+        .onChange(of: showsInspector) { updateMinimumWidth() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willStartLiveResizeNotification)) { _ in
             measured.liveResize = true
+            updateMinimumWidth(force: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndLiveResizeNotification)) { _ in
             measured.liveResize = false
@@ -184,10 +187,21 @@ struct ContentView: View {
         SelectedRow(rig: store.rig.map(ObjectIdentifier.init), qitem: store.selection.qitemID)
     }
 
-    /// Grows while the inspector shows. Steady while the window resizes: the detail takes the change.
-    private var minimumWidth: CGFloat {
-        guard showsInspector, inspectorWidth > 0 else { return 820 }
-        return max(820, sidebarWidth + inspectorWidth + InspectorRoom.detailMinimum)
+    /// Hazard: wait a run-loop turn. Set in the layout pass that moved the inspector's divider, the new minimum put
+    /// the inspector back at its old width, the divider moved it again, and AppKit aborted the layout loop.
+    private func paneMeasured() {
+        DispatchQueue.main.async { updateMinimumWidth() }
+    }
+
+    /// Hazard: held while a mouse button is down. A window at its minimum grew as the inspector's divider moved,
+    /// the inspector took the growth, and the minimum rose again, up to the inspector's widest. A window resize
+    /// starts with `force`.
+    private func updateMinimumWidth(force: Bool = false) {
+        guard force || NSEvent.pressedMouseButtons == 0 else { return }
+        let width =
+            showsInspector && measured.inspectorWidth > 0
+            ? max(820, measured.sidebarWidth + measured.inspectorWidth + InspectorRoom.detailMinimum) : 820
+        if minimumWidth != width { minimumWidth = width }
     }
 
     /// OPENRIG_DEBUG_WIDTHS=<file>: one line per width measurement, to find a resize feedback loop.
@@ -196,8 +210,9 @@ struct ContentView: View {
             guard let path = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_WIDTHS"] else { return }
             let w = { (v: CGFloat?) in v.map { "\(Int($0))" } ?? "-" }
             let line =
-                "\(Date.now.timeIntervalSince1970) [\(change)] sidebar \(Int(sidebarWidth)) detail \(w(detailWidth))"
-                + " inspector \(Int(inspectorWidth)) \(showsInspector) min \(Int(minimumWidth)) fit \(fit)\n"
+                "\(Date.now.timeIntervalSince1970) [\(change)] sidebar \(Int(measured.sidebarWidth))"
+                + " detail \(w(detailWidth)) inspector \(Int(measured.inspectorWidth)) \(showsInspector)"
+                + " min \(Int(minimumWidth)) fit \(fit)\n"
             if let handle = FileHandle(forWritingAtPath: path) {
                 _ = try? handle.seekToEnd()
                 try? handle.write(contentsOf: Data(line.utf8))
@@ -224,6 +239,10 @@ private struct SelectedRow: Equatable {
 /// Layout readings kept out of observed state.
 private final class Measured {
     var detailWidth: CGFloat?
+    /// Hazard: measure each side pane itself. Window width minus detail width read the two a frame apart during a
+    /// resize, overstated the minimum, and the window grew and re-measured until AppKit aborted the layout loop.
+    var sidebarWidth: CGFloat = 0
+    var inspectorWidth: CGFloat = 0
     /// The person is dragging a window edge.
     var liveResize = false
 }

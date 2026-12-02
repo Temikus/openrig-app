@@ -491,6 +491,12 @@ The full panel was run on this diff; the run is in `design/reviews/2026-11-20-ri
   - On a Touch Bar Mac the loop aborts within seconds: the Touch Bar's window allows 3 layout passes per display cycle, the main window about 200.
   - Before: a sidebar show at 900×600 spun 5 of 5 and never settled. After: 0 of 15, and scripted resizes from 820 to 1300 settle.
   - **Open:** the first sidebar show after launch still runs hot for about 3 s (framework layout, no app code in the sample). A real pointer drag is not checked.
+- **Found 2026-12-01: the inspector could not be resized.** A drag on its divider only snapped it shut or open.
+  - `onGeometryChange` sat after `inspectorColumnWidth`, so the inspector never got its limits: the split view item read min 270, max 270 (AppKit's fixed default) on every line of a trace. The measurement had been added by the fix above. With the limits applied last, it reads min 260, max 420 and opens at 320.
+  - A resizable inspector then aborted with the "Update Constraints" exception when its divider moved: the new minimum width, set in the same layout pass, put the inspector back at its old width (401, 320, 401, ... about 950 times). The minimum now waits a run-loop turn, and holds while a mouse button is down.
+  - Checked in a background copy by setting divider positions in code: the inspector kept 401, 281, 420 and 351 pt, at 1200 pt and at the window's minimum, with no abort and no spin.
+  - The person then resized it with a real pointer drag, and asked for twice the width: the max is now 840 (2026-12-02).
+  - **Open:** the 840 pt max is not checked under a drag. The sidebar's `navigationSplitViewColumnWidth(min: 200, ideal: 230)` is lost the same way (the item reads min 140) and is left as it was.
 
 ### Images on queue rows, 2026-11-24
 
