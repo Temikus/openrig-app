@@ -167,7 +167,7 @@ public struct HandoverFailure: Sendable, Equatable {
         if error?.contains("--recover") == true {
             return HandoverFailure(
                 message: "A successor was launched but not adopted. \(said)",
-                recover: "rig seat handover \(quote(seat)) --recover --reason \(quote(reason))")
+                recover: "rig seat handover \(shellQuote(seat)) --recover --reason \(shellQuote(reason))")
         }
         switch (sessionStatus, startupStatus, occupantLifecycle) {
         case ("running"?, "ready"?, "active"?):
@@ -178,8 +178,8 @@ public struct HandoverFailure: Sendable, Equatable {
                 // A pane that returned to the shell is replaced without --stop, and an executing launch needs a reason
                 // (`rig seat launch --help`, rig 0.7.22; review of 269a0f4).
                 message: "The old conversation has ended and no successor started: the seat's pane holds a shell, "
-                    + "not an agent. Start the seat again (rig seat launch \(quote(seat)) --fresh --reason "
-                    + "\(quote(reason))); its recap is kept. " + said,
+                    + "not an agent. Start the seat again (rig seat launch \(shellQuote(seat)) --fresh --reason "
+                    + "\(shellQuote(reason))); its recap is kept. " + said,
                 recover: nil)
         default:
             return HandoverFailure(
@@ -189,7 +189,7 @@ public struct HandoverFailure: Sendable, Equatable {
 }
 
 /// Quotes `s` for a shell the way RigCLI's `shellQuote` does, so a pasted command survives a reason with a quote.
-func quote(_ s: String) -> String {
+fileprivate func shellQuote(_ s: String) -> String {
     let safe = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "@%+=:,./-_"))
     if !s.isEmpty && s.unicodeScalars.allSatisfy(safe.contains) { return s }
     return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
