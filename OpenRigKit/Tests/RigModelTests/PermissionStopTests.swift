@@ -40,6 +40,17 @@ import Testing
         #expect(try JSONDecoder().decode(SeatStatusReport.self, from: Data(blank.utf8)).launchCwd == nil)
     }
 
+    /// Trimmed from `GET /api/seat/status/dev-build1@openrig-app` (rig 0.7.22): where its transcripts live.
+    @Test func runtimeHome() throws {
+        let json = #"""
+            {"launch_cwd":"/Users/x/code/openrig-app",
+             "runtime_home":{"variable":"CLAUDE_CONFIG_DIR","home":"/Users/x/.claude","source":"native_default"}}
+            """#
+        #expect(
+            try JSONDecoder().decode(SeatStatusReport.self, from: Data(json.utf8)).runtimeHome == "/Users/x/.claude")
+        #expect(try JSONDecoder().decode(SeatStatusReport.self, from: Data("{}".utf8)).runtimeHome == nil)
+    }
+
     @Test func missingBlockIsUnavailable() throws {
         let report = try JSONDecoder().decode(SeatStatusReport.self, from: Data("{}".utf8))
         #expect(report.permissionStop.state == .unavailable)
