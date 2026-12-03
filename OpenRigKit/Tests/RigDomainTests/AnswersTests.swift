@@ -31,8 +31,8 @@ import Testing
                     caption: "Typed reply, for the whole ask")
             ])
         #expect(answers.answered.isEmpty)
-        #expect(answers.reply(filedUnder: "builds") != nil)
-        #expect(answers.reply(filedUnder: "review") == nil)
+        #expect(answers.reply(covering: "builds") != nil)
+        #expect(answers.reply(covering: "review")?.filedUnder == "builds")
     }
 
     @Test func aReplyAfterAPickCoversTheRestByName() {
@@ -74,7 +74,7 @@ import Testing
             row([builds, review, ship], ["builds": .typedReply("Hold everything.")], state: .pending))
         #expect(answers.replies.map(\.covers) == [[builds]])
         #expect(answers.replies.map(\.caption) == ["Typed reply, for: “Which builds start now?”"])
-        #expect(answers.reply(filedUnder: "builds") != nil)
+        #expect(answers.reply(covering: "builds") != nil)
         let one = RecordedAnswers(row([ship], ["ship": .typedReply("Not this week.")], state: .pending))
         #expect(one.replies.map(\.caption) == ["Typed reply, for the whole ask"])
     }
@@ -86,7 +86,14 @@ import Testing
             let answers = RecordedAnswers(
                 row([builds, review, ship], ["builds": .typedReply("Hold everything.")], state: state))
             #expect(answers.replies.map(\.caption) == ["Typed reply, for the whole ask"])
+            #expect(answers.reply(covering: "ship")?.filedUnder == "builds", "For You shows no picker for it")
         }
+    }
+
+    @Test func whilePendingOnlyTheFiledUnderQuestionIsCovered() {
+        let answers = RecordedAnswers(row([builds, review], ["builds": .typedReply("Hold.")], state: .pending))
+        #expect(answers.reply(covering: "builds") != nil)
+        #expect(answers.reply(covering: "review") == nil)
     }
 
     @Test func aReplyOnAOneQuestionAskIsForTheWholeAsk() {

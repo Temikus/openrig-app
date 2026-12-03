@@ -116,7 +116,7 @@ struct ForYouPanel: View {
                 ForEach(item.humanQuestions) { question in
                     QuestionPicker(
                         question: question,
-                        recorded: recorded.reply(filedUnder: question.id) != nil
+                        recorded: recorded.reply(covering: question.id) != nil
                             ? "Answered in the reply above" : item.humanAnswers[question.id]?.text(in: question),
                         answers: kept(\.answers))
                 }
@@ -129,11 +129,14 @@ struct ForYouPanel: View {
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                     replyButton
-                    Button("Send answers") { Task { await sendAnswers() } }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.return, modifiers: .command)
-                        .disabled(busy || missing > 0)
-                        .help(missing > 0 ? "Answer every question first." : "Send answers (⌘↩)")
+                    // Once the row records an answer for every question, there is nothing to send.
+                    if !item.openQuestions.isEmpty {
+                        Button("Send answers") { Task { await sendAnswers() } }
+                            .buttonStyle(.borderedProminent)
+                            .keyboardShortcut(.return, modifiers: .command)
+                            .disabled(busy || missing > 0)
+                            .help(missing > 0 ? "Answer every question first." : "Send answers (⌘↩)")
+                    }
                 }
             }
         }

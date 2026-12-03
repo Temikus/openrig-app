@@ -40,13 +40,13 @@ public struct RecordedAnswers: Equatable, Sendable {
 
     public init(_ item: QItem) {
         let questions = item.humanQuestions
-        // The daemon takes picks only while an ask is pending; past that, a reply answered the whole ask.
-        let waitsForPicks = item.state == .pending
+        let open = item.openQuestions
         for (index, question) in questions.enumerated() {
             switch item.humanAnswers[question.id] {
             case nil: continue
             case .typedReply(let text, .wholeAsk):
-                let later = waitsForPicks ? [] : questions[(index + 1)...].filter { item.humanAnswers[$0.id] == nil }
+                // Questions with no answer that aren't open: this reply answered them.
+                let later = questions[(index + 1)...].filter { item.humanAnswers[$0.id] == nil && !open.contains($0) }
                 let covers = [question] + later
                 let caption =
                     covers.count == questions.count
@@ -59,8 +59,9 @@ public struct RecordedAnswers: Equatable, Sendable {
         }
     }
 
-    public func reply(filedUnder questionID: String) -> WholeReply? {
-        replies.first { $0.filedUnder == questionID }
+    /// The reply that answers this question, which then needs no pick.
+    public func reply(covering questionID: String) -> WholeReply? {
+        replies.first { $0.covers.contains { $0.id == questionID } }
     }
 }
 

@@ -116,6 +116,23 @@ public struct QItem: Decodable, Sendable, Identifiable, Hashable {
     }
 }
 
+extension QItem {
+    /// Questions still waiting for an answer. The daemon takes picks only while the ask is pending
+    /// (queue-repository.js `recordHumanAnswer`). After that, a reply to the whole ask answers every later question.
+    public var openQuestions: [HumanQuestion] {
+        var open: [HumanQuestion] = []
+        var covered = false
+        for question in humanQuestions {
+            switch humanAnswers[question.id] {
+            case nil where !covered: open.append(question)
+            case .typedReply(_, .wholeAsk)? where state != .pending: covered = true
+            default: break
+            }
+        }
+        return open
+    }
+}
+
 /// One recorded answer. The daemon stores a choice as the option id and a typed reply as
 /// `{kind: "typed-reply", text, placement, unansweredCount}` (queue-repository.js `placeTypedReply`).
 public enum HumanAnswer: Sendable, Hashable, ExpressibleByStringLiteral {
