@@ -159,6 +159,14 @@ public func forYouElsewhere(_ items: [QItem], me: String, excluding rig: String?
         }, me: me)
 }
 
+/// Needs you's rows from other rigs: the person's rows that the selected rig's queue doesn't list, sent from a rig in
+/// `rigs` (the app's rig list).
+public func elsewhereRows(_ rowsForMe: [QItem], me: String, selected: String?, rigs: Set<String>) -> [QItem] {
+    forYouElsewhere(rowsForMe, me: me, excluding: selected).filter {
+        rigName(ofSession: $0.source).map(rigs.contains) ?? false
+    }
+}
+
 /// The rig whose Needs you lists a row for the person. The selected rig's queue holds rows from or to its seats'
 /// addresses, so a row to `artem@<selected>` is its own. Any other row goes under the sender's rig.
 public func listedUnder(_ item: QItem, selected: String?) -> String? {

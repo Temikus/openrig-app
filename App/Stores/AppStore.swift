@@ -98,10 +98,7 @@ final class AppStore {
     private(set) var inspectorRequests = 0
     /// Those sent from other rigs than the selected one, which its queue doesn't list.
     var elsewhere: [QItem] {
-        let known = Set(rigs.map(\.name))
-        return forYouElsewhere(rowsForMe, me: me, excluding: rig?.rigName).filter {
-            rigName(ofSession: $0.source).map(known.contains) ?? false
-        }
+        elsewhereRows(rowsForMe, me: me, selected: rig?.rigName, rigs: Set(rigs.map(\.name)))
     }
     var viewMode: ViewMode = .canvas {
         didSet { settings.lastView = viewMode }
@@ -494,7 +491,8 @@ final class AppStore {
         rigsRefresh = Task {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
-            await refreshRigs()
+            // A new rig, or a new person, is a new address to read rows from. The poll reads rows after its own.
+            if await refreshRigs() { rowsForMeRefresh.event() }
         }
     }
 
@@ -520,9 +518,11 @@ final class AppStore {
         }
     }
 
-    /// The rig list and who the person is. Rows for the person are read separately, behind their own gate.
-    private func refreshRigs() async {
-        guard let rigs = try? await client.rigs() else { return }
+    /// The rig list and who the person is. Rows for the person are read separately, behind their own gate. True when
+    /// the addresses those rows are read from changed.
+    @discardableResult private func refreshRigs() async -> Bool {
+        guard let rigs = try? await client.rigs() else { return false }
+        let read = Set(addresses)
         await refreshIdentity()
         let old = self.rigs
         self.rigs = rigs.filter { !$0.isArchived }
@@ -535,6 +535,7 @@ final class AppStore {
                 Task { await AccessibilityDump.run() }
             #endif
         }
+        return Set(addresses) != read
     }
 
     /// Run only by `rowsForMeRefresh`, so two reads never overlap.
@@ -562,8 +563,9 @@ final class AppStore {
     /// app only polls for the selected rig).
     func waiting(in summary: RigSummary) -> Waiting {
         if summary.id == selectedRigID, let rig { return RigDomain.waiting(rig.needsYou, me: me) }
-        let rows = rowsForMe.filter { listedUnder($0, selected: rig?.rigName) == summary.name }
-        return RigDomain.waiting(rows: rows, me: me, attention: summary.attentionCount)
+        return RigDomain.waiting(
+            inRig: summary.name, rowsForMe: rowsForMe, me: me, selected: rig?.rigName,
+            attention: summary.attentionCount)
     }
 
     /// Everything waiting on the person, every rig: the toolbar's Needs-you count, equal to the sidebar's sum.

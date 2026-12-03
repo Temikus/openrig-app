@@ -32,10 +32,20 @@ import Testing
     /// rig include the same row: it is listed once, under the selected rig.
     @Test func aRowFromAnotherRigToThePersonAtTheSelectedRigShowsOnce() {
         let row = item("ask", .pending, from: "orch-lead@denkeeper", to: "artem@openrig-app")
-        let selectedRigRows = [row]
-        let rowsForMe = [row]
-        let listed = needsYou(selectedRigRows, me: me) + forYouElsewhere(rowsForMe, me: me, excluding: "openrig-app")
+        let rigs: Set = ["openrig-app", "denkeeper"]
+        // The app's composition: the selected rig's Needs you, then the rows from other rigs.
+        let listed =
+            needsYou([row], me: me) + elsewhereRows([row], me: me, selected: "openrig-app", rigs: rigs)
         #expect(listed.map(\.id) == ["ask"])
+        // The sidebar counts it under the selected rig only.
+        #expect(
+            waiting(inRig: "denkeeper", rowsForMe: [row], me: me, selected: "openrig-app", attention: 0) == Waiting())
+        #expect(
+            waiting(inRig: "denkeeper", rowsForMe: [row], me: me, selected: "kernel", attention: 2)
+                == Waiting(asks: 1, prompts: 2))
+        #expect(elsewhereRows([row], me: me, selected: "kernel", rigs: rigs).map(\.id) == ["ask"])
+        #expect(
+            elsewhereRows([row], me: me, selected: "kernel", rigs: ["kernel"]).isEmpty, "a rig the app doesn't list")
         #expect(listedUnder(row, selected: "openrig-app") == "openrig-app")
         #expect(listedUnder(row, selected: "kernel") == "denkeeper", "otherwise under the sender's rig")
         #expect(listedUnder(row, selected: nil) == "denkeeper")
