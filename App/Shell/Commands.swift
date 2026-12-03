@@ -9,7 +9,7 @@ struct WindowActions {
     var goTo: () -> Void
     /// Nil when the selected rig has nothing running, or a start or stop is in flight.
     var stopRig: (() -> Void)?
-    /// Nil unless the selected rig is stopped with nothing in flight and the daemon is up. Each opens the sidebar's
+    /// Nil unless the selected rig is stopped with nothing in flight and the daemon is up. Each opens the window's
     /// confirmation.
     var archiveRig: (() -> Void)?
     var deleteRig: (() -> Void)?
@@ -79,7 +79,7 @@ struct OpenRigCommands: Commands {
                 .disabled(window?.stopRig == nil)
             Button("Archive Rig…") { window?.archiveRig?() }
                 .disabled(window?.archiveRig == nil)
-            Button("Delete Rig…") { window?.deleteRig?() }
+            Button("Delete Rig…", role: .destructive) { window?.deleteRig?() }
                 .disabled(window?.deleteRig == nil)
             Divider()
             Button("Refresh") { Task { await store.refreshNow() } }
