@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import RigModel
@@ -18,6 +19,7 @@ final class TerminalStore {
         didSet {
             if typing { pausedForPrompt = nil }
             if typing != oldValue { history = nil }
+            if !typing { releasePane() }
         }
     }
     /// The focused pane's scrollback, shown after a scroll up over the focused tile in either mode.
@@ -36,10 +38,29 @@ final class TerminalStore {
     /// The focused client's tty, looked up once per attach for panning.
     @ObservationIgnored private var attachTTY: (pid: Int32, tty: String)?
     @ObservationIgnored private var wake: CheckedContinuation<Void, Never>?
+    /// The typed-into seat's tmux window, sized to the tile while typing (see `sizePane`).
+    @ObservationIgnored private let windowPin: WindowPin?
+    @ObservationIgnored private var paneTarget: (session: String, size: GridSize)?
+    @ObservationIgnored private var terminateObserver: NSObjectProtocol?
 
     init(tmux: Tmux?) {
         self.tmux = tmux
         attachController = tmux.map { FocusedAttach(tmux: $0) }
+        windowPin = tmux.map { WindowPin(tmux: $0) }
+        if let tmux { Task.detached { await WindowPin.giveBackAbandoned(tmux: tmux) } }
+        // Quitting while typing gives the window back before the app exits, or it would stay at the tile's size.
+        terminateObserver = windowPin.map { pin in
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+            ) { _ in
+                let done = DispatchSemaphore(value: 0)
+                Task.detached {
+                    await pin.release()
+                    done.signal()
+                }
+                _ = done.wait(timeout: .now() + 1)
+            }
+        }
     }
 
     /// Snapshots every second, or sooner after `poke()`, until the calling task is cancelled.
@@ -114,6 +135,35 @@ final class TerminalStore {
             await tmux?.redraw(clientPID: attach.pid)
             // A resize returns tmux's view to the top; the header would still say "rows above".
             if self.panned > 0 { self.pan(self.panned) }
+        }
+    }
+
+    /// While typing, sizes the typed-into seat's tmux window to `size` (the tile's grid less tmux's status rows), so
+    /// the agent redraws to fit the tile. Other terminals showing that seat see it at this size until typing stops.
+    /// A live window resize asks many times a second; only the size it settles on reaches tmux.
+    func sizePane(_ size: GridSize) {
+        guard typing, let session = attach?.session, let windowPin, size.cols >= 20, size.rows >= 5 else { return }
+        if let paneTarget, paneTarget.session == session, paneTarget.size == size { return }
+        paneTarget = (session, size)
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard self.typing, let target = self.paneTarget, target.session == session, target.size == size else {
+                return
+            }
+            await windowPin.size(session: session, cols: size.cols, rows: size.rows)
+            // The tile fits itself to the pane's new size from the next snapshot.
+            self.poke()
+        }
+    }
+
+    /// Gives the typed-into window its own size back. OpenRig's pin record means another viewer can't take it
+    /// meanwhile; see `WindowPin`.
+    private func releasePane() {
+        guard paneTarget != nil, let windowPin else { return }
+        paneTarget = nil
+        Task { @MainActor in
+            await windowPin.release()
+            self.poke()
         }
     }
 

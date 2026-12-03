@@ -71,6 +71,22 @@ struct TerminalSurface: NSViewRepresentable {
         return size
     }
 
+    /// The largest grid that `width` × `height` shows at `size`, as `fittingFontSize` would choose it: counted with
+    /// snapped cells alone, a grid can come out a column too wide for that estimate, which then picks the next size down.
+    static func grid(fitting width: CGFloat, _ height: CGFloat, at size: CGFloat, scale: CGFloat = 2) -> (
+        cols: Int, rows: Int
+    ) {
+        let rows = Int(height / lineHeight(size))
+        var cols = Int(width / advance(size, scale: scale))
+        while cols > 1,
+            fittingFontSize(
+                cols: cols, rows: rows, width: width, height: height, scale: scale, range: (size - 6)...size) < size
+        {
+            cols -= 1
+        }
+        return (cols, rows)
+    }
+
     /// Whether a `cols` × `rows` grid at `size` fits in `width` × `height`.
     static func fits(cols: Int, rows: Int, size: CGFloat, width: CGFloat, height: CGFloat, scale: CGFloat) -> Bool {
         CGFloat(cols) * advance(size, scale: scale) <= width && CGFloat(rows) * lineHeight(size) <= height
