@@ -246,7 +246,8 @@ public final class RelayServer: @unchecked Sendable {
     /// The check is the relay's own request: only the phone's `Authorization` comes from the call.
     static func refusal(checking request: RelayRequest, with forward: Forward) async -> RelayResponse? {
         let bearer = request.headers.first { $0.key.lowercased() == "authorization" }?.value
-        guard let bearer, !bearer.trimmingCharacters(in: .whitespaces).isEmpty else {
+        // A scheme with nothing after it ("Bearer ") is no token either.
+        guard let bearer, bearer.split(whereSeparator: \.isWhitespace).count > 1 else {
             // Phone builds from before this check send no token. Relax here to let them act again.
             return RelayActions.error(
                 401, "bearer_required", "Update OpenRig on this phone: this Mac needs the newer app to act for it.")

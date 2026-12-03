@@ -559,7 +559,7 @@ An iPhone app (`Remote/`, `OpenRigRemote`) that pairs with the Mac app from a QR
   - Why: the PSK outlives a revoke made with the daemon's own tools, and the daemon lists no credentials, so the relay can't tell which phone was revoked. Reads are checked because a revoked phone shouldn't keep reading seats and prompt commands.
   - No yes is kept, so a revoke takes effect on a channel already open. It costs one loopback request per call; the phone reads Needs you about every 5 s.
   - Phone builds from before this check send no token and stop working through the relay until updated. `RelayServer.refusal(checking:with:)` is the one place to relax that.
-  - On `unpaired` the phone checks again at once and shows its Unpaired screen.
+  - On `unpaired` the phone checks again at once and shows its Unpaired screen. Each tab closes its open screens (`RemoteStatus.closesOpenScreens`). An allow once or decline whose resend is refused this way still says it may have gone through (`lostReply`): only the resend was checked.
 - **Acting calls refuse:**
   - while any phone paired on this daemon answers as someone other than the Mac's person (`actor_mismatch`). The relay can't tell which phone is calling.
   - a row that isn't waiting on the person (`not_for_you`).

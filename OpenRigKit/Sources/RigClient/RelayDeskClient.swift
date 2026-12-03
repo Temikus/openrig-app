@@ -171,6 +171,9 @@ public actor RelayDeskClient {
             throw .probablyAnswered
         } catch .promptChanged where resent {
             throw .answeredThenNewPrompt
+        } catch .unpaired where resent {
+            // The refusal covers only the resend: the first try may have run.
+            throw .lostReply
         }
     }
 

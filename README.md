@@ -84,7 +84,7 @@ open --env OPENRIG_RELAY_WIFI=1 ~/Library/Caches/openrig-app/DerivedData/Build/P
 **Unpair it**
 - **On the Mac,** Settings › Phone › **Unpair** cuts the phone off at once. It revokes the phone's credential and drops its key from the relay.
 - The phone may then say "Can't reach" rather than "unpaired": iOS doesn't always report the refused connection.
-- **Revoked another way,** for example with the daemon's own tools, the phone's credential stops working for its prompts, rows, messages and tasks too: the Mac checks it before each one. The phone stays listed under Settings › Phone until you unpair it there.
+- **Revoked another way,** for example with the daemon's own tools, every Mac-side call from the phone stops too: reads such as Needs you, rigs and seats, as well as prompts, rows, messages and tasks. The Mac checks the credential before each one. The phone stays listed under Settings › Phone until you unpair it there.
 - **On the phone,** **Unpair this phone** in its Settings only forgets the Mac on the phone.
 
 ## Releasing

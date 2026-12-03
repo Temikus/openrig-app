@@ -137,10 +137,11 @@ import Testing
                     kind: "fyi", id: "qitem:qitem-f", rig: "openrig-app", title: "Merged", row: "qitem-f"),
             ],
             attentionElsewhere: [.init(rig: "kernel", count: 2)])
-        // Connect, the list, then the relay's check of the token before the Mac's own list.
+        // Connect, the list, then the relay's check of the token before the Mac's own list. The last answers the
+        // check of a read that may go out before unpair's close lands.
         let script = Script([
             .status(200, try appFixture("app-capabilities")), .status(200, try appFixture("app-needs-me-empty")),
-            .status(200, try appFixture("app-capabilities")),
+            .status(200, try appFixture("app-capabilities")), .status(200, try appFixture("app-capabilities")),
         ])
         let (server, remote) = try await paired(desk, script)
         defer { server.stop() }
@@ -180,12 +181,15 @@ import Testing
             Issue.record("not connected: \(String(describing: remote.status))")
             return
         }
+        // An open seat screen sends the message; the session's change is what closes that screen.
+        #expect(remote.status?.closesOpenScreens == false)
         let made = try #require(remote.desk)
         await #expect(throws: RelayDeskError.unpaired) {
             try await made.message(session: "dev-b1@openrig-app", text: "x")
         }
         for _ in 0..<100 where remote.status != .unpaired { try await Task.sleep(for: .milliseconds(20)) }
         #expect(remote.status == .unpaired)
+        #expect(remote.status?.closesOpenScreens == true)
         #expect(desk.done.isEmpty)
     }
 }

@@ -76,7 +76,7 @@ import Testing
             #expect(answer?.1 == "unpaired", "\(request.method) \(request.path)")
         }
         #expect(desk.done.isEmpty)
-        #expect(desk.reads == 0)
+        #expect(desk.asked.isEmpty, "no read reached the Mac: \(desk.asked)")
         #expect(daemon.seen.count == Self.macSide.count, "one check per call")
     }
 
@@ -112,8 +112,12 @@ import Testing
             request.headers = [:]
             return request
         }
-        bare.append(
-            Self.mac("POST", "/relay/v1/seats/\(Self.seat)/message", ["text": "x"], headers: ["Authorization": " "]))
+        // A scheme with no credential after it is no token either.
+        for blank in [" ", "Bearer", "Bearer ", "Bearer \t ", "bearer  "] {
+            bare.append(
+                Self.mac(
+                    "POST", "/relay/v1/seats/\(Self.seat)/message", ["text": "x"], headers: ["Authorization": blank]))
+        }
         for request in bare {
             let answer = Self.refusal(try await phone.call(request))
             #expect(answer?.0 == 401, "\(request.method) \(request.path)")
@@ -141,7 +145,8 @@ import Testing
             }
         }
         #expect(desk.done.isEmpty)
-        #expect(desk.reads == 0)
+        #expect(desk.asked.isEmpty, "no read reached the Mac: \(desk.asked)")
+        #expect(daemon.seen.count == 4 * 2, "the daemon was asked once per call")
     }
 
     /// The check is the relay's own request: capabilities, with the phone's token and nothing else from its call.

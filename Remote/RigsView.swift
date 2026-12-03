@@ -157,6 +157,7 @@ struct RigsView: View {
                 }
         }
         .environment(store)
+        .onChange(of: model.status) { if model.status?.closesOpenScreens == true { path = [] } }
         .onAppear { store.use(model.desk) }
         .onChange(of: model.desk.map(ObjectIdentifier.init)) { store.use(model.desk) }
         // Restarts with each new client, so the first read follows the session's first connection.
