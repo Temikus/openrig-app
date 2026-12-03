@@ -14,13 +14,46 @@ import Testing
             #expect(!Human.isAddress(address), "\(address)")
         }
         #expect(Human.isAddress(Human.session))
-        #expect(Human.isYou("human@kernel") && !Human.isYou("human-sarah@host"))
+        #expect(Human.isYou("human@kernel", me: "human@host") && !Human.isYou("human-sarah@host", me: "human@host"))
+    }
+
+    /// The daemon reads `<id>@<any rig>` as the registered person `<id>@external`.
+    @Test func thePersonIsTheirIdAtAnyRig() {
+        let me = "artem@external"
+        for address in ["artem@external", "artem@openrig-app", "artem@kernel", "human@host", "human@kernel"] {
+            #expect(Human.isYou(address, me: me), "\(address)")
+        }
+        for address in [
+            "sam@external", "sam@openrig-app", "artem-b1@openrig-app", "orch-artem@openrig-app", "artem", "artem@",
+            "@openrig-app",
+        ] {
+            #expect(!Human.isYou(address, me: me), "\(address)")
+        }
+    }
+
+    /// Acting as the unnamed person, there is no id to match: only the unnamed addresses are the person.
+    @Test func theUnnamedPersonHasNoIdAtOtherRigs() {
+        for address in ["human@host", "human@kernel"] {
+            #expect(Human.isYou(address, me: "human@host"), "\(address)")
+        }
+        for address in ["human@openrig-app", "artem@openrig-app", "human-artem@host"] {
+            #expect(!Human.isYou(address, me: "human@host"), "\(address)")
+        }
     }
 
     /// The daemon keeps a destination as the sender wrote it, so the person's rows are found at each address.
     @Test func thePersonIsReachedAtTheirAddressAndTheUnnamedOnes() {
         #expect(Human.addresses(of: "sam@external") == ["sam@external", "human@host", "human@kernel"])
         #expect(Human.addresses(of: "human@kernel") == ["human@kernel", "human@host"])
+    }
+
+    @Test func thePersonIsReadAtEachRig() {
+        #expect(
+            Human.addresses(of: "sam@external", rigs: ["openrig-app", "denkeeper", "openrig-app"]) == [
+                "sam@external", "human@host", "human@kernel", "sam@openrig-app", "sam@denkeeper",
+            ])
+        // The unnamed person has no id, so no rig adds an address.
+        #expect(Human.addresses(of: "human@host", rigs: ["openrig-app"]) == ["human@host", "human@kernel"])
     }
 }
 

@@ -53,7 +53,7 @@ struct GeneralSettings: View {
             Button("Keep \(store.me)", role: .cancel) {}
         } message: { address in
             Text(
-                Human.isYou(address)
+                Human.unnamed.contains(address)
                     ? "Agents' replies to \(address) can't wake you, and the daemon pings the sender about each one."
                     : "Writes and replies will name \(address), not the gateway's default person.")
         }
