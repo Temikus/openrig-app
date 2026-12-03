@@ -1,10 +1,10 @@
 import Foundation
 
-/// What the person has picked on one ask but not sent: an option per open question, or their own words.
+/// What the person has picked on one decision but not sent: an option per open question, or their own words.
 public struct AppAnswerDraft: Sendable, Equatable {
     /// Question id → option id.
     public var picks: [String: String]
-    /// Set when the person replies in their own words. It answers the whole ask, so the picks wait.
+    /// Set when the person replies in their own words. It answers the whole decision, so the picks wait.
     public var reply: String?
 
     public init(picks: [String: String] = [:], reply: String? = nil) {
@@ -42,7 +42,7 @@ public struct AppAnswerDraft: Sendable, Equatable {
 
     public func pickedCount(in request: AppRequest) -> Int { kept(for: request).picks.count }
 
-    /// What Send submits, in the ask's order. Nil until it can send: every open question picked, or a reply the
+    /// What Send submits, in the decision's order. Nil until it can send: every open question picked, or a reply the
     /// daemon would take. A reply goes under the first open question, as the contract requires.
     public func submissions(for request: AppRequest) -> [Submission]? {
         let open = request.unansweredQuestions
@@ -57,13 +57,13 @@ public struct AppAnswerDraft: Sendable, Equatable {
     }
 }
 
-/// Half-made answers by ask id, so they outlive the screen that showed them. Memory only.
+/// Half-made answers by decision id, so they outlive the screen that showed them. Memory only.
 public struct AppAnswerDrafts: Sendable, Equatable {
     private var byID: [String: AppAnswerDraft] = [:]
 
     public init() {}
 
-    /// The draft as the ask stands now: a question it no longer asks, or already records, shows no pick.
+    /// The draft as the decision stands now: a question it no longer asks, or already records, shows no pick.
     public func draft(for request: AppRequest) -> AppAnswerDraft {
         byID[request.id]?.kept(for: request) ?? AppAnswerDraft()
     }

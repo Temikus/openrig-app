@@ -1,7 +1,7 @@
 import RigClient
 import SwiftUI
 
-/// An FYI, an ask without options, or a row held on the person, with the Mac's For You answers: Reply and Got it for
+/// An FYI, a decision without options, or a row held on the person, with the Mac's For You answers: Reply and Got it for
 /// an FYI, Reply and Done for the rest. Reply sends a message to whoever sent the row and leaves it open.
 struct RowView: View {
     @Environment(RemoteSession.self) private var model
@@ -111,10 +111,10 @@ struct RowView: View {
         }
     }
 
-    /// As on the Mac's For You panel: Done answers nobody, so an ask closed with it leaves the asker waiting.
+    /// As on the Mac's For You panel: Done answers nobody, so a decision closed with it leaves the asker waiting.
     @ViewBuilder func doneCaption(_ item: RelayNeedsYouItem) -> some View {
         if item.kind == "ask", repliedAt == nil {
-            Text("Done closes the ask without telling \(item.sender). Reply first if you haven't answered.")
+            Text("Done closes the decision without telling \(item.sender). Reply first if you haven't answered.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }

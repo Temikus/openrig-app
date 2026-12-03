@@ -2,7 +2,7 @@ import RigClient
 import RigModel
 import SwiftUI
 
-/// The asks waiting on the person, or why the phone can't show them. Each ask opens its question screen.
+/// The decisions waiting on the person, or why the phone can't show them. Each decision opens its question screen.
 struct NeedsYouView: View {
     @Environment(RemoteSession.self) private var model
     @State private var path = NeedsLink.launchPath
@@ -27,7 +27,7 @@ struct NeedsYouView: View {
                 .refreshable { await model.refresh() }
                 .navigationDestination(for: NeedsLink.self) { link in
                     switch link {
-                    case .ask(let id): QuestionView(id: id)
+                    case .decision(let id): QuestionView(id: id)
                     case .prompt(let session): PromptView(session: session)
                     case .row(let id): RowView(id: id)
                     }
@@ -114,15 +114,15 @@ struct NeedsYouView: View {
                     }
                 }
             }
-            if !needs.asks.isEmpty {
-                section(needs.prompts.isEmpty ? nil : "Asks") {
-                    ForEach(needs.asks) { request in
-                        NavigationLink(value: NeedsLink.ask(request.id)) { AskRow(request: request) }
+            if !needs.decisions.isEmpty {
+                section(needs.prompts.isEmpty ? nil : "Decisions") {
+                    ForEach(needs.decisions) { request in
+                        NavigationLink(value: NeedsLink.decision(request.id)) { DecisionRow(request: request) }
                     }
                 }
             }
             if !needs.rows.isEmpty {
-                section(needs.prompts.isEmpty && needs.asks.isEmpty ? nil : "For you") {
+                section(needs.prompts.isEmpty && needs.decisions.isEmpty ? nil : "For you") {
                     ForEach(needs.rows, id: \.id) { item in
                         NavigationLink(value: NeedsLink.row(item.row ?? "")) { ItemRow(item: item) }
                     }
@@ -167,7 +167,7 @@ struct NeedsYouView: View {
         }
     }
 
-    /// A header only when another section comes first, so a list of only asks looks as before.
+    /// A header only when another section comes first, so a list of only decisions looks as before.
     @ViewBuilder func section(_ header: String?, @ViewBuilder _ content: () -> some View) -> some View {
         if let header { Section(header) { content() } } else { Section { content() } }
     }
@@ -228,9 +228,9 @@ struct MacLine: View {
     }
 }
 
-/// A screen on Needs you's stack, by id: each screen reads the live ask, prompt or row from the session.
+/// A screen on Needs you's stack, by id: each screen reads the live decision, prompt or row from the session.
 enum NeedsLink: Hashable {
-    case ask(String)
+    case decision(String)
     /// A seat stopped at a prompt, by session.
     case prompt(String)
     /// A row answered with Reply, Got it or Done, by row id.
@@ -238,7 +238,7 @@ enum NeedsLink: Hashable {
 
     static var launchPath: [NeedsLink] {
         #if DEBUG
-            if let id = DebugHooks.openAsk { return [.ask(id)] }
+            if let id = DebugHooks.openDecision { return [.decision(id)] }
             if let session = DebugHooks.openPrompt { return [.prompt(session)] }
             if let id = DebugHooks.openRow { return [.row(id)] }
         #endif
@@ -247,7 +247,7 @@ enum NeedsLink: Hashable {
 }
 
 /// Who asked, what, and where (board 1).
-struct AskRow: View {
+struct DecisionRow: View {
     @Environment(RemoteSession.self) private var model
     var request: AppRequest
 
@@ -290,7 +290,7 @@ struct PromptRow: View {
     }
 }
 
-/// An FYI, an ask without options, or a row held on the person.
+/// An FYI, a decision without options, or a row held on the person.
 struct ItemRow: View {
     var item: RelayNeedsYouItem
 
@@ -324,7 +324,7 @@ extension AppRequest {
     /// `orch-lead@openrig-app` → `openrig-app`.
     var rig: String? { askerRig }
 
-    /// The ask's first line, or its first question when it has no body.
+    /// The decision's first line, or its first question when it has no body.
     var headline: String {
         let first = body?.split(whereSeparator: \.isNewline).first.map(String.init)
         return first ?? questions.first?.question ?? "A question"

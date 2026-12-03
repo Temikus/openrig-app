@@ -31,7 +31,7 @@ struct GeneralSettings: View {
             }
             Section("Badge") {
                 Toggle(isOn: $settings.dockBadge) {
-                    RowLabel("Show the count on the Dock icon", "Asks and prompts on every rig. FYIs don't count.")
+                    RowLabel("Show the count on the Dock icon", "Decisions and prompts on every rig. FYIs don't count.")
                 }
                 Toggle(isOn: $settings.menuBarItem) {
                     RowLabel("Show in the menu bar", "Needs you, one click away with the window closed.")

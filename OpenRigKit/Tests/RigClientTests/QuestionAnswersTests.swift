@@ -66,7 +66,7 @@ struct QuestionAnswersTests {
         #expect(answers.calls(for: answered).isEmpty)
     }
 
-    /// Past pending the daemon takes no picks (queue-repository.js `recordHumanAnswer`), so a reply to the whole ask
+    /// Past pending the daemon takes no picks (queue-repository.js `recordHumanAnswer`), so a reply to the whole decision
     /// answers every later question with no answer.
     @Test func pastPendingAWholeReplyLeavesNothingToSend() {
         var replied = item
@@ -128,7 +128,7 @@ struct QuestionAnswersTests {
         #expect(drafts.draft("answer:qitem-1", on: item) == AnswerDraft(tell: false, sent: message, replied: true))
 
         drafts.clear("answer:qitem-1")
-        #expect(drafts.draft("answer:qitem-1", on: item).tell, "sent: the next ask starts with Tell on")
+        #expect(drafts.draft("answer:qitem-1", on: item).tell, "sent: the next decision starts with Tell on")
     }
 
     @Test func anEmptyDraftIsNotKept() {

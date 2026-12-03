@@ -5,7 +5,7 @@ import Testing
 @testable import RigModel
 
 @Suite struct AppAnswerDraftTests {
-    /// The fixture's first ask, with nothing answered yet: "reach" (tailscale, wifi) and "notify" (later, push).
+    /// The fixture's first decision, with nothing answered yet: "reach" (tailscale, wifi) and "notify" (later, push).
     func freshAsk() throws -> AppRequest {
         var request = try fixture("app-needs-me", as: AppNeedsMe.self).requests[0]
         request.humanAnswers = [:]
@@ -26,8 +26,8 @@ import Testing
             ])
     }
 
-    /// The questions go in the ask's order, whatever order they were picked in.
-    @Test func submissionsFollowTheAsksOrder() throws {
+    /// The questions go in the decision's order, whatever order they were picked in.
+    @Test func submissionsFollowTheDecisionsOrder() throws {
         let request = try freshAsk()
         let draft = AppAnswerDraft(picks: ["notify": "later", "reach": "tailscale"])
         #expect(draft.submissions(for: request)?.map(\.questionID) == ["reach", "notify"])
@@ -43,7 +43,7 @@ import Testing
             draft.submissions(for: request) == [AppAnswerDraft.Submission(questionID: "notify", form: .option("push"))])
     }
 
-    /// A typed reply answers the whole ask: one submission, filed under the first open question, picks ignored.
+    /// A typed reply answers the whole decision: one submission, filed under the first open question, picks ignored.
     @Test func aReplyReplacesThePicks() throws {
         let request = try freshAsk()
         let draft = AppAnswerDraft(picks: ["reach": "wifi"], reply: "  Wi-Fi, but ask me again in May.  ")
@@ -58,7 +58,7 @@ import Testing
         #expect(AppAnswerDraft(reply: text).submissions(for: try freshAsk()) == nil)
     }
 
-    @Test func anAskTheContractCantAnswerSendsNothing() throws {
+    @Test func aDecisionTheContractCantAnswerSendsNothing() throws {
         var request = try freshAsk()
         request.isAnswerable = false
         #expect(AppAnswerDraft(picks: ["reach": "wifi", "notify": "push"]).submissions(for: request) == nil)
@@ -66,7 +66,7 @@ import Testing
     }
 
     /// Another device answered "reach", and a new revision dropped option "push".
-    @Test func aKeptDraftShowsOnlyWhatTheAskStillOffers() throws {
+    @Test func aKeptDraftShowsOnlyWhatTheDecisionStillOffers() throws {
         var request = try freshAsk()
         let draft = AppAnswerDraft(picks: ["reach": "wifi", "notify": "push", "gone": "x"], reply: "words")
         request.humanAnswers = ["reach": .option("tailscale")]
@@ -74,7 +74,7 @@ import Testing
         #expect(draft.kept(for: request) == AppAnswerDraft(picks: [:], reply: "words"))
     }
 
-    @Test func draftsAreKeptPerAskAndEmptyOnesDropped() throws {
+    @Test func draftsAreKeptPerDecisionAndEmptyOnesDropped() throws {
         let request = try freshAsk()
         var drafts = AppAnswerDrafts()
         drafts.set(AppAnswerDraft(picks: ["reach": "wifi"]), for: request.id)

@@ -1,16 +1,16 @@
 import RigModel
 
-/// What a row's recorded answers show: replies to the whole ask on their own, then each other answer under its question.
+/// What a row's recorded answers show: replies to the whole decision on their own, then each other answer under its question.
 public struct RecordedAnswers: Equatable, Sendable {
-    /// A typed reply to the whole ask. The daemon files it under the first question with no answer, which is only
+    /// A typed reply to the whole decision. The daemon files it under the first question with no answer, which is only
     /// bookkeeping: shown there, it read as answering that one question.
     public struct WholeReply: Equatable, Sendable {
         public var text: String
         /// The id of the question the daemon filed it under.
         public var filedUnder: String
-        /// That question and, once the ask is no longer pending, every later one with no recorded answer, in ask order.
+        /// That question and, once the decision is no longer pending, every later one with no recorded answer, in decision order.
         public var covers: [HumanQuestion]
-        /// "Typed reply, for the whole ask", or the questions it covers by name.
+        /// "Typed reply, for every question", or the questions it covers by name.
         public var caption: String
 
         public init(text: String, filedUnder: String, covers: [HumanQuestion], caption: String) {
@@ -50,7 +50,7 @@ public struct RecordedAnswers: Equatable, Sendable {
                 let covers = [question] + later
                 let caption =
                     covers.count == questions.count
-                    ? "Typed reply, for the whole ask"
+                    ? "Typed reply, for every question"
                     : "Typed reply, for: " + listed(covers.map { "“\($0.question)”" })
                 replies.append(WholeReply(text: text, filedUnder: question.id, covers: covers, caption: caption))
             case let answer?:
