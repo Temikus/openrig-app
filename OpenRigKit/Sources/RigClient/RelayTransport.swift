@@ -30,7 +30,7 @@ public enum RelayTransport {
             let port = UInt16(exactly: endpoint.port)
         else { return nil }
         let (host, identity) = (endpoint.host, code.credentialID)
-        return RelayDeskClient {
+        return RelayDeskClient(token: code.token) {
             let channel = RelayChannel(host: host, port: port, identity: identity, secret: secret)
             try await channel.open()
             return channel

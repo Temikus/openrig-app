@@ -85,6 +85,7 @@ final class RigsStore {
         case .cancelled: break  // the screen went away
         case .unreachable, .lostReply: readError = "Can't reach \(macName). This is what it showed last."
         case .notFound(let message): readError = message
+        case .unpaired: readError = "\(macName) no longer accepts this phone. Pair again from OpenRig on the Mac."
         default: readError = "\(macName) couldn't show this. Update OpenRig on the Mac."
         }
     }

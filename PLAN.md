@@ -554,6 +554,12 @@ An iPhone app (`Remote/`, `OpenRigRemote`) that pairs with the Mac app from a QR
   - The seven app-contract routes go to the daemon, on a path rebuilt from the checked segments.
   - The Mac-side calls under `/relay/v1/` go to `MacRelayDesk`, which acts through `ActionStore` as the Mac's person. They are: Needs you, a prompt, allow once, decline, reply, got it, done, message, task, rigs, and a rig's seats.
   - Anything else gets 403.
+- **Each Mac-side call, reads included, checks the phone's token first** (#20). The phone sends `Authorization: Bearer <app token>` inside the TLS-PSK channel. The relay asks the daemon `GET /api/apps/v1/capabilities` with only that header:
+  - 2xx: the call runs. 401: refused as `unpaired`. No token: `bearer_required`, and the daemon isn't asked. Anything else: `cannot_check`. Nothing runs on a refusal.
+  - Why: the PSK outlives a revoke made with the daemon's own tools, and the daemon lists no credentials, so the relay can't tell which phone was revoked. Reads are checked because a revoked phone shouldn't keep reading seats and prompt commands.
+  - No yes is kept, so a revoke takes effect on a channel already open. It costs one loopback request per call; the phone reads Needs you about every 5 s.
+  - Phone builds from before this check send no token and stop working through the relay until updated. `RelayServer.refusal(checking:with:)` is the one place to relax that.
+  - On `unpaired` the phone checks again at once and shows its Unpaired screen.
 - **Acting calls refuse:**
   - while any phone paired on this daemon answers as someone other than the Mac's person (`actor_mismatch`). The relay can't tell which phone is calling.
   - a row that isn't waiting on the person (`not_for_you`).

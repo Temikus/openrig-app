@@ -209,9 +209,13 @@ public final class RelayServer: @unchecked Sendable {
             do {
                 while let frame = try? await channel.receive() {
                     guard let request = try? JSONDecoder().decode(RelayRequest.self, from: frame) else { return }
-                    // A Mac-side call goes to the desk and never to the daemon.
+                    // A Mac-side call goes to the desk; the daemon only checks the phone's token first.
                     if let call = RelayCall(request), let desk {
-                        try await channel.reply(await RelayActions.handle(call, desk: desk))
+                        if let refused = await Self.refusal(checking: request, with: forward) {
+                            try await channel.reply(refused)
+                        } else {
+                            try await channel.reply(await RelayActions.handle(call, desk: desk))
+                        }
                         continue
                     }
                     guard RelayPolicy.allows(request) else {
@@ -234,6 +238,32 @@ public final class RelayServer: @unchecked Sendable {
             } catch {
                 // The phone went away mid-reply: nothing to tell it. The connection closes on the way out.
             }
+        }
+    }
+
+    /// Nil when the daemon accepts the phone's token now; otherwise the refusal to send instead of the call. The TLS
+    /// key outlives a revoke made with the daemon's own tools, so each call is checked: no yes is kept.
+    /// The check is the relay's own request: only the phone's `Authorization` comes from the call.
+    static func refusal(checking request: RelayRequest, with forward: Forward) async -> RelayResponse? {
+        let bearer = request.headers.first { $0.key.lowercased() == "authorization" }?.value
+        guard let bearer, !bearer.trimmingCharacters(in: .whitespaces).isEmpty else {
+            // Phone builds from before this check send no token. Relax here to let them act again.
+            return RelayActions.error(
+                401, "bearer_required", "Update OpenRig on this phone: this Mac needs the newer app to act for it.")
+        }
+        let check = RelayRequest(method: "GET", path: "/api/apps/v1/capabilities", headers: ["Authorization": bearer])
+        var status: Int?
+        do {
+            for try await response in forward(check) where status == nil { status = response.status }
+        } catch {
+            status = nil
+        }
+        switch status {
+        case .some(200..<300): return nil
+        case 401: return RelayActions.error(401, "unpaired", "This Mac no longer accepts this phone. Pair it again.")
+        default:
+            return RelayActions.error(
+                502, "cannot_check", "This Mac couldn't check this phone with OpenRig. Nothing was done.")
         }
     }
 

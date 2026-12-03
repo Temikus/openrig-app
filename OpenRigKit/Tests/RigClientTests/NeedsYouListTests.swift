@@ -99,28 +99,14 @@ import Testing
 
 /// The session reads the relay's list beside the contract's, through a real relay on 127.0.0.1.
 @MainActor @Suite(.serialized, .relaySockets) struct RelayNeedsYouSessionTests {
-    @Test func aRelayPairingListsTheMacsPromptsAndOtherRigs() async throws {
+    /// A relay on 127.0.0.1 with `desk` in front of `script`, and a session paired to it through a Wi-Fi reach.
+    func paired(_ desk: ClientDesk, _ script: Script) async throws -> (RelayServer, RemoteSession) {
         let secret = RelayLink.newSecret()
         let credential = "cred-\(UUID().uuidString)"
-        let desk = ClientDesk()
-        desk.list = RelayNeedsYou(
-            items: [
-                RelayNeedsYouItem(
-                    kind: "prompt", id: "prompt:dev-b1", rig: "openrig-app", title: "dev-b1 asks to run",
-                    detail: "npm test", session: "dev-b1@openrig-app"),
-                RelayNeedsYouItem(
-                    kind: "fyi", id: "qitem:qitem-f", rig: "openrig-app", title: "Merged", row: "qitem-f"),
-            ],
-            attentionElsewhere: [.init(rig: "kernel", count: 2)])
-        let script = Script([
-            .status(200, try appFixture("app-capabilities")), .status(200, try appFixture("app-needs-me-empty")),
-        ])
         let server = RelayServer(
             keys: [credential: secret], host: "127.0.0.1", port: 0, desk: desk,
             forward: RelayServer.daemonForwarder(script.baseURL, session: script.session))
         let port = try await server.start()
-        defer { server.stop() }
-
         let link =
             "openrig-remote://pair?v=1&reach=lan:\(port):10.0.0.208&actor=human-example@external&credential=\(credential)"
             + "&token=orapp_t1&secret=\(RelayLink.encode(secret))"
@@ -137,6 +123,27 @@ import Testing
                 client: { standard(toLoopback($0), $1) }, localNetworkDenied: { _ in false }),
             desk: { RelayTransport.deskClient(toLoopback($0), $1) })
         remote.pair(link: link)
+        return (server, remote)
+    }
+
+    @Test func aRelayPairingListsTheMacsPromptsAndOtherRigs() async throws {
+        let desk = ClientDesk()
+        desk.list = RelayNeedsYou(
+            items: [
+                RelayNeedsYouItem(
+                    kind: "prompt", id: "prompt:dev-b1", rig: "openrig-app", title: "dev-b1 asks to run",
+                    detail: "npm test", session: "dev-b1@openrig-app"),
+                RelayNeedsYouItem(
+                    kind: "fyi", id: "qitem:qitem-f", rig: "openrig-app", title: "Merged", row: "qitem-f"),
+            ],
+            attentionElsewhere: [.init(rig: "kernel", count: 2)])
+        // Connect, the list, then the relay's check of the token before the Mac's own list.
+        let script = Script([
+            .status(200, try appFixture("app-capabilities")), .status(200, try appFixture("app-needs-me-empty")),
+            .status(200, try appFixture("app-capabilities")),
+        ])
+        let (server, remote) = try await paired(desk, script)
+        defer { server.stop() }
         await remote.refresh()
 
         let list = try #require(remote.needsYouList)
@@ -156,6 +163,31 @@ import Testing
         }
         #expect(refused == .unreachable("closed"))
     }
+
+    /// A Mac-side call hears the token was revoked: the session checks again at once, not at its next poll, and shows
+    /// Unpaired.
+    @Test func aRevokeHeardByTheDeskShowsUnpairedAtOnce() async throws {
+        let desk = ClientDesk()
+        // Connect, the list, the check before the Mac's list; then the message's check and the session's re-check.
+        let script = Script([
+            .status(200, try appFixture("app-capabilities")), .status(200, try appFixture("app-needs-me-empty")),
+            .status(200, try appFixture("app-capabilities")), .status(401), .status(401),
+        ])
+        let (server, remote) = try await paired(desk, script)
+        defer { server.stop() }
+        await remote.refresh()
+        guard case .connected = remote.status else {
+            Issue.record("not connected: \(String(describing: remote.status))")
+            return
+        }
+        let made = try #require(remote.desk)
+        await #expect(throws: RelayDeskError.unpaired) {
+            try await made.message(session: "dev-b1@openrig-app", text: "x")
+        }
+        for _ in 0..<100 where remote.status != .unpaired { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(remote.status == .unpaired)
+        #expect(desk.done.isEmpty)
+    }
 }
 
 @Suite struct PromptOutcomeTests {
@@ -173,6 +205,7 @@ import Testing
         (.allowOnce, .failure(.unreachable("down")), .unreachable),
         (.allowOnce, .failure(.notForYou), .gone),
         (.allowOnce, .failure(.actorMismatch("other@external")), .failed("other@external")),
+        (.allowOnce, .failure(.unpaired), .failed("The Mac no longer accepts this phone. Nothing was sent.")),
     ])
     func eachResultHasItsOutcome(
         action: PromptOutcome.Action, result: Result<Void, RelayDeskError>, outcome: PromptOutcome
