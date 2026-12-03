@@ -83,6 +83,21 @@ struct ContentView: View {
                 }
         }
         .frame(minWidth: minimumWidth)
+        // Here, not on the sidebar: Rig › Archive Rig… opens it while the sidebar is collapsed too.
+        .confirmationDialog(
+            removing?.title ?? "", isPresented: removingBinding, titleVisibility: .visible, presenting: removing
+        ) { removal in
+            Button(removal.button, role: removal.kind == .delete ? .destructive : nil) {
+                Task {
+                    switch removal.kind {
+                    case .archive: await store.archiveRig(removal.rig)
+                    case .delete: await store.deleteRig(removal.rig)
+                    }
+                }
+            }
+        } message: { removal in
+            Text(removal.message)
+        }
         .environment(store.selection)
         .environment(store.actions)
         .onChange(of: store.viewMode, initial: true) { old, new in
@@ -114,6 +129,14 @@ struct ContentView: View {
         #endif
         .onChange(of: appearsActive, initial: true) { store.windowInFront = appearsActive }
         .onDisappear { store.windowInFront = false }
+    }
+
+    private var removingBinding: Binding<Bool> {
+        Binding {
+            removing != nil
+        } set: {
+            if !$0 { removing = nil }
+        }
     }
 
     private var windowActions: WindowActions {
@@ -338,20 +361,6 @@ struct RigSidebar: View {
                 }
             }
         }
-        .confirmationDialog(
-            removing?.title ?? "", isPresented: removingBinding, titleVisibility: .visible, presenting: removing
-        ) { removal in
-            Button(removal.button, role: removal.kind == .delete ? .destructive : nil) {
-                Task {
-                    switch removal.kind {
-                    case .archive: await store.archiveRig(removal.rig)
-                    case .delete: await store.deleteRig(removal.rig)
-                    }
-                }
-            }
-        } message: { removal in
-            Text(removal.message)
-        }
         .overlay {
             if store.rigs.isEmpty, store.isUp {
                 ContentUnavailableView(
@@ -386,14 +395,6 @@ struct RigSidebar: View {
     private func ask(_ kind: Removal.Kind, _ rig: RigSummary) {
         store.selectedRigID = rig.id
         removing = Removal(kind: kind, rig: rig)
-    }
-
-    private var removingBinding: Binding<Bool> {
-        Binding {
-            removing != nil
-        } set: {
-            if !$0 { removing = nil }
-        }
     }
 }
 
