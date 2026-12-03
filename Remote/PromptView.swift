@@ -526,6 +526,7 @@ enum PromptWords {
     static func reason(_ error: RelayDeskError, mac: String) -> String {
         switch error {
         case .unreachable: "Couldn't reach \(mac). Prompts show only when this phone reaches the Mac through Wi-Fi."
+        case .unpaired: "\(mac) no longer accepts this phone. Pair again from OpenRig on the Mac."
         case .actorMismatch(let message), .notFound(let message), .failed(let message), .decoding(let message):
             message
         default: "\(mac) didn't give this prompt. Look at the seat on the Mac."

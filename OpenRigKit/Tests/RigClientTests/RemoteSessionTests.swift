@@ -155,6 +155,16 @@ import Testing
         #expect(remote.shownRequests == nil)
     }
 
+    /// Only a revoke closes an open prompt or row: out of reach, the screen keeps what it showed and can try again.
+    @Test(arguments: [
+        RemoteStatus.unreachable(detail: nil), .unsupportedDaemon, .localNetworkDenied, .noSafeAddress,
+        .connected(RemoteEndpoint(kind: .lan, host: "10.0.0.208", port: 7434)),
+    ])
+    func onlyUnpairedClosesOpenScreens(status: RemoteStatus) {
+        #expect(!status.closesOpenScreens)
+        #expect(RemoteStatus.unpaired.closesOpenScreens)
+    }
+
     @Test func nothingReadYetShowsNoAsks() async throws {
         let remote = session(FakeMac(["127.0.0.1": .unreachable(detail: "x")]))
         #expect(remote.shownRequests == nil)

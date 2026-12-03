@@ -66,6 +66,38 @@ struct QuestionAnswersTests {
         #expect(answers.calls(for: answered).isEmpty)
     }
 
+    /// Past pending the daemon takes no picks (queue-repository.js `recordHumanAnswer`), so a reply to the whole ask
+    /// answers every later question with no answer.
+    @Test func pastPendingAWholeReplyLeavesNothingToSend() {
+        var replied = item
+        replied.state = .inProgress
+        replied.humanAnswers = ["builds": .typedReply("Hold everything.")]
+        let answers = QuestionAnswers(picks: ["review": "sec"])
+        #expect(replied.openQuestions.isEmpty)
+        #expect(answers.missing(in: replied).isEmpty)
+        #expect(answers.calls(for: replied).isEmpty)
+    }
+
+    /// While pending, the daemon still takes picks for the other questions.
+    @Test func whilePendingAWholeReplyLeavesTheOtherQuestionsOpen() {
+        var replied = item
+        replied.humanAnswers = ["builds": .typedReply("Hold everything.")]
+        #expect(replied.openQuestions.map(\.id) == ["review"])
+        #expect(QuestionAnswers().missing(in: replied).map(\.id) == ["review"])
+        #expect(
+            QuestionAnswers(picks: ["review": "sec"]).calls(for: replied) == [
+                .choice(question: "review", option: "sec")
+            ])
+    }
+
+    /// An explicit reply answers its own question only.
+    @Test func pastPendingAnExplicitReplyLeavesTheOthersOpen() {
+        var replied = item
+        replied.state = .inProgress
+        replied.humanAnswers = ["builds": .typedReply("Hold.", placement: .explicit)]
+        #expect(replied.openQuestions.map(\.id) == ["review"])
+    }
+
     @Test func rowsAnsweredInTurnKeepTheirOwnPicks() {
         var other = item
         other.id = "qitem-2"
