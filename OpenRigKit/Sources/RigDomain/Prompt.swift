@@ -134,6 +134,12 @@ public func waiting(_ entries: [NeedsYouEntry], me: String) -> Waiting {
 /// Another rig, whose prompts the app doesn't poll: its rows for the person, plus the daemon's `attentionCount`
 /// (seats needing attention, such as a pending permission prompt; a seat that only asks the person a question
 /// isn't in it, so an ask isn't counted twice).
+public func waiting(inRig rig: String, rowsForMe: [QItem], me: String, selected: String?, attention: Int) -> Waiting {
+    // A row to the person at the selected rig counts there, not under its sender's rig.
+    waiting(rows: rowsForMe.filter { listedUnder($0, selected: selected) == rig }, me: me, attention: attention)
+}
+
+/// The rows already picked for one rig, plus its `attention`.
 public func waiting(rows: [QItem], me: String, attention: Int) -> Waiting {
     rows.reduce(into: Waiting(prompts: attention)) { w, item in
         switch forYou(item, me: me) {

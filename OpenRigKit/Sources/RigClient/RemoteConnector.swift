@@ -37,6 +37,20 @@ public enum RemoteStatus: Sendable, Equatable {
     case unsupportedDaemon
     /// Every address would have carried the token in clear (`RemoteConnector.plainHTTPClient`), so none was tried.
     case noSafeAddress
+
+    /// True when a screen pushed over a tab's root (a prompt, a row, a seat) must close: nothing on it can act, and
+    /// Needs you's root shows the Unpaired screen.
+    public var closesOpenScreens: Bool { self == .unpaired }
+}
+
+/// Which code left the phone with `.noSafeAddress`: the way out is the same (pair again), the reason differs.
+public enum NoSafeAddress: Sendable, Equatable {
+    /// Loopback only, from a debug Mac held to loopback: on a phone, loopback is the phone.
+    case onlyThisMac
+    /// A Wi-Fi or tailnet address with no relay secret, from before the encrypted link.
+    case noEncryptedLink
+
+    public init(_ code: PairingCode) { self = code.onlyThisMac ? .onlyThisMac : .noEncryptedLink }
 }
 
 /// Tries each endpoint of a pairing code in order, and says where the phone stands.
