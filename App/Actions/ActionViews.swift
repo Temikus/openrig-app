@@ -44,6 +44,12 @@ struct CommitButton: View {
     var after: () -> Void = {}
     @Environment(ActionStore.self) private var actions
 
+    private var help: String {
+        guard let action else { return "Fill in the required fields" }
+        let lines = [shortcut ? "\(title) (⌘↩)" : nil, note, action.displayCommand]
+        return lines.compactMap(\.self).joined(separator: "\n")
+    }
+
     var body: some View {
         Button(title) {
             guard let action else { return }
@@ -57,9 +63,7 @@ struct CommitButton: View {
         .buttonStyle(.borderedProminent)
         .disabled(action == nil || actions.isRunning(key) || actions.offline)
         .keyboardShortcut(shortcut ? KeyboardShortcut(.return, modifiers: .command) : nil)
-        .help(
-            [note, action?.displayCommand ?? "Fill in the required fields"].compactMap(\.self)
-                .joined(separator: "\n"))
+        .help(help)
     }
 }
 
@@ -531,6 +535,8 @@ struct ResolvePanel: View {
     let item: QItem
     let done: () -> Void
     @State private var decision = ""
+    /// ⌘↩ was pressed on a decision too short for it. The caption waits for this, so it doesn't flash while typing.
+    @State private var refusedShortcut = false
 
     private var key: String { "resolve:\(item.id)" }
     private var typed: ResolveDecision { ResolveDecision(decision) }
@@ -547,7 +553,7 @@ struct ResolvePanel: View {
             }
             TextField("Your decision", text: $decision, axis: .vertical).lineLimit(2...5)
                 .keepsDraft($decision, key, "decision")
-            if let shortHint {
+            if refusedShortcut, let shortHint {
                 Text(shortHint).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -560,6 +566,22 @@ struct ResolvePanel: View {
                     key: key, success: "Resolved", shortcut: typed.allowsShortcut, note: shortHint, after: done)
             }
         }
+        .background { if !typed.allowsShortcut { refusedShortcutClaim } }
+        .onChange(of: typed.isBlank) { if typed.isBlank { refusedShortcut = false } }
+    }
+
+    /// Holds ⌘↩ while the decision is too short, so the key can't reach another ⌘↩ button in the window
+    /// (a terminal tile's Send).
+    private var refusedShortcutClaim: some View {
+        Button("") {
+            NSSound.beep()
+            refusedShortcut = !typed.isBlank
+        }
+        .keyboardShortcut(.return, modifiers: .command)
+        .focusable(false)
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
 }
 
