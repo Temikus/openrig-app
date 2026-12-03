@@ -27,20 +27,6 @@ enum ViewMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum RigOp: Equatable {
-    case starting, stopping, archiving, deleting
-
-    /// As in "Couldn't start kernel".
-    var verb: String {
-        switch self {
-        case .starting: "start"
-        case .stopping: "stop"
-        case .archiving: "archive"
-        case .deleting: "delete"
-        }
-    }
-}
-
 /// A command-line tool the app runs, and where to look for it when the shell's PATH doesn't have it.
 enum Tool: String {
     case rig, tmux, node
@@ -448,22 +434,23 @@ final class AppStore {
         await refreshNow()
         // Refusals go through ActionStore like a failed command, so they show on the row and banner, not only in
         // VoiceOver. A rig gone from the list, or the daemon down, has no row or banner to show one, so it's announced.
-        guard let fresh = try? await client.rigs() else {
+        let summary: RigSummary
+        switch removalCheck(of: asked.id, fresh: try? await client.rigs(), daemonUp: isUp) {
+        case .proceed(let rig):
+            summary = rig
+        case .unreadable:
             failedOps[asked.id] = op
             actions.fail("Couldn't check \(asked.name) before trying to \(op.verb) it. Try again.", key: key)
             return
-        }
-        guard let summary = fresh.first(where: { $0.id == asked.id }) else {
+        case .running(let rig):
+            failedOps[asked.id] = op
+            actions.fail("\(rig.name) is running; stop it first", key: key)
+            return
+        case .gone:
             announce("\(asked.name) is no longer in the rig list", urgent: true)
             return
-        }
-        guard isUp else {
-            announce("Couldn't \(op.verb) \(summary.name): the daemon isn't reachable. Try again.", urgent: true)
-            return
-        }
-        guard isStopped(summary) else {
-            failedOps[asked.id] = op
-            actions.fail("\(summary.name) is running; stop it first", key: key)
+        case .daemonDown:
+            announce("Couldn't \(op.verb) \(asked.name): the daemon isn't reachable. Try again.", urgent: true)
             return
         }
         announce("\(op == .archiving ? "Archiving" : "Deleting") \(summary.name)")
@@ -505,25 +492,20 @@ final class AppStore {
 
     /// After each rig list refresh: a start's "is up", and results that no longer describe the rig.
     private func noteLifecycleChanges(from old: [RigSummary]) {
-        // A rig that left the list takes its result with it, so the result doesn't come back if the rig does.
-        for gone in old where rigOps[gone.id] == nil && !rigs.contains(where: { $0.id == gone.id }) {
-            dismissFailure(gone.id)
+        for rig in rigs where awaitingUp.contains(rig.id) && rig.nodeCount > 0 && rig.runningCount == rig.nodeCount {
+            awaitingUp.remove(rig.id)
+            announce("\(rig.name) is up, \(rig.nodeCount) \(rig.nodeCount == 1 ? "seat" : "seats")")
         }
-        for rig in rigs {
-            if awaitingUp.contains(rig.id), rig.nodeCount > 0, rig.runningCount == rig.nodeCount {
-                awaitingUp.remove(rig.id)
-                announce("\(rig.name) is up, \(rig.nodeCount) \(rig.nodeCount == 1 ? "seat" : "seats")")
+        var results: [RigSummary.ID: RigResult] = [:]
+        for id in Set(old.map(\.id)).union(rigs.map(\.id)).union(failedOps.keys) {
+            switch actions.status[Self.rigKey(id)] {
+            case .succeeded?: results[id] = .succeeded
+            case .failed?: results[id] = .failed(failedOps[id])
+            case .running?, nil: break
             }
-            // A success line outlives its moment once the rig changes state on its own (a crash, a CLI stop). So
-            // does a refused archive or delete, which was about the old state. A failed start or stop stays.
-            guard rigOps[rig.id] == nil, let before = old.first(where: { $0.id == rig.id }),
-                before.lifecycle != rig.lifecycle
-            else { continue }
-            if case .succeeded? = actions.status[Self.rigKey(rig.id)] {
-                actions.clear(Self.rigKey(rig.id))
-            } else if failedOps[rig.id] == .archiving || failedOps[rig.id] == .deleting {
-                dismissFailure(rig.id)
-            }
+        }
+        for id in outdatedResults(old: old, new: rigs, inFlight: Set(rigOps.keys), results: results) {
+            dismissFailure(id)
         }
     }
 
