@@ -68,7 +68,7 @@ public enum ForYou: Equatable, Sendable {
     case decision, update
 }
 
-/// A live row addressed to the person: `me`, the unnamed person, whom agents also reply to, or `<id>@<rig>`.
+/// A live row addressed to the person: `me`, `<id>@<any rig>`, or the unnamed person, whom agents also reply to.
 public func forYou(_ item: QItem, me: String) -> ForYou? {
     guard Human.isYou(item.destination, me: me) else { return nil }
     switch workStatus(item) {
