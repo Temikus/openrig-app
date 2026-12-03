@@ -496,7 +496,11 @@ The full panel was run on this diff; the run is in `design/reviews/2026-11-20-ri
   - A resizable inspector then aborted with the "Update Constraints" exception when its divider moved: the new minimum width, set in the same layout pass, put the inspector back at its old width (401, 320, 401, ... about 950 times). The minimum now waits a run-loop turn, and holds while a mouse button is down.
   - Checked in a background copy by setting divider positions in code: the inspector kept 401, 281, 420 and 351 pt, at 1200 pt and at the window's minimum, with no abort and no spin.
   - The person then resized it with a real pointer drag, and asked for twice the width: the max is now 840 (2026-12-02).
-  - **Open:** the 840 pt max is not checked under a drag. The sidebar's `navigationSplitViewColumnWidth(min: 200, ideal: 230)` is lost the same way (the item reads min 140) and is left as it was.
+  - **Found 2026-12-03: an inspector wider than the detail column breaks the split view.** Moving the divider in-app (`NSSplitView.setPosition`) at 1400 and 1000 pt windows: fine while the inspector was narrower than the detail (600 vs 656, 400 vs 456), broken once wider (650 vs 606, 500 vs 356). The split view snapped the inspector to its max and grew to 1820 pt inside the window. With the minimum width following, it spun at 100% CPU or aborted with "Update Constraints". With the minimum held at 820 it still snapped, without the spin.
+    - The inspector's own measurement hid it: "No selection" stops at 400 pt, so a 650 pt column measured 400. `InspectorPanel` now fills its column.
+    - Fix: the inspector's max is half the room beside the sidebar (still 840 in a window about 1830 pt wide), and the window's minimum keeps the detail at least as wide as the inspector. Checked: divider steps stop at 628 (1400 pt) and 428 (1000 pt), 840 is reached at 2200 pt, resizes to 1300, 1000 and 900 stop at the minimum, and sidebar toggles settle, all at 0% CPU after.
+    - A held mouse button now defers the width update until release instead of dropping it, and a window-edge drag updates live.
+  - **Open:** the 840 pt max and the release update are not checked under a real pointer drag. The sidebar's `navigationSplitViewColumnWidth(min: 200, ideal: 230)` is lost the same way (the item reads min 140) and is left as it was.
 
 ### Images on queue rows, 2026-11-24
 
