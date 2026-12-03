@@ -46,5 +46,7 @@ import Testing
     /// One emoji is one character, however many scalars it has.
     @Test func countsCharactersNotScalars() {
         #expect(ResolveDecision("👍🏽").isTooShortForShortcut)
+        // 2 characters but 4 scalars: counting scalars would allow it.
+        #expect(!ResolveDecision("👍🏽👍🏽").allowsShortcut)
     }
 }
