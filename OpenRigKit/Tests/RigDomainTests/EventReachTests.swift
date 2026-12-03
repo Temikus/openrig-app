@@ -27,13 +27,13 @@ private enum Seq {
 }
 
 private let openrigApp = "01M867050G3XH96G7V09102VP6"
-private let me: Set<String> = ["artem@external", "human@host"]
+private let me = "artem@external"
 
 private func here(
     seats: Set<String> = [], rows: Set<String> = [], rowsForMe: Set<String> = []
 ) -> EventContext {
     EventContext(
-        rigID: openrigApp, rigName: "openrig-app", seatIDs: seats, holdsRow: rows.contains, addresses: me,
+        rigID: openrigApp, rigName: "openrig-app", seatIDs: seats, holdsRow: rows.contains, me: me,
         holdsRowForMe: rowsForMe.contains)
 }
 
@@ -117,13 +117,13 @@ private func here(
     @Test func aNewRowForThePersonRereadsTheirRowsOnly() throws {
         let event = try #require(try recorded()[Seq.createdForMe])
         #expect(eventReach(event, in: here()) == [.refreshRowsForMe])
-        let someoneElse = EventContext(rigID: openrigApp, rigName: "openrig-app", addresses: ["human@host"])
+        let someoneElse = EventContext(rigID: openrigApp, rigName: "openrig-app", me: "human@host")
         #expect(eventReach(event, in: someoneElse) == [])
     }
 
     @Test func aRowSentToAnyOfThePersonsAddressesRereadsTheirRows() {
-        let context = EventContext(rigID: nil, rigName: nil, addresses: Set(Human.addresses(of: "artem@external")))
-        for address in ["artem@external", "human@host", "human@kernel"] {
+        let context = EventContext(rigID: nil, rigName: nil, me: "artem@external")
+        for address in ["artem@external", "human@host", "human@kernel", "artem@a-rig-never-listed"] {
             let event = EventPlace(
                 type: "queue.created", sourceSession: "orch-lead@denkeeper", destinationSession: address, qitemId: "q")
             #expect(eventReach(event, in: context) == [.refreshRowsForMe], "\(address)")
@@ -163,7 +163,7 @@ private func here(
     @Test func rigEventsRereadTheRigList() throws {
         let event = try #require(try recorded()[Seq.rigStopped])
         #expect(eventReach(event, in: here()) == [.refreshRigList])
-        let selected = EventContext(rigID: event.rigId, rigName: "token-harness", addresses: me)
+        let selected = EventContext(rigID: event.rigId, rigName: "token-harness", me: me)
         #expect(eventReach(event, in: selected) == [.refreshRigList, .refreshRig])
     }
 
@@ -179,7 +179,7 @@ private func here(
     }
 
     @Test func withNoRigSelectedNothingRefreshesARig() throws {
-        let none = EventContext(rigID: nil, rigName: nil, addresses: me)
+        let none = EventContext(rigID: nil, rigName: nil, me: me)
         #expect(eventReach(try #require(try recorded()[Seq.seatHere]), in: none) == [])
         #expect(eventReach(EventPlace(type: "pod.created"), in: none) == [])
     }

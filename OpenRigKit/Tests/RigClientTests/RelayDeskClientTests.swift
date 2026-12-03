@@ -13,11 +13,12 @@ import Testing
     static let asked = "2026-11-24T04:00:00.000Z"
     let secret = RelayLink.newSecret()
 
-    /// A started relay with `desk`, and its port.
-    func serve(_ desk: ClientDesk) async throws -> (RelayServer, UInt16) {
-        let relay = RelayServer(keys: ["cred-a": secret], host: "127.0.0.1", port: 0, desk: desk) { _ in
-            AsyncThrowingStream { $0.finish() }
-        }
+    static let token = "orapp_phone"
+
+    /// A started relay with `desk` in front of `daemon`, and its port. The daemon accepts the token unless told not to.
+    func serve(_ desk: ClientDesk, daemon: CheckingDaemon = CheckingDaemon()) async throws -> (RelayServer, UInt16) {
+        let relay = RelayServer(
+            keys: ["cred-a": secret], host: "127.0.0.1", port: 0, desk: desk, forward: daemon.forward)
         return (relay, try await relay.start())
     }
 
@@ -31,7 +32,7 @@ import Testing
     func client(ports: [UInt16], keep: ChannelBox? = nil, timeout: Duration = .seconds(15)) -> RelayDeskClient {
         let opened = Counter()
         let secret = self.secret
-        return RelayDeskClient(timeout: timeout) {
+        return RelayDeskClient(token: Self.token, timeout: timeout) {
             let port = ports[min(opened.next(), ports.count - 1)]
             let channel = RelayChannel(host: "127.0.0.1", port: port, identity: "cred-a", secret: secret)
             try await channel.open()
@@ -131,12 +132,72 @@ import Testing
         let port = try await relay.start()
         defer { relay.stop() }
         let secret = self.secret
-        let client = RelayDeskClient {
+        let client = RelayDeskClient(token: Self.token) {
             let channel = RelayChannel(host: "127.0.0.1", port: port, identity: "cred-a", secret: secret)
             try await channel.open()
             return channel
         }
         await #expect(throws: RelayDeskError.refused) { _ = try await client.needsYou() }
+    }
+
+    /// Every call carries the phone's token, the resend after a lost reply included. The relay's check is where it
+    /// shows: one per call, each with only that header.
+    @Test func everyCallCarriesTheToken() async throws {
+        let desk = ClientDesk()
+        let daemon = CheckingDaemon()
+        let (first, one) = try await serve(desk, daemon: daemon)
+        let (second, two) = try await serve(desk, daemon: daemon)
+        defer { second.stop() }
+        let client = client(ports: [one, two])
+        let shown = try await client.prompt(session: Self.seat)
+        desk.onPerform = {
+            desk.reading = nil
+            first.stop()
+        }
+        await #expect(throws: RelayDeskError.probablyAnswered) { try await client.allowOnce(shown) }
+        _ = try await client.rigs()
+        try await client.message(session: Self.seat, text: "hi")
+        #expect(daemon.seen.count == 5, "the prompt, allow once and its resend, rigs, the message")
+        #expect(daemon.seen.allSatisfy { $0.headers == ["Authorization": "Bearer \(Self.token)"] })
+    }
+
+    /// The Mac refuses the token: reads and actions fail as `unpaired`, aren't asked again, and the hook hears it.
+    @Test func aRefusedTokenIsUnpaired() async throws {
+        let desk = ClientDesk()
+        let daemon = CheckingDaemon()
+        daemon.status = 401
+        let (relay, port) = try await serve(desk, daemon: daemon)
+        defer { relay.stop() }
+        let client = client(ports: [port])
+        let heard = Counter()
+        await client.whenUnpaired { _ = heard.next() }
+        await #expect(throws: RelayDeskError.unpaired) { _ = try await client.rigs() }
+        await #expect(throws: RelayDeskError.unpaired) { try await client.message(session: Self.seat, text: "x") }
+        #expect(daemon.seen.count == 2, "a refused read isn't asked again")
+        #expect(desk.done.isEmpty)
+        for _ in 0..<50 where heard.peek < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(heard.peek == 2)
+    }
+
+    /// Allow once lost its reply, and the token was revoked before the resend. The first may have run, so the phone
+    /// hears `lostReply`, not "nothing was sent"; the hook still hears the revoke.
+    @Test func aResendRefusedAsUnpairedIsStillUncertain() async throws {
+        let desk = ClientDesk()
+        let revoked = CheckingDaemon()
+        revoked.status = 401
+        let (first, one) = try await serve(desk)
+        let (second, two) = try await serve(desk, daemon: revoked)
+        defer { second.stop() }
+        let client = client(ports: [one, two])
+        let heard = Counter()
+        await client.whenUnpaired { _ = heard.next() }
+        let shown = try await client.prompt(session: Self.seat)
+        desk.onPerform = { first.stop() }
+        await #expect(throws: RelayDeskError.lostReply) { try await client.allowOnce(shown) }
+        #expect(desk.done.count == 1)
+        #expect(revoked.seen.count == 1, "the resend reached the relay")
+        for _ in 0..<50 where heard.peek < 1 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(heard.peek == 1)
     }
 
     /// A read lost with its connection is asked again on a new one.
@@ -324,6 +385,7 @@ final class Counter: @unchecked Sendable {
             defer { value += 1 }; return value
         }
     }
+    var peek: Int { lock.withLock { value } }
 }
 
 /// A desk with settable answers that records every action. Reads and actions can run a hook, to drop a connection.
@@ -351,23 +413,51 @@ final class ClientDesk: RelayDesk, @unchecked Sendable {
     /// Reads never answer in time, like a Mac whose lid just shut.
     var hangReads = false
     private(set) var done: [RigAction] = []
+    /// `rigs()` calls only.
     private(set) var reads = 0
+    /// Every read the relay made, by method name, in order: the lists and the reads an action makes first.
+    var asked: [String] { lock.withLock { askedLog } }
+    private var askedLog: [String] = []
+    private func ask(_ name: String) { lock.withLock { askedLog.append(name) } }
 
-    func needsYou() async -> RelayNeedsYou { list }
-    func prompt(session: String) async -> RelayPromptReading? { lock.withLock { reading } }
-    func waitForNoPrompt(session: String) async -> (paneClear: Bool, daemonHolds: Bool) { (true, false) }
-    func heldRow(session: String) async -> String? { nil }
-    func isMadeUp(_ row: String) async -> Bool { false }
+    func needsYou() async -> RelayNeedsYou {
+        ask("needsYou")
+        return list
+    }
+    func prompt(session: String) async -> RelayPromptReading? {
+        ask("prompt")
+        return lock.withLock { reading }
+    }
+    func waitForNoPrompt(session: String) async -> (paneClear: Bool, daemonHolds: Bool) {
+        ask("waitForNoPrompt")
+        return (true, false)
+    }
+    func heldRow(session: String) async -> String? {
+        ask("heldRow")
+        return nil
+    }
+    func isMadeUp(_ row: String) async -> Bool {
+        ask("isMadeUp")
+        return false
+    }
     func row(_ id: String) async -> QItem? {
-        try? JSONDecoder().decode(
+        ask("row")
+        return try? JSONDecoder().decode(
             QItem.self,
             from: Data(
                 #"{"qitemId":"\#(id)","sourceSession":"orch-lead@openrig-app","destinationSession":"\#(rowForYou ? "you@external" : "dev-b2@openrig-app")","state":"pending","summary":"x"}"#
                     .utf8))
     }
-    func isForPerson(_ row: QItem) async -> Bool { forYou(row, me: "you@external") != nil }
-    func refusesActing() async -> String? { mismatch }
+    func isForPerson(_ row: QItem) async -> Bool {
+        ask("isForPerson")
+        return forYou(row, me: "you@external") != nil
+    }
+    func refusesActing() async -> String? {
+        ask("refusesActing")
+        return mismatch
+    }
     func rigs() async -> [RelayRig] {
+        ask("rigs")
         let hook = lock.withLock {
             reads += 1
             return reads == 1 ? onRead : nil
@@ -377,7 +467,10 @@ final class ClientDesk: RelayDesk, @unchecked Sendable {
         if hangReads { try? await Task.sleep(for: .seconds(5)) }
         return rigList
     }
-    func seats(rig: String) async -> [RelaySeat]? { rig == "openrig-app" ? seatList : nil }
+    func seats(rig: String) async -> [RelaySeat]? {
+        ask("seats")
+        return rig == "openrig-app" ? seatList : nil
+    }
     func perform(_ action: RigAction) async -> RelayOutcome {
         let hook = lock.withLock {
             done.append(action)

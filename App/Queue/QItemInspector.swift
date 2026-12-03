@@ -80,7 +80,7 @@ struct QItemInspector: View {
                                     .help(id)
                             case .outside(let ref):
                                 // A person or event, not a row: shortQItemID would turn "artem@external" into "q-rnal".
-                                Text(ref == rig.me || Human.isYou(ref) ? "You" : ref)
+                                Text(Human.isYou(ref, me: rig.me) ? "You" : ref)
                                     .foregroundStyle(Color.attention)
                                     .textSelection(.enabled)
                                     .help(ref)
@@ -95,15 +95,16 @@ struct QItemInspector: View {
                 .font(.callout)
 
                 // The answers recorded on the row, under each full question; long questions would stretch the grid
-                // above. A typed reply shows its words.
-                let answered = item.humanQuestions.compactMap { q in item.humanAnswers[q.id].map { (q, $0) } }
-                if !answered.isEmpty {
+                // above. A reply to the whole ask comes first, on its own.
+                let answers = RecordedAnswers(item)
+                if !answers.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Answers").font(.headline)
-                        ForEach(answered, id: \.0.id) { question, answer in
+                        ForEach(answers.replies, id: \.filedUnder) { WholeReplyView(reply: $0) }
+                        ForEach(answers.answered, id: \.question.id) { answered in
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(question.question).foregroundStyle(.secondary)
-                                Text(answer.text(in: question)).textSelection(.enabled)
+                                Text(answered.question.question).foregroundStyle(.secondary)
+                                Text(answered.text).textSelection(.enabled)
                             }
                             .font(.callout)
                         }
@@ -208,6 +209,27 @@ struct ChainOfRecordView: View {
                 }
             }
         }
+    }
+}
+
+/// A typed reply to the whole ask, on its own rather than under the question the daemon filed it under. The caption
+/// says what it answers in words; VoiceOver reads it before the reply.
+struct WholeReplyView: View {
+    let reply: RecordedAnswers.WholeReply
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "text.quote").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(reply.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(reply.caption).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.callout)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel("\(reply.caption): \(reply.text)")
     }
 }
 
