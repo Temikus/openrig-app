@@ -23,6 +23,9 @@ struct Script {
 
     var requests: [ScriptedProtocol.Seen] { ScriptedProtocol.seen.withLock { $0[host] ?? [] } }
 
+    /// Replies not yet taken.
+    var remaining: Int { ScriptedProtocol.scripts.withLock { $0[host]?.count ?? 0 } }
+
     /// How many `/events` streams to this host were closed.
     var stops: Int { ScriptedProtocol.stopped.withLock { $0[host] ?? 0 } }
 
@@ -80,7 +83,11 @@ final class ScriptedProtocol: URLProtocol, @unchecked Sendable {
             if events, let i = scripts[host]?.firstIndex(where: { if case .held = $0 { true } else { false } }) {
                 return scripts[host]!.remove(at: i)
             }
-            return scripts[host]?.isEmpty == false ? scripts[host]!.removeFirst() : .status(500)
+            // Any other request skips a `.held` reply: it's kept for the `/events` request, which may come later.
+            if !events, let i = scripts[host]?.firstIndex(where: { if case .held = $0 { false } else { true } }) {
+                return scripts[host]!.remove(at: i)
+            }
+            return events && scripts[host]?.isEmpty == false ? scripts[host]!.removeFirst() : .status(500)
         }
         switch reply {
         case .drop:
@@ -273,6 +280,22 @@ final class ScriptedProtocol: URLProtocol, @unchecked Sendable {
         #expect(script.requests.first?.path == "/api/apps/v1/events")
         #expect(script.requests.first?.authorization == "Bearer orapp_abc")
         #expect(script.requests.first?.lastEventID == "Y3Vyc29yLTA")
+    }
+
+    /// A request that goes out before `/events` must leave `.held` for it, as `keepFresh`'s poll may.
+    @Test(.timeLimit(.minutes(1))) func heldReplyWaitsForTheEventsRequest() async throws {
+        let script = Script([.held, .status(200, try appFixture("app-needs-me"))])
+        let client = script.client()
+        let needs = try await client.needsMe()
+        #expect(needs.requests.count == 2)
+
+        let listening = Task { for try await _ in client.events() {} }
+        for _ in 0..<100 where script.remaining > 0 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(script.remaining == 0)
+        #expect(script.stops == 0)
+        listening.cancel()
+        for _ in 0..<100 where script.stops == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(script.stops == 1)
     }
 
     @Test func revokedStreamIsUnpaired() async {

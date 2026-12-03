@@ -34,6 +34,19 @@ import Testing
         #expect(item.humanQuestions.filter { item.humanAnswers[$0.id] == nil }.map(\.id) == ["ship"])
     }
 
+    /// Older daemons leave `placement` out. That, and a value this app doesn't know, read as the daemon's default:
+    /// a reply to the whole ask.
+    @Test func aTypedReplyKeepsItsPlacement() throws {
+        func placement(_ field: String) throws -> HumanAnswer? {
+            try row(answers: #"{"builds": {"kind": "typed-reply", "text": "Both."\#(field)}}"#).humanAnswers["builds"]
+        }
+        #expect(try placement(#", "placement": "explicit""#) == .typedReply("Both.", placement: .explicit))
+        #expect(try placement(#", "placement": "first-unanswered""#) == .typedReply("Both.", placement: .wholeAsk))
+        #expect(try placement("") == .typedReply("Both.", placement: .wholeAsk))
+        #expect(try placement(#", "placement": "somewhere-new""#) == .typedReply("Both.", placement: .wholeAsk))
+        #expect(try placement(#", "placement": 7"#) == .typedReply("Both.", placement: .wholeAsk))
+    }
+
     /// The daemon counts any non-null value as answered, so an unknown shape counts too. Only null is no answer.
     @Test func anUnknownShapeIsKeptAndNullIsDropped() throws {
         let item = try row(answers: #"{"builds": {"kind": "voice-note"}, "review": 3, "ship": null}"#)

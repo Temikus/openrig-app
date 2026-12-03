@@ -110,6 +110,8 @@ public struct RemoteSend: Sendable, Equatable {
             "\(noun) was not \(verb): the phone can't reach the Mac."
         case .targetNeedsInput:
             "The seat stopped at a prompt, so the message wasn't sent. Answer the prompt first."
+        case .unpaired:
+            "\(noun) was not \(verb): the Mac no longer accepts this phone."
         case .actorMismatch(let message), .notFound(let message):
             message
         case .failed(let message):

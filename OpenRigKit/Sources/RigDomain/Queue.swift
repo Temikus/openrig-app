@@ -77,9 +77,9 @@ public enum ForYou: Equatable, Sendable {
     case decision, update
 }
 
-/// A live row addressed to the person: `me`, or the unnamed person, whom agents also reply to.
+/// A live row addressed to the person: `me`, `<id>@<any rig>`, or the unnamed person, whom agents also reply to.
 public func forYou(_ item: QItem, me: String) -> ForYou? {
-    guard item.destination == me || Human.isYou(item.destination) else { return nil }
+    guard Human.isYou(item.destination, me: me) else { return nil }
     switch workStatus(item) {
     case .pending, .inProgress:
         if isSweepFinding(item) { return .update }
@@ -158,13 +158,13 @@ public func rigName(ofSession session: String) -> String? {
     return name.isEmpty ? nil : String(name)
 }
 
-/// Rows addressed to the person by seats on rigs other than `rig`, in Needs-you order. A rig's queue only
-/// lists its own seats' rows, so these would otherwise wait unseen until that rig is selected.
+/// Rows addressed to the person that the selected rig `rig` doesn't list, in Needs-you order. These would otherwise
+/// wait unseen until their rig is selected.
 public func forYouElsewhere(_ items: [QItem], me: String, excluding rig: String?) -> [QItem] {
     needsYou(
         items.filter { item in
-            guard forYou(item, me: me) != nil, let from = rigName(ofSession: item.source) else { return false }
-            return from != rig
+            guard forYou(item, me: me) != nil, let under = listedUnder(item, selected: rig) else { return false }
+            return under != rig
         }, me: me)
 }
 
@@ -181,6 +181,27 @@ public func humanQueue(_ items: [QItem], me: String) -> [QItem] {
 /// The seat waiting on the person's answer: the sender of a row to the person, else the owner of a held row.
 public func askedBy(_ item: QItem, me: String) -> String {
     forYou(item, me: me) != nil ? item.source : item.destination
+}
+
+/// Needs you's rows from other rigs: the person's rows that the selected rig's queue doesn't list, sent from a rig in
+/// `rigs` (the app's rig list).
+public func elsewhereRows(_ rowsForMe: [QItem], me: String, selected: String?, rigs: Set<String>) -> [QItem] {
+    forYouElsewhere(rowsForMe, me: me, excluding: selected).filter {
+        rigName(ofSession: $0.source).map(rigs.contains) ?? false
+    }
+}
+
+/// The rig whose Needs you lists a row for the person. The selected rig's queue holds rows from or to its seats'
+/// addresses, so a row to `artem@<selected>` is its own. Any other row goes under the sender's rig.
+public func listedUnder(_ item: QItem, selected: String?) -> String? {
+    if let selected, rigName(ofSession: item.destination) == selected { return selected }
+    return rigName(ofSession: item.source)
+}
+
+/// The rig whose sidebar counts a row waiting on the person: a row to the person where Needs you lists it, a held
+/// row in its owner's rig.
+public func countedUnder(_ item: QItem, me: String, selected: String?) -> String? {
+    forYou(item, me: me) != nil ? listedUnder(item, selected: selected) : rigName(ofSession: item.destination)
 }
 
 // MARK: - Chain of record

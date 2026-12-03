@@ -52,5 +52,7 @@ struct LiveAppContractTests {
         if let readError { throw readError }
 
         await #expect(throws: AppError.unpaired) { try await app.needsMe() }
+        // The relay checks a phone's token with this route before each Mac-side call.
+        await #expect(throws: AppError.unpaired) { _ = try await app.capabilities() }
     }
 }

@@ -164,6 +164,7 @@ struct RowView: View {
         switch error {
         case .unreachable, .cancelled: "Couldn't reach \(mac). Nothing was sent."
         case .notForYou: "This is no longer waiting on you. Nothing was sent."
+        case .unpaired: "\(mac) no longer accepts this phone. Nothing was sent."
         case .lostReply: "\(mac) didn't reply, so it may have been done. Look on the Mac before trying again."
         case .actorMismatch(let message), .notFound(let message), .failed(let message), .decoding(let message):
             message

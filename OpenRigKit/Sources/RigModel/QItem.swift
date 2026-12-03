@@ -116,11 +116,28 @@ public struct QItem: Decodable, Sendable, Identifiable, Hashable {
     }
 }
 
+extension QItem {
+    /// Questions still waiting for an answer. The daemon takes picks only while the ask is pending
+    /// (queue-repository.js `recordHumanAnswer`). After that, a reply to the whole ask answers every later question.
+    public var openQuestions: [HumanQuestion] {
+        var open: [HumanQuestion] = []
+        var covered = false
+        for question in humanQuestions {
+            switch humanAnswers[question.id] {
+            case nil where !covered: open.append(question)
+            case .typedReply(_, .wholeAsk)? where state != .pending: covered = true
+            default: break
+            }
+        }
+        return open
+    }
+}
+
 /// One recorded answer. The daemon stores a choice as the option id and a typed reply as
 /// `{kind: "typed-reply", text, placement, unansweredCount}` (queue-repository.js `placeTypedReply`).
 public enum HumanAnswer: Sendable, Hashable, ExpressibleByStringLiteral {
     case option(String)
-    case typedReply(String)
+    case typedReply(String, placement: TypedReplyPlacement = .wholeAsk)
     /// A shape this app doesn't know. The daemon still counts the question as answered.
     case unrecognized
 
@@ -133,7 +150,8 @@ public enum HumanAnswer: Sendable, Hashable, ExpressibleByStringLiteral {
         case .string(let id): self = .option(id)
         case .object(let fields):
             if case .string(let text) = fields["text"], fields["kind"] == .string("typed-reply") {
-                self = .typedReply(text)
+                // Older daemons write no placement; they only ever filed whole replies.
+                self = .typedReply(text, placement: fields["placement"] == .string("explicit") ? .explicit : .wholeAsk)
             } else {
                 self = .unrecognized
             }
@@ -145,10 +163,19 @@ public enum HumanAnswer: Sendable, Hashable, ExpressibleByStringLiteral {
     public func text(in question: HumanQuestion) -> String {
         switch self {
         case .option(let id): question.options.first { $0.id == id }?.label ?? id
-        case .typedReply(let text): text
+        case .typedReply(let text, _): text
         case .unrecognized: "An answer this app can't show"
         }
     }
+}
+
+/// Where the daemon filed a typed reply.
+public enum TypedReplyPlacement: Sendable, Hashable {
+    /// The person replied to the ask as a whole; the daemon filed it under the first question with no answer
+    /// (`first-unanswered`).
+    case wholeAsk
+    /// The person named the question; it answers that one only.
+    case explicit
 }
 
 /// A question with fixed choices, as `rig queue create --human-questions-file` takes it.

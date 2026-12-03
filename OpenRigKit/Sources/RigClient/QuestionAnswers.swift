@@ -14,7 +14,7 @@ public struct QuestionAnswers: Sendable, Equatable {
 
     /// Questions still open on the row that have neither a pick nor words.
     public func missing(in item: QItem) -> [HumanQuestion] {
-        open(in: item).filter { q in
+        item.openQuestions.filter { q in
             if let words = other[q.id] { return words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             return picks[q.id] == nil
         }
@@ -25,7 +25,7 @@ public struct QuestionAnswers: Sendable, Equatable {
     /// unanswered, returns everything and closes. Questions the row already records (an earlier, interrupted send)
     /// aren't sent again.
     public func calls(for item: QItem) -> [AskAnswer] {
-        let open = open(in: item)
+        let open = item.openQuestions
         let choices = open.compactMap { q -> AskAnswer? in
             guard other[q.id] == nil, let option = picks[q.id] else { return nil }
             return .choice(question: q.id, option: option)
@@ -52,14 +52,10 @@ public struct QuestionAnswers: Sendable, Equatable {
 
     /// Only answers to questions still open on the row, and picks of options it still offers.
     func kept(for item: QItem) -> QuestionAnswers {
-        let open = Dictionary(open(in: item).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let open = Dictionary(item.openQuestions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return QuestionAnswers(
             picks: picks.filter { id, option in open[id]?.options.contains { $0.id == option } == true },
             other: other.filter { open[$0.key] != nil })
-    }
-
-    private func open(in item: QItem) -> [HumanQuestion] {
-        item.humanQuestions.filter { item.humanAnswers[$0.id] == nil }
     }
 }
 
