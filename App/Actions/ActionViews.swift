@@ -37,6 +37,10 @@ struct CommitButton: View {
     let action: RigAction?
     let key: String
     var success = "Done"
+    /// ⌘↩ presses the button. Off where a short slip could send something that can't be taken back.
+    var shortcut = true
+    /// Shown on hover above the command.
+    var note: String?
     var after: () -> Void = {}
     @Environment(ActionStore.self) private var actions
 
@@ -52,8 +56,10 @@ struct CommitButton: View {
         }
         .buttonStyle(.borderedProminent)
         .disabled(action == nil || actions.isRunning(key) || actions.offline)
-        .keyboardShortcut(.return, modifiers: .command)
-        .help(action?.displayCommand ?? "Fill in the required fields")
+        .keyboardShortcut(shortcut ? KeyboardShortcut(.return, modifiers: .command) : nil)
+        .help(
+            [note, action?.displayCommand ?? "Fill in the required fields"].compactMap(\.self)
+                .joined(separator: "\n"))
     }
 }
 
@@ -527,7 +533,12 @@ struct ResolvePanel: View {
     @State private var decision = ""
 
     private var key: String { "resolve:\(item.id)" }
-    private var trimmed: String { decision.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var typed: ResolveDecision { ResolveDecision(decision) }
+    private var shortHint: String? {
+        typed.isTooShortForShortcut
+            ? "⌘↩ resolves from \(ResolveDecision.shortcutMinimum) characters. Click Resolve and Unblock to send this as it is."
+            : nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -536,13 +547,17 @@ struct ResolvePanel: View {
             }
             TextField("Your decision", text: $decision, axis: .vertical).lineLimit(2...5)
                 .keepsDraft($decision, key, "decision")
+            if let shortHint {
+                Text(shortHint).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 ActionStatusLine(key: key)
                 Spacer()
                 CommitButton(
                     title: "Resolve and Unblock",
-                    action: trimmed.isEmpty ? nil : .resolve(id: item.id, decision: trimmed),
-                    key: key, success: "Resolved", after: done)
+                    action: typed.isBlank ? nil : .resolve(id: item.id, decision: typed.text),
+                    key: key, success: "Resolved", shortcut: typed.allowsShortcut, note: shortHint, after: done)
             }
         }
     }
