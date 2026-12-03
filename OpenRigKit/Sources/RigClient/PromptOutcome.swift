@@ -46,6 +46,7 @@ public enum PromptOutcome: Equatable, Sendable {
             case .lostReply: self = .lostReply
             case .unreachable, .cancelled: self = .unreachable
             case .actorMismatch(let who): self = .failed(who)
+            case .unpaired: self = .failed("The Mac no longer accepts this phone. Nothing was sent.")
             case .targetNeedsInput, .refused: self = .failed("The Mac refused it.")
             case .notFound(let message), .failed(let message), .decoding(let message): self = .failed(message)
             }

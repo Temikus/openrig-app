@@ -76,6 +76,7 @@ import Testing
         #expect(message.words(for: .unreachable("x")).contains("not sent"))
         #expect(task.words(for: .unreachable("x")).contains("not queued"))
         #expect(message.words(for: .targetNeedsInput).contains("stopped at a prompt"))
+        #expect(task.words(for: .unpaired) == "The task was not queued: the Mac no longer accepts this phone.")
         #expect(
             message.words(for: .actorMismatch("This Mac now acts as b@external.")) == "This Mac now acts as b@external."
         )
