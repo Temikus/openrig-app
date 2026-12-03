@@ -134,6 +134,9 @@ final class ActionStore {
 
     func clear(_ key: String) { status[key] = nil }
 
+    /// Records a refusal the app made itself, before running anything, as a failed result under `key`.
+    func fail(_ message: String, key: String) { status[key] = .failed(message) }
+
     static func reportsSent(_ result: CLIResult) -> Bool {
         struct Envelope: Decodable {
             var ok: Bool?
