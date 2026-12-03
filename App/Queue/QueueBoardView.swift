@@ -382,7 +382,7 @@ struct QItemCard: View {
         switch status {
         case .blocked(on: .outside(let ref)):
             Label(
-                ref == rig.me || Human.isYou(ref) ? "on you" : "on you · \(ref)",
+                Human.isYou(ref, me: rig.me) ? "on you" : "on you · \(ref)",
                 systemImage: "person.fill.questionmark"
             )
             .font(.caption)

@@ -54,10 +54,12 @@ With a free Apple ID, the app stops opening after 7 days. Run it from Xcode agai
 
 `just build-ios` builds for the simulator only, as CI does.
 
+**TestFlight:** `just testflight` archives the app as `net.temikus.openrig.Remote` and uploads it to App Store Connect. It needs your Apple ID in Xcode › Settings › Accounts. The team comes from `OPENRIG_TEAM`, or else from your Developer ID certificate. The build number is the commit count; set `OPENRIG_BUILD_NUMBER` to upload the same commit again.
+
 **Pair it**
 1. **Check which OpenRig is running on the Mac.**
    - OpenRig Canary (from `just install`) or a release listens on the Wi-Fi.
-   - A Debug build (`just run`) listens only on this Mac. Start it with the Wi-Fi switch first: see "Debug builds and the Wi-Fi" below. Otherwise the phone says "Can't reach".
+   - A Debug build (`just run`) listens only on this Mac. Start it with the Wi-Fi switch first: see "Debug builds and the Wi-Fi" below. Otherwise its code works only in the simulator, and a phone says "This pairing only works on the Mac itself".
 2. On the Mac, open OpenRig › Settings › Phone and choose **Pair a Phone…**. A code and a link appear.
 3. On the phone, choose **Scan the code**. If the camera is off, choose **Copy Link** on the Mac, then **Paste** on the phone. Pasting from the Mac needs Handoff on both, signed in to the same Apple ID.
 4. Allow Local Network access when iOS asks. It asks once. Without it the phone can't reach the Mac. To turn it on later, use the app's **Open Settings** button.
@@ -82,6 +84,7 @@ open --env OPENRIG_RELAY_WIFI=1 ~/Library/Caches/openrig-app/DerivedData/Build/P
 **Unpair it**
 - **On the Mac,** Settings › Phone › **Unpair** cuts the phone off at once. It revokes the phone's credential and drops its key from the relay.
 - The phone may then say "Can't reach" rather than "unpaired": iOS doesn't always report the refused connection.
+- **Revoked another way,** for example with the daemon's own tools, every Mac-side call from the phone stops too: reads such as Needs you, rigs and seats, as well as prompts, rows, messages and tasks. The Mac checks the credential before each one. The phone stays listed under Settings › Phone until you unpair it there.
 - **On the phone,** **Unpair this phone** in its Settings only forgets the Mac on the phone.
 
 ## Releasing

@@ -264,12 +264,24 @@ public final class RemoteSession {
                 await desk?.close()
                 desk = deskFor(endpoint, checked.code)
                 deskEndpoint = endpoint
+                // Any screen's call that hears the token was revoked checks again now, so Unpaired shows.
+                await desk?.whenUnpaired { [weak self] in await self?.refresh() }
             }
-            if let desk, let list = try? await desk.needsYou() {
+            if let desk {
+                let list: RelayNeedsYou?
+                do {
+                    list = try await desk.needsYou()
+                } catch .unpaired {
+                    list = nil
+                    next = .unpaired
+                } catch {
+                    list = nil
+                }
                 guard pairing == checked else { return false }
-                relayNeeds = list
+                if let list { relayNeeds = list }
             }
         }
+        if next == .unpaired { client = nil }
         status = statusOverride ?? next
         if let client { await resendPending(with: client) }
         countUnsent()

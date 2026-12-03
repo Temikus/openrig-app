@@ -30,15 +30,35 @@ struct ActionStatusLine: View {
     }
 }
 
+/// A control in an action panel. Each panel tags its controls in one `@FocusState`, and its CommitButton holds ⌘↩
+/// only while one of them has keyboard focus. Without Full Keyboard Access only the text fields and the date field
+/// can take focus.
+enum PanelControl: Hashable {
+    case seat, summary, detail, tell, priority, blocker, pick, wake, reason, target, text, date, commit
+}
+
 /// A commit button named for what it does ("Hand off to orch-lead"), disabled until the form is complete.
 /// Hovering shows the exact `rig` command.
 struct CommitButton: View {
     let title: String
     let action: RigAction?
     let key: String
+    /// The panel's focus. SwiftUI fires the first enabled ⌘↩ button in view order, whatever has focus, so an
+    /// unscoped ⌘↩ meant for another panel or a tile could press this one.
+    let focus: FocusState<PanelControl?>.Binding
     var success = "Done"
+    /// ⌘↩ presses the button. Off where a short slip could send something that can't be taken back.
+    var shortcut = true
+    /// Shown on hover above the command.
+    var note: String?
     var after: () -> Void = {}
     @Environment(ActionStore.self) private var actions
+
+    private var help: String {
+        guard let action else { return "Fill in the required fields" }
+        let lines = [shortcut ? "\(title) (⌘↩ while typing here)" : nil, note, action.displayCommand]
+        return lines.compactMap(\.self).joined(separator: "\n")
+    }
 
     var body: some View {
         Button(title) {
@@ -52,8 +72,11 @@ struct CommitButton: View {
         }
         .buttonStyle(.borderedProminent)
         .disabled(action == nil || actions.isRunning(key) || actions.offline)
-        .keyboardShortcut(.return, modifiers: .command)
-        .help(action?.displayCommand ?? "Fill in the required fields")
+        .focused(focus, equals: .commit)
+        .keyboardShortcut(
+            shortcut && focus.wrappedValue != nil ? KeyboardShortcut(.return, modifiers: .command) : nil
+        )
+        .help(help)
     }
 }
 
@@ -141,7 +164,9 @@ struct MessageComposer: View {
         Button("Send", systemImage: "arrow.up.circle.fill", action: send)
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
-            .keyboardShortcut(.return, modifiers: .command)
+            // Only while typing here. SwiftUI fires the first enabled ⌘↩ button in view order, whatever has focus,
+            // so a tile's kept draft would otherwise go out on ⌘↩ pressed in another tile or the inspector.
+            .keyboardShortcut(fieldFocused ? KeyboardShortcut(.return, modifiers: .command) : nil)
             .disabled(isEmpty || seat.sessionName == nil || isDown)
             .help(action.map(\.displayCommand) ?? "")
     }
@@ -171,6 +196,7 @@ struct QueueTaskForm: View {
     @State private var summary = ""
     @State private var detail = ""
     @State private var priority = Priority.routine
+    @FocusState private var focus: PanelControl?
 
     private var key: String { "create:\(rig.rigName)" }
 
@@ -182,22 +208,26 @@ struct QueueTaskForm: View {
                     if let session = seat.sessionName { Text(seat.displayName).tag(String?.some(session)) }
                 }
             }
+            .focused($focus, equals: .seat)
             TextField("Summary", text: $summary, prompt: Text("One line the owner and the board will show"))
+                .focused($focus, equals: .summary)
                 .keepsDraft($summary, key, "summary")
             TextField("Details", text: $detail, prompt: Text("Optional; the summary is used if empty"), axis: .vertical)
                 .lineLimit(3...8)
+                .focused($focus, equals: .detail)
                 .keepsDraft($detail, key, "detail")
             Picker("Priority", selection: $priority) {
                 ForEach(Priority.allCases, id: \.self) { Text($0.rawValue.capitalized).tag($0) }
             }
             .pickerStyle(.segmented)
+            .focused($focus, equals: .priority)
             HStack {
                 ActionStatusLine(key: key)
                 Spacer()
                 // Held open a second on success: closing at once took the "Queued" line with it.
                 CommitButton(
                     title: "Queue for \(destination.map(rig.displayName(session:)) ?? "…")", action: action, key: key,
-                    success: "Queued",
+                    focus: $focus, success: "Queued",
                     after: {
                         Task {
                             try? await Task.sleep(for: .seconds(1))
@@ -334,6 +364,7 @@ struct HandOffPanel: View {
     @State private var summary = ""
     @State private var detail = ""
     @State private var alsoTell = ""
+    @FocusState private var focus: PanelControl?
 
     private var key: String { "handoff:\(item.id)" }
 
@@ -347,17 +378,21 @@ struct HandOffPanel: View {
                         .selectionDisabled(!c.allowed)
                 }
             }
-            TextField("Summary for the new owner", text: $summary).keepsDraft($summary, key, "summary")
+            .focused($focus, equals: .seat)
+            TextField("Summary for the new owner", text: $summary).focused($focus, equals: .summary)
+                .keepsDraft($summary, key, "summary")
             TextField("Details (optional)", text: $detail, axis: .vertical).lineLimit(2...6)
+                .focused($focus, equals: .detail)
                 .keepsDraft($detail, key, "detail")
-            TextField("Also tell them (optional rig send)", text: $alsoTell).keepsDraft($alsoTell, key, "tell")
+            TextField("Also tell them (optional rig send)", text: $alsoTell).focused($focus, equals: .tell)
+                .keepsDraft($alsoTell, key, "tell")
             MidTurnWarning(item: item, text: "Their row closes now; they see the handoff after this turn.")
             HStack {
                 ActionStatusLine(key: key)
                 Spacer()
                 CommitButton(
                     title: "Hand off to \(target.map(rig.displayName(session:)) ?? "…")", action: action, key: key,
-                    success: "Handed off"
+                    focus: $focus, success: "Handed off"
                 ) {
                     let message = alsoTell.trimmingCharacters(in: .whitespacesAndNewlines)
                     if let target, !message.isEmpty {
@@ -399,6 +434,7 @@ struct BlockPanel: View {
     @State private var blocker = ""
     @State private var wakeAfter = "1h"
     @State private var summary = ""
+    @FocusState private var focus: PanelControl?
 
     private var key: String { "block:\(item.id)" }
     private var onPerson: Bool { !blocker.isEmpty && !blocker.hasPrefix("qitem-") }
@@ -407,20 +443,25 @@ struct BlockPanel: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 TextField(
-                    "Blocked on", text: $blocker, prompt: Text("qitem id, or external:… for a person or outside event"))
+                    "Blocked on", text: $blocker, prompt: Text("qitem id, or external:… for a person or outside event")
+                )
+                .focused($focus, equals: .blocker)
                 Menu("Pick") {
                     ForEach(rig.items.filter { workStatus($0).isActive && $0.id != item.id }.prefix(20)) { other in
                         Button("\(shortQItemID(other.id)) · \(other.summary)") { blocker = other.id }
                     }
                 }
                 .fixedSize()
+                .focused($focus, equals: .pick)
             }
             Picker("Wake after", selection: $wakeAfter) {
                 ForEach(["15m", "1h", "4h", "1d"], id: \.self) { Text($0).tag($0) }
             }
             .pickerStyle(.segmented)
+            .focused($focus, equals: .wake)
             if onPerson {
-                TextField("What decision is owed (required)", text: $summary).keepsDraft($summary, key, "summary")
+                TextField("What decision is owed (required)", text: $summary).focused($focus, equals: .summary)
+                    .keepsDraft($summary, key, "summary")
             }
             MidTurnWarning(item: item, text: "Their row parks now; they see it after this turn.")
             HStack {
@@ -429,7 +470,7 @@ struct BlockPanel: View {
                 CommitButton(
                     title:
                         "Block on \(blocker.hasPrefix("qitem-") ? shortQItemID(blocker) : (blocker.isEmpty ? "…" : blocker))",
-                    action: action, key: key, success: "Blocked", after: done)
+                    action: action, key: key, focus: $focus, success: "Blocked", after: done)
             }
         }
     }
@@ -449,6 +490,9 @@ struct ClosePanel: View {
     @State private var reason = CloseReason.noFollowOn
     @State private var target = ""
     @State private var resolution = ""
+    /// Without Full Keyboard Access the radio group and pickers can't take focus, so ⌘↩ needs the cursor in
+    /// Resolution. Close is enabled with nothing typed: ⌘↩ from anywhere else would close the row.
+    @FocusState private var focus: PanelControl?
 
     private var key: String { "close:\(item.id)" }
 
@@ -458,6 +502,7 @@ struct ClosePanel: View {
                 ForEach(CloseReason.allCases, id: \.self) { Text($0.rawValue).tag($0) }
             }
             .pickerStyle(.radioGroup)
+            .focused($focus, equals: .reason)
             if reason == .superseded {
                 Picker("Replaced by", selection: $target) {
                     Text("Choose a qitem").tag("")
@@ -465,6 +510,7 @@ struct ClosePanel: View {
                         Text("\(shortQItemID(other.id)) · \(other.summary)").tag(other.id)
                     }
                 }
+                .focused($focus, equals: .target)
             } else if reason == .escalation {
                 Picker("Escalated to", selection: $target) {
                     Text("Choose a seat").tag("")
@@ -472,13 +518,16 @@ struct ClosePanel: View {
                         if let s = seat.sessionName { Text(seat.displayName).tag(s) }
                     }
                 }
+                .focused($focus, equals: .target)
             }
-            TextField("Resolution (shown on the row)", text: $resolution).keepsDraft($resolution, key, "resolution")
+            TextField("Resolution (shown on the row)", text: $resolution).focused($focus, equals: .text)
+                .keepsDraft($resolution, key, "resolution")
             HStack {
                 ActionStatusLine(key: key)
                 Spacer()
                 CommitButton(
-                    title: "Close \(shortQItemID(item.id))", action: action, key: key, success: "Closed", after: done)
+                    title: "Close \(shortQItemID(item.id))", action: action, key: key, focus: $focus,
+                    success: "Closed", after: done)
             }
         }
         .onChange(of: reason) { target = "" }
@@ -497,19 +546,21 @@ struct NudgePanel: View {
     let done: () -> Void
     @Environment(RigStore.self) private var rig
     @State private var text = ""
+    @FocusState private var focus: PanelControl?
 
     private var key: String { "nudge:\(item.id)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            TextField("Message", text: $text, axis: .vertical).lineLimit(2...5).keepsDraft($text, key, "text")
+            TextField("Message", text: $text, axis: .vertical).lineLimit(2...5).focused($focus, equals: .text)
+                .keepsDraft($text, key, "text")
             HStack {
                 ActionStatusLine(key: key)
                 Spacer()
                 CommitButton(
                     title: "Nudge \(rig.displayName(session: item.destination))",
                     action: text.isEmpty ? nil : .send(session: item.destination, text: text), key: key,
-                    success: "Nudged",
+                    focus: $focus, success: "Nudged",
                     after: done)
             }
         }
@@ -525,9 +576,12 @@ struct ResolvePanel: View {
     let item: QItem
     let done: () -> Void
     @State private var decision = ""
+    /// ⌘↩ was refused. The caption waits for this, so it doesn't flash while typing.
+    @State private var refusedShortcut = false
+    @FocusState private var focus: PanelControl?
 
     private var key: String { "resolve:\(item.id)" }
-    private var trimmed: String { decision.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var typed: ResolveDecision { ResolveDecision(decision) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -535,16 +589,41 @@ struct ResolvePanel: View {
                 Text("Blocked on \(on)").font(.caption).foregroundStyle(.secondary)
             }
             TextField("Your decision", text: $decision, axis: .vertical).lineLimit(2...5)
+                .focused($focus, equals: .text)
                 .keepsDraft($decision, key, "decision")
+            if refusedShortcut, let hint = typed.shortcutHint {
+                Text(hint).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             HStack {
                 ActionStatusLine(key: key)
                 Spacer()
                 CommitButton(
                     title: "Resolve and Unblock",
-                    action: trimmed.isEmpty ? nil : .resolve(id: item.id, decision: trimmed),
-                    key: key, success: "Resolved", after: done)
+                    action: typed.isBlank ? nil : .resolve(id: item.id, decision: typed.text),
+                    key: key, focus: $focus, success: "Resolved", shortcut: typed.allowsShortcut,
+                    note: typed.shortcutHint, after: done)
             }
         }
+        .background { if focus != nil && !typed.allowsShortcut { refusedShortcutClaim } }
+        // A hint for blank stays wrong once a letter is typed: wait for the next ⌘↩.
+        .onChange(of: typed.shortcutHint) { refusedShortcut = false }
+    }
+
+    /// Holds ⌘↩ while the panel has focus and the decision can't take it: a press beeps and explains instead of
+    /// letting the key fall through to another button.
+    private var refusedShortcutClaim: some View {
+        Button("") {
+            NSSound.beep()
+            refusedShortcut = true
+            // The caption appearing isn't announced on its own.
+            if let hint = typed.shortcutHint { AccessibilityNotification.Announcement(hint).post() }
+        }
+        .keyboardShortcut(.return, modifiers: .command)
+        .focusable(false)
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
     }
 }
 
@@ -552,19 +631,21 @@ struct NotePanel: View {
     let item: QItem
     let done: () -> Void
     @State private var text = ""
+    @FocusState private var focus: PanelControl?
 
     private var key: String { "note:\(item.id)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Note for the audit log", text: $text, axis: .vertical).lineLimit(2...5)
+                .focused($focus, equals: .text)
                 .keepsDraft($text, key, "text")
             HStack {
                 ActionStatusLine(key: key)
                 Spacer()
                 CommitButton(
                     title: "Add note", action: text.isEmpty ? nil : .note(id: item.id, text: text), key: key,
-                    success: "Noted", after: done)
+                    focus: $focus, success: "Noted", after: done)
             }
         }
     }
@@ -574,18 +655,19 @@ struct DeadlinePanel: View {
     let item: QItem
     let done: () -> Void
     @State private var at = Date.now.addingTimeInterval(3600)
+    @FocusState private var focus: PanelControl?
 
     private var key: String { "deadline:\(item.id)" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            DatePicker("Close by", selection: $at, in: Date.now...)
+            DatePicker("Close by", selection: $at, in: Date.now...).focused($focus, equals: .date)
             HStack {
                 ActionStatusLine(key: key)
                 Spacer()
                 CommitButton(
                     title: "Set new deadline", action: .newDeadline(id: item.id, at: at), key: key,
-                    success: "Deadline moved",
+                    focus: $focus, success: "Deadline moved",
                     after: done)
             }
         }

@@ -89,8 +89,8 @@ final class AppStore {
     /// on the poll, and on events about such a row.
     private var rowsForMe: [QItem] = []
     private let rowsForMeRefresh = GatedRefresh()
-    /// Read for `rowsForMe`, and matched against event destinations.
-    private var addresses: [String] { Human.addresses(of: me) }
+    /// Read for `rowsForMe`: one read per address, including `<id>@<rig>` for every rig.
+    private var addresses: [String] { Human.addresses(of: me, rigs: rigs.map(\.name)) }
     /// Whether each view shows the inspector, remembered across switches. Terminals starts without it, since
     /// its tiles carry each seat's state.
     var inspectorByMode: [ViewMode: Bool] = [.terminals: false]
@@ -101,10 +101,7 @@ final class AppStore {
     private(set) var inspectorRequests = 0
     /// Those sent from other rigs than the selected one, which its queue doesn't list.
     var elsewhere: [QItem] {
-        let known = Set(rigs.map(\.name))
-        return forYouElsewhere(rowsForMe, me: me, excluding: rig?.rigName).filter {
-            rigName(ofSession: $0.source).map(known.contains) ?? false
-        }
+        elsewhereRows(rowsForMe, me: me, selected: rig?.rigName, rigs: Set(rigs.map(\.name)))
     }
     var viewMode: ViewMode = .canvas {
         didSet { settings.lastView = viewMode }
@@ -485,7 +482,7 @@ final class AppStore {
         let mine = Set(RigDomain.humanQueue(rowsForMe, me: me).map(\.id))
         let context = EventContext(
             rigID: rig?.rigID, rigName: rig?.rigName, seatIDs: Set(rig?.graph?.seats.map(\.id) ?? []),
-            holdsRow: { rig?.item($0) != nil }, addresses: Set(addresses), holdsRowForMe: mine.contains)
+            holdsRow: { rig?.item($0) != nil }, me: me, holdsRowForMe: mine.contains)
         let reach = eventReach(place, in: context)
         if reach.contains(.refreshRig) { rig?.scheduleRefresh() }
         if reach.contains(.pokeTerminals) { rig?.terminals.poke() }
@@ -498,7 +495,8 @@ final class AppStore {
         rigsRefresh = Task {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
-            await refreshRigs()
+            // A new rig, or a new person, is a new address to read rows from. The poll reads rows after its own.
+            if await refreshRigs() { rowsForMeRefresh.event() }
         }
     }
 
@@ -524,9 +522,11 @@ final class AppStore {
         }
     }
 
-    /// The rig list and who the person is. Rows for the person are read separately, behind their own gate.
-    private func refreshRigs() async {
-        guard let rigs = try? await client.rigs() else { return }
+    /// The rig list and who the person is. Rows for the person are read separately, behind their own gate. True when
+    /// the addresses those rows are read from changed.
+    @discardableResult private func refreshRigs() async -> Bool {
+        guard let rigs = try? await client.rigs() else { return false }
+        let read = Set(addresses)
         await refreshIdentity()
         let old = self.rigs
         self.rigs = rigs.filter { !$0.isArchived }
@@ -539,6 +539,7 @@ final class AppStore {
                 Task { await AccessibilityDump.run() }
             #endif
         }
+        return Set(addresses) != read
     }
 
     /// Run only by `rowsForMeRefresh`, so two reads never overlap.
@@ -577,9 +578,9 @@ final class AppStore {
     /// app only polls for the selected rig).
     func waiting(in summary: RigSummary) -> Waiting {
         if summary.id == selectedRigID, let rig { return RigDomain.waiting(rig.needsYou, me: me, rig: summary.name) }
-        // A row to the person counts in its sender's rig; a held row in its owner's.
-        let rows = rowsForMe.filter { rigName(ofSession: askedBy($0, me: me)) == summary.name }
-        return RigDomain.waiting(rows: rows, me: me, attention: summary.attentionCount)
+        return RigDomain.waiting(
+            inRig: summary.name, rowsForMe: rowsForMe, me: me, selected: rig?.rigName,
+            attention: summary.attentionCount)
     }
 
     /// Everything waiting on the person, every rig: the toolbar's Needs-you count, equal to the sidebar's sum.
@@ -647,7 +648,7 @@ final class AppStore {
 
     /// Re-reads Settings › General › Act as.
     func applyIdentity() {
-        let picked = settings.actAs.flatMap { people.contains($0) || Human.isYou($0) ? $0 : nil }
+        let picked = settings.actAs.flatMap { people.contains($0) || Human.unnamed.contains($0) ? $0 : nil }
         let address = picked ?? Human.address(in: gateway)
         guard address != me else { return }
         me = address
