@@ -110,10 +110,15 @@ struct ForYouPanel: View {
             questionsWithoutShape
         } else {
             let missing = draft.answers.missing(in: item).count
+            let recorded = RecordedAnswers(item)
             VStack(alignment: .leading, spacing: 12) {
+                ForEach(recorded.replies, id: \.filedUnder) { WholeReplyView(reply: $0) }
                 ForEach(item.humanQuestions) { question in
                     QuestionPicker(
-                        question: question, recorded: item.humanAnswers[question.id], answers: kept(\.answers))
+                        question: question,
+                        recorded: recorded.reply(filedUnder: question.id) != nil
+                            ? "Answered in the reply above" : item.humanAnswers[question.id]?.text(in: question),
+                        answers: kept(\.answers))
                 }
                 HStack {
                     ActionStatusLine(key: key)
@@ -211,8 +216,8 @@ struct ForYouPanel: View {
 /// One question as a radio list, plus "Other…" for the person's own words.
 private struct QuestionPicker: View {
     let question: HumanQuestion
-    /// The answer already recorded on the row, from an earlier send: an option or typed words.
-    let recorded: HumanAnswer?
+    /// What the row already records for it, from an earlier send: an option's label or typed words.
+    let recorded: String?
     @Binding var answers: QuestionAnswers
 
     /// Can't clash with an option: the daemon allows only letters, digits, "-" and "_" in ids.
@@ -247,7 +252,7 @@ private struct QuestionPicker: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(question.question).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
             if let recorded {
-                Label(recorded.text(in: question), systemImage: "checkmark.circle.fill")
+                Label(recorded, systemImage: "checkmark.circle.fill")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
