@@ -151,7 +151,9 @@ struct MessageComposer: View {
         Button("Send", systemImage: "arrow.up.circle.fill", action: send)
             .labelStyle(.iconOnly)
             .buttonStyle(.borderless)
-            .keyboardShortcut(.return, modifiers: .command)
+            // Only while typing here. SwiftUI fires the first enabled ⌘↩ button in view order, whatever has focus,
+            // so a tile's kept draft would otherwise go out on ⌘↩ pressed in another tile or the inspector.
+            .keyboardShortcut(fieldFocused ? KeyboardShortcut(.return, modifiers: .command) : nil)
             .disabled(isEmpty || seat.sessionName == nil || isDown)
             .help(action.map(\.displayCommand) ?? "")
     }
@@ -570,12 +572,14 @@ struct ResolvePanel: View {
         .onChange(of: typed.isBlank) { if typed.isBlank { refusedShortcut = false } }
     }
 
-    /// Holds ⌘↩ while the decision is too short, so the key can't reach another ⌘↩ button in the window
-    /// (a terminal tile's Send).
+    /// Holds ⌘↩ while the decision is too short: a press beeps and explains instead of doing nothing. A terminal
+    /// tile's Send can't take the key here: it holds ⌘↩ only while its own field has focus.
     private var refusedShortcutClaim: some View {
         Button("") {
             NSSound.beep()
             refusedShortcut = !typed.isBlank
+            // The caption appearing isn't announced on its own.
+            if let shortHint { AccessibilityNotification.Announcement(shortHint).post() }
         }
         .keyboardShortcut(.return, modifiers: .command)
         .focusable(false)
