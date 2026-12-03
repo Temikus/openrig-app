@@ -623,3 +623,24 @@ An iPhone app (`Remote/`, `OpenRigRemote`) that pairs with the Mac app from a QR
 - **A closed event stream:** the relay notices that the phone closed one only on its next write.
 - **A clean close while idle:** if the Mac closes a connection cleanly while it's idle, the phone's next call reads as a lost reply. Reads retry; actions aren't resent.
 - Tailscale reach, and notifications.
+
+### Terminal themes, 2026-11-26
+
+Settings › General › Display › **Terminal theme**, under Appearance. It applies live to every tile and to the typing terminal. The app's chrome stays native light or dark, from Appearance.
+- **Choices:** Match Appearance, then ten themes: OpenRig Dark (the look before themes, and the default), Solarized Dark and Light, Dracula, Nord, Gruvbox Dark and Light, One Dark and One Light, and Tomorrow Night. Match Appearance uses Solarized Light when the app is light and Solarized Dark when it's dark. That's a fixed pair, which keeps Settings to one picker. It's saved as `terminalTheme`: `match` or a theme id. A missing or unknown value reads as OpenRig Dark, so an update changes no one's terminals until they pick (the lead's call, after review, 2026-11-26).
+- **The data** is `TerminalTheme` in RigDomain, tested. Each theme has a background, foreground, cursor, selection and the 16 ANSI colours.
+  - The values are iTerm2-Color-Schemes' (MIT), as Ghostty ships them, and each scheme is itself MIT.
+  - Two selections are each scheme's own palette grey rather than the file's value: Nord's (the file has near-white) and Gruvbox Light's (the file has the foreground). SwiftTerm only fills behind a selection and keeps the text's colour, so the file values would hide selected text.
+  - OpenRig Dark is SwiftTerm's default palette (Terminal.app's) on #141414, with #E0E0E0 text, as before. Its cursor is now the text colour; before, it was the system's.
+- **The tile follows the theme:**
+  - The tile body is the theme's background.
+  - The app's quieter text on it ("No session running.") is the dimmest mix of foreground and background that's still 4.5:1. Solarized Light's own foreground is 4.1:1 by design, so its quieter text goes darker instead. With Increase Contrast, it's the full foreground.
+  - The "needs you" border takes the attention colour for the theme's darkness, not the app's: 4.4:1 or more on every theme. Before, a light theme in a dark app got the soft coral at about 2.3:1.
+  - Headers, footers and the answer bar are native chrome, and keep the app's colours.
+- `TerminalSurface` sets SwiftTerm's native colours, caret, selection and `installColors` when its theme changes. It doesn't reinstall them on every update.
+- **Seen in a background copy** (window captures, a throwaway rig with two terminal seats printing the 16 colours, since deleted):
+  - Solarized Dark, Solarized Light and Dracula in the tiles;
+  - Dracula and Solarized Light in the typing terminal;
+  - Match Appearance through `OPENRIG_DEBUG_APPEARANCE`. A sampled tile-body pixel was the same in light as Solarized Light's, and in dark as Solarized Dark's.
+- **Default check** (after the default change): with no `terminalTheme` saved, in light appearance, the kernel's tiles drew OpenRig Dark. A sampled body pixel was #1A1A1A, against the other themes' shifted samples.
+- **Not seen:** the Settings picker itself (the theme was set with `-terminalTheme` at launch), a live switch while open, and a needs-you border.

@@ -48,6 +48,8 @@ final class AppSettings {
     /// `MenuBarExtra(isInserted:)` writes its value back at launch. Saving only changes keeps "never set" unset.
     var menuBarItem: Bool { didSet { if menuBarItem != oldValue { save(menuBarItem, "menuBarItem") } } }
     var appearance: Appearance { didSet { save(appearance.rawValue, "appearance") } }
+    /// The terminal tiles' colours. The default is OpenRig Dark, the look before themes; Match Appearance is offered.
+    var terminalTheme: TerminalThemeChoice { didSet { save(terminalTheme.rawValue, "terminalTheme") } }
     /// Written as the person moves around; read by "Open to" and "Reopen the last rig".
     var lastRigName: String? { didSet { save(lastRigName, "lastRigName") } }
     var lastView: ViewMode { didSet { save(lastView.rawValue, "lastView") } }
@@ -87,6 +89,7 @@ final class AppSettings {
         // Absent means on. `bool(forKey:)` also reads a `-menuBarItem NO` launch argument, which is a string.
         menuBarItem = defaults.object(forKey: "menuBarItem") == nil || defaults.bool(forKey: "menuBarItem")
         appearance = defaults.string(forKey: "appearance").flatMap(Appearance.init) ?? .system
+        terminalTheme = TerminalThemeChoice(rawValue: defaults.string(forKey: "terminalTheme"))
         lastRigName = defaults.string(forKey: "lastRigName")
         lastView = defaults.string(forKey: "lastView").flatMap(ViewMode.init) ?? .canvas
         actAs = defaults.string(forKey: "actAs")

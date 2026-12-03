@@ -412,8 +412,17 @@ struct TerminalTile: View {
     private var prompt: PromptInstance? { rig.prompts.first { $0.seatID == seat.id } }
     private var phase: SeatPhase { prompt != nil ? .needsYou : SeatPhase(seat) }
     private var attention: Bool { phase == .needsYou }
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    /// Settings' terminal theme for the app's appearance; the tile body and its surfaces draw with it.
+    private var theme: TerminalTheme { app.settings.terminalTheme.resolve(dark: colorScheme == .dark) }
+    private var tileSecondary: Color { theme.secondaryText(increasedContrast: contrast == .increased) }
 
     var body: some View {
+        tile.environment(\.terminalTheme, theme)
+    }
+
+    private var tile: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             Divider()
@@ -424,7 +433,7 @@ struct TerminalTile: View {
                 .overlay(alignment: .trailing) {
                     if clipsRight {
                         LinearGradient(
-                            colors: [Color.terminalBody.opacity(0), .terminalBody], startPoint: .leading,
+                            colors: [theme.body.opacity(0), theme.body], startPoint: .leading,
                             endPoint: .trailing
                         )
                         .frame(width: 28)
@@ -472,12 +481,12 @@ struct TerminalTile: View {
         }
         // Fill the frame the grid gives the tile, and clip to it, whatever the terminal's own size.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color.terminalBody)
+        .background(theme.body)
         .clipShape(.rect(cornerRadius: 10))
         .overlay {
             RoundedRectangle(cornerRadius: 10)
                 .strokeBorder(
-                    attention ? Color.attention : phase.isDown ? phase.color : Color(nsColor: .separatorColor),
+                    attention ? theme.attentionBorder : phase.isDown ? phase.color : Color(nsColor: .separatorColor),
                     style: StrokeStyle(lineWidth: attention ? 1.5 : 1, dash: phase.isDown ? [5, 3] : []))
         }
         .overlay {
@@ -619,7 +628,7 @@ struct TerminalTile: View {
             // A dead pane's last snapshot would look live; say what happened instead.
             Text(phase == .down(.lost) ? "The tmux session is gone." : "No session running.")
                 .font(.callout)
-                .foregroundStyle(Color.tileSecondary)
+                .foregroundStyle(tileSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let snap = terminals.snapshot(seat) {
             let inner = CGSize(width: bodySize.width - 24, height: bodySize.height - 12)
@@ -708,7 +717,7 @@ struct TerminalTile: View {
         } else {
             Text(seat.tmuxPane == nil ? "No tmux pane bound to this seat." : "Waiting for tmux…")
                 .font(.callout)
-                .foregroundStyle(Color.tileSecondary)
+                .foregroundStyle(tileSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }

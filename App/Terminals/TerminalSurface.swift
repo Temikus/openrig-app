@@ -1,4 +1,5 @@
 import AppKit
+import RigDomain
 import RigTerminal
 import SwiftTerm
 import SwiftUI
@@ -31,6 +32,7 @@ struct TerminalSurface: NSViewRepresentable {
     var onScrollBack: (() -> Void)?
     /// History: a scroll down past the last line calls this.
     var onScrolledToEnd: (() -> Void)?
+    @Environment(\.terminalTheme) private var theme
 
     static func font(_ size: CGFloat) -> NSFont { .monospacedSystemFont(ofSize: size, weight: .regular) }
 
@@ -78,11 +80,21 @@ struct TerminalSurface: NSViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
+    /// The theme's colours and its 16 ANSI colours. SwiftTerm redraws what's on screen with them.
+    private func apply(_ theme: TerminalTheme, to view: TileTerminalView, coordinator: Coordinator) {
+        view.nativeBackgroundColor = theme.background.nsColor
+        view.nativeForegroundColor = theme.foreground.nsColor
+        view.caretColor = theme.cursor.nsColor
+        view.selectedTextBackgroundColor = theme.selection.nsColor
+        view.installColors(
+            theme.ansi.map { SwiftTerm.Color(red8: UInt16($0.r), green8: UInt16($0.g), blue8: UInt16($0.b)) })
+        coordinator.themeID = theme.id
+    }
+
     func makeNSView(context: Context) -> TileTerminalView {
         let view = TileTerminalView(frame: .zero, font: Self.font(fontSize))
         view.terminalDelegate = context.coordinator
-        view.nativeBackgroundColor = NSColor(white: 0.08, alpha: 1)
-        view.nativeForegroundColor = NSColor(white: 0.88, alpha: 1)
+        apply(theme, to: view, coordinator: context.coordinator)
         view.optionAsMetaKey = optionAsMeta
         context.coordinator.view = view
         // A view rebuilt for a client that is already attached has none of its screen yet.
@@ -92,6 +104,7 @@ struct TerminalSurface: NSViewRepresentable {
 
     func updateNSView(_ view: TileTerminalView, context: Context) {
         let coordinator = context.coordinator
+        if coordinator.themeID != theme.id { apply(theme, to: view, coordinator: coordinator) }
         // A new font makes SwiftTerm refit its grid to the frame and soft-reset, so the grid is set again whenever
         // the font changes, and a live client is asked to repaint what the reset cleared.
         let fontChanged = view.font.pointSize != fontSize
@@ -166,6 +179,8 @@ struct TerminalSurface: NSViewRepresentable {
         var lastFed: [UInt8] = []
         var grid = (cols: 0, rows: 0)
         var wheelMonitor: Any?
+        /// The theme last applied, so a redraw doesn't reinstall the palette.
+        var themeID: TerminalTheme.ID?
         private var session: AttachSession?
         private var token: Int?
 

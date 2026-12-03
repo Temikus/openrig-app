@@ -1,4 +1,5 @@
 import AppKit
+import RigDomain
 import SwiftUI
 
 extension Color {
@@ -60,14 +61,31 @@ extension Color {
     /// Captions on prompt cards ("wants to run"): `.secondary` fell to about 3.2:1 on the coral tint behind them.
     static let promptCaption = Color.primary.opacity(0.75)
 
-    /// Terminal tile body, the same in both appearances: panes are drawn light-on-dark.
-    static let terminalBody = Color(white: 0.08)
-
-    /// Secondary text on the always-dark tile body (`.secondary` would follow a light appearance and vanish).
-    static let tileSecondary = adaptive(
-        "tileSecondary", dark: NSColor(white: 0.65, alpha: 1), light: NSColor(white: 0.65, alpha: 1),
-        darkHighContrast: NSColor(white: 0.82, alpha: 1), lightHighContrast: NSColor(white: 0.82, alpha: 1))
-
     /// Terminal tile header and footer: one step lighter than the window in dark mode.
     static let tileChrome = Color(nsColor: .controlBackgroundColor)
+}
+
+extension EnvironmentValues {
+    /// The terminal theme tiles draw with, resolved from Settings and the app's appearance (`TerminalTile`).
+    @Entry var terminalTheme: TerminalTheme = .openRigDark
+}
+
+extension RGB {
+    var nsColor: NSColor { NSColor(srgbRed: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255, alpha: 1) }
+    var color: Color { Color(nsColor: nsColor) }
+}
+
+extension TerminalTheme {
+    /// The tile body: the terminal's own background, so a light theme has no dark frame.
+    var body: Color { background.color }
+
+    /// The "needs you" border on a tile (`TerminalTheme.attention`).
+    var attentionBorder: Color { attention.color }
+
+    /// The app's quieter text on the tile body. With Increase Contrast, the full foreground, or the secondary colour
+    /// when that's the one that reaches 4.5:1.
+    func secondaryText(increasedContrast: Bool) -> Color {
+        let full = foreground.contrast(with: background) >= 4.5 ? foreground : secondary
+        return (increasedContrast ? full : secondary).color
+    }
 }
