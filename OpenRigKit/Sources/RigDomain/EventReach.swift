@@ -70,21 +70,21 @@ public struct EventContext {
     public var seatIDs: Set<String>
     /// Whether the selected rig's store holds a row.
     public var holdsRow: (String) -> Bool
-    /// The person's addresses.
-    public var addresses: Set<String>
+    /// Who the app acts as. A row to any address `Human.isYou` matches is for the person.
+    public var me: String
     /// Whether the rows for the person include a row.
     public var holdsRowForMe: (String) -> Bool
 
     public init(
         rigID: String?, rigName: String?, seatIDs: Set<String> = [],
         holdsRow: @escaping (String) -> Bool = { _ in false },
-        addresses: Set<String>, holdsRowForMe: @escaping (String) -> Bool = { _ in false }
+        me: String, holdsRowForMe: @escaping (String) -> Bool = { _ in false }
     ) {
         self.rigID = rigID
         self.rigName = rigName
         self.seatIDs = seatIDs
         self.holdsRow = holdsRow
-        self.addresses = addresses
+        self.me = me
         self.holdsRowForMe = holdsRowForMe
     }
 }
@@ -127,7 +127,7 @@ private func onSelectedRig(_ event: EventPlace, in context: EventContext) -> Boo
 }
 
 private func isForMe(_ event: EventPlace, in context: EventContext) -> Bool {
-    if event.destinations.contains(where: context.addresses.contains) { return true }
+    if event.destinations.contains(where: { Human.isYou($0, me: context.me) }) { return true }
     if let id = event.qitemId, context.holdsRowForMe(id) { return true }
     return false
 }

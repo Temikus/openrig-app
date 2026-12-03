@@ -78,7 +78,7 @@ final class RigStore {
 
     /// The seat's short name, or the session's name part for seats outside this rig. The app's own address reads "You".
     func displayName(session: String) -> String {
-        if session == me || Human.isYou(session) { return "You" }
+        if Human.isYou(session, me: me) { return "You" }
         return seat(session: session)?.displayName ?? String(session.split(separator: "@").first ?? Substring(session))
     }
 
