@@ -8,7 +8,7 @@ public struct RecordedAnswers: Equatable, Sendable {
         public var text: String
         /// The id of the question the daemon filed it under.
         public var filedUnder: String
-        /// That question and, once the ask is closed, every later one with no recorded answer, in ask order.
+        /// That question and, once the ask is no longer pending, every later one with no recorded answer, in ask order.
         public var covers: [HumanQuestion]
         /// "Typed reply, for the whole ask", or the questions it covers by name.
         public var caption: String
@@ -40,13 +40,13 @@ public struct RecordedAnswers: Equatable, Sendable {
 
     public init(_ item: QItem) {
         let questions = item.humanQuestions
-        // While the ask is open, its other questions still wait for picks.
-        let isOpen = workStatus(item).isActive
+        // The daemon takes picks only while an ask is pending; past that, a reply answered the whole ask.
+        let waitsForPicks = item.state == .pending
         for (index, question) in questions.enumerated() {
             switch item.humanAnswers[question.id] {
             case nil: continue
             case .typedReply(let text, .wholeAsk):
-                let later = isOpen ? [] : questions[(index + 1)...].filter { item.humanAnswers[$0.id] == nil }
+                let later = waitsForPicks ? [] : questions[(index + 1)...].filter { item.humanAnswers[$0.id] == nil }
                 let covers = [question] + later
                 let caption =
                     covers.count == questions.count

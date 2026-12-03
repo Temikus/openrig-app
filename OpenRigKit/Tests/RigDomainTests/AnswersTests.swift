@@ -68,17 +68,25 @@ import Testing
         #expect(RecordedAnswers(row([:])).isEmpty)
     }
 
-    /// While the ask is open, the other questions still wait for picks, so the reply covers only its own question.
-    @Test func onAnOpenAskTheReplyCoversOnlyItsQuestion() {
-        for state in [QItemState.pending, .inProgress, .blocked] {
-            let answers = RecordedAnswers(
-                row([builds, review, ship], ["builds": .typedReply("Hold everything.")], state: state))
-            #expect(answers.replies.map(\.covers) == [[builds]])
-            #expect(answers.replies.map(\.caption) == ["Typed reply, for: “Which builds start now?”"])
-            #expect(answers.reply(filedUnder: "builds") != nil)
-        }
+    /// While the ask is pending, the other questions still wait for picks, so the reply covers only its own question.
+    @Test func onAPendingAskTheReplyCoversOnlyItsQuestion() {
+        let answers = RecordedAnswers(
+            row([builds, review, ship], ["builds": .typedReply("Hold everything.")], state: .pending))
+        #expect(answers.replies.map(\.covers) == [[builds]])
+        #expect(answers.replies.map(\.caption) == ["Typed reply, for: “Which builds start now?”"])
+        #expect(answers.reply(filedUnder: "builds") != nil)
         let one = RecordedAnswers(row([ship], ["ship": .typedReply("Not this week.")], state: .pending))
         #expect(one.replies.map(\.caption) == ["Typed reply, for the whole ask"])
+    }
+
+    /// The daemon takes picks only while an ask is pending. A parked decision answered in words moves to in progress
+    /// with the reply filed (mission-control-write-contract.js, `recordParkedTypedReply`): it answered the whole ask.
+    @Test func pastPendingTheReplyIsForTheWholeAsk() {
+        for state in [QItemState.inProgress, .blocked] {
+            let answers = RecordedAnswers(
+                row([builds, review, ship], ["builds": .typedReply("Hold everything.")], state: state))
+            #expect(answers.replies.map(\.caption) == ["Typed reply, for the whole ask"])
+        }
     }
 
     @Test func aReplyOnAOneQuestionAskIsForTheWholeAsk() {
