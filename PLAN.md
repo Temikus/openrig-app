@@ -612,3 +612,50 @@ An iPhone app (`Remote/`, `OpenRigRemote`) that pairs with the Mac app from a QR
 - **A closed event stream:** the relay notices that the phone closed one only on its next write.
 - **A clean close while idle:** if the Mac closes a connection cleanly while it's idle, the phone's next call reads as a lost reply. Reads retry; actions aren't resent.
 - Tailscale reach, and notifications.
+
+### Seat health: compaction count, 2026-11-30
+
+Design: the seat-health assessment (`~/.openrig/workspace/missions/seat-health/ASSESSMENT.md`), first slice.
+- **Where the count comes from:** OpenRig 0.7.22 doesn't count compactions. Claude Code's transcript does: one `"subtype":"compact_boundary"` line per compaction, with `compactMetadata.trigger` `auto` or `manual`. The file is `<runtime_home.home>/projects/<launch_cwd, every non-alphanumeric as ->/<resumeToken>.jsonl`. The graph gives `resumeToken`, and `GET /api/seat/status/<seat>` gives `runtime_home` and `launch_cwd`; RigStore already reads that for each Claude seat's permission stop, so it costs no extra call. A new occupant has a new token, so its count starts again. Read only when the daemon is on this Mac.
+- **Reading:** `CompactionReader` (an actor in RigDomain) keeps each file's offset and a partial last line. Each graph refresh reads only the bytes added, in 4 MB pieces. A file shorter than what was read starts again from 0. Only lines containing `"compact_boundary"` are decoded, plus the first line's timestamp, which is shown as "since".
+- **Showing it:** `CompactionMark` shows "4×" on the canvas seat node and the terminal tile header: black on orange at 4 (9.6:1), white on a deep red at 6 (5.6:1). The colours are fixed sRGB in `CompactionColors`, so the ratios hold in light and dark, and a test checks them. Both are steppers in Settings › General › Seat health (`compactionsWarn`, `compactionsHigh`). Below orange there's no mark. Its tooltip and accessibility value give the auto/manual split and context used. The seat inspector's Overview has "Compactions: 4 (3 auto, 1 manual) since <first entry>", or "—" for a seat whose transcript isn't read: not Claude Code (Codex, Pi, terminal, stub), or a daemon on another Mac.
+- **`OPENRIG_DEBUG_COMPACTIONS="<session>=<auto>[+<manual>][;…]"`** (DEBUG) shows made-up counts, for the orange and red marks without compacting a real seat.
+- **Seen** (background copy, openrig-app rig, 2026-11-30):
+  - With `-compactionsWarn 1 -compactionsHigh 2` as launch arguments (so nothing was saved), the marks gave orch-lead 1, dev-build1 2, dev-build2 2 and dev-qa 2, all auto. That matches a grep of each transcript (`"subtype":"compact_boundary"`).
+  - At the defaults, made-up 4 on orch-lead and 6 on dev-build1 drew orange "4×" and red "6×" on the canvas, and the red "6×" in dev-build1's tile header.
+  - The inspector read "2 (2 auto, 0 manual) since 24 Nov at 3:06 pm" for dev-build2.
+  - CPU settled at 0–1.5% after the first reads of 7–24 MB transcripts.
+  - Found then: a launch argument arrives as a string, so the thresholds are read with `integer(forKey:)`.
+
+### Seat health: Hand Over Seat, 2026-12-02
+
+Design: the seat-health assessment, section 4.
+- **Entry points:** Hand Over Seat… is in the canvas seat node's context menu (the node carries the compaction mark) and in the seat inspector's Overview. Only Claude Code seats with a session get it, so never terminal, stub or Codex seats.
+- **The sheet** (`HandoverStore`, `HandoverSheet`):
+  - the reason, "context-wall" by default;
+  - "Ask <seat> to write its handover packet first", on by default;
+  - OpenRig's plan (`rig seat handover <seat> --source rebuild --reason … --dry-run --json`), as phases and steps;
+  - "Primed from": the rebuild chain, each file present or missing;
+  - Ask for Packet, then Hand Over.
+- **The packet ask** is a queue row to the seat (`HandoverAsk`): follow `retiring-and-inheriting-a-seat`, write the packet and `rig context recap-write`, close the row. The sheet checks the row every 10 s. Any closed state ends the wait: `written` when the seat's `RECAP.md` is newer than the ask, otherwise "closed without writing a recap", with the row's resolution. Cancel Ask and the sheet closing withdraw an open ask (they close it as canceled). The plan and chain are read again after the ask.
+- **The priming set isn't in the dry-run's JSON** (rig 0.7.22), so `RebuildPriming.chain` mirrors the daemon's `rebuild-priming-chain.js`: `<topology root>/rigs/<rig>/seats/<member>/RECAP.md`, then `LEARNED.md`, then the restore packet a `compaction/restore-pending/<session>.json` marker names. The topology root comes from `rig config get topology.root`.
+- **Hand Over is disabled, with the reason,** when the plan refuses (`ok: false`, or a seat that isn't running and ready), when the seat is mid-turn (activity `running`), or when it's at a permission prompt.
+- `ActionStore.result(of:)` returns the CLI's output for a created row's id and the handover's reply. It's identical to New Rig's, so the two merge cleanly.
+- **Seen live (2026-12-02),** on throwaway rig `openrig-apptest-handover` (one haiku seat, `permission_policy: builtin:auto` so it never asked):
+  - the sheet showed the plan, and RECAP.md and LEARNED.md as missing;
+  - Ask for Packet: the seat wrote RECAP.md and closed its row within 30 s, and the sheet said "wrote its packet" and showed the recap as present;
+  - Hand Over ran. OpenRig's handover then failed at `start_agent` (`successor_not_ready`), and the sheet showed the error.
+- **Fixes after review and QA (2026-12-02):**
+  - Hand Over has no Return shortcut and asks first, as Stop Rig does: "<seat>'s current conversation ends. A successor starts from its files…".
+  - A failed handover reads the seat's status and says which state it's in (`HandoverFailure`). It offers `rig seat handover <seat> --recover` only when OpenRig's message names `--recover` (a launched successor it didn't adopt).
+  - A present but unusable restore-packet marker is listed as INVALID, as the daemon lists it.
+  - Hand Over is also disabled while the seat waits for input (`needs_input`).
+  - The result is read back from `rig seat status`: `handover_result`, `continuity_outcome`, `current_occupant`, `handover_at`.
+- **What the start_agent failure left:** the seat read `session_status` running, `startup_status` attention_required, `occupant_lifecycle` unknown, `previous_occupant` none. OpenRig's attempt record said `departing_process` ended-forced, `context_delivery` not_sent, `phase` failed. The old conversation had ended, and the pane held a zsh shell, not an agent. A fresh launch refused while the seat was "live". So the sheet's message for that state is: the old conversation has ended and no successor started; start the seat again with `rig seat launch <seat> --fresh --reason <reason>` (a pane back at a shell is replaced without `--stop`, and an executing launch needs a reason), and its recap is kept. Both suggested commands are shell-quoted.
+- **Seen succeeding (2026-12-02)** on a throwaway rig whose member sets `env: {DISABLE_AUTO_UPDATE: "true"}`, which keeps oh-my-zsh's update prompt out of the pane:
+  - the packet ask was answered in 30 s;
+  - the confirm dialog appeared, then "Handed over";
+  - `rig seat status` read `previous_occupant` set, `handover_at` 04:34:53Z, `handover_result` complete, `continuity_outcome` rebuilt;
+  - the seat's `resumeToken` changed (`b9622f91…` → `a8de8834…`), and the inspector's compactions went from "since 3:31 pm" to "0 … since 3:34 pm";
+  - a second handover, with the ask unticked, showed the occupant, "Continuity: rebuilt" and "OpenRig recorded: complete, at …".
+- **Why OpenRig's step first failed:** the respawned pane's zsh showed oh-my-zsh's "Would you like to update? [Y/n]" prompt, which swallowed the `/` of OpenRig's typed `/bin/sh <launch script>`. A fresh `rig up` of the same spec then failed the same way. This is the person's shell setup against OpenRig's typed launch, not the app. It has to be cleared (`omz update`, or `zstyle ':omz:update' mode reminder`) before a handover can be seen succeeding.

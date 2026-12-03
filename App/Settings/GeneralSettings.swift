@@ -43,6 +43,16 @@ struct GeneralSettings: View {
                 }
                 .pickerStyle(.segmented)
             }
+            Section("Seat health") {
+                Stepper(value: $settings.compactionsWarn, in: 1...50) {
+                    RowLabel(
+                        "Orange after \(settings.compactionsWarn) compactions",
+                        "A Claude Code seat's mark on the canvas and its terminal tile.")
+                }
+                Stepper(value: $settings.compactionsHigh, in: 1...50) {
+                    RowLabel("Red after \(settings.compactionsHigh) compactions", "Counted since its occupant started.")
+                }
+            }
         }
         .settingsForm()
         .onChange(of: settings.appearance) { NSApp.appearance = settings.appearance.nsAppearance }

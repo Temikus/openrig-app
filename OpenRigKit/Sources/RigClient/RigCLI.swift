@@ -43,6 +43,8 @@ public enum RigAction: Sendable, Equatable {
     case launchSeat(rig: String, logicalId: String)
     /// Starts one seat with a blank conversation. Sibling seats stay attached.
     case freshSeat(session: String, reason: String)
+    /// Hands a seat to a fresh successor rebuilt from its durable files (`--source rebuild`), or only plans it.
+    case handOverSeat(session: String, reason: String, dryRun: Bool)
 
     /// Arguments after `rig`. Passed to exec directly; no shell sees them.
     public var arguments: [String] {
@@ -86,6 +88,9 @@ public enum RigAction: Sendable, Equatable {
             args = ["launch", rig, logicalId]
         case .freshSeat(let session, let reason):
             args = ["seat", "launch", session, "--fresh", "--reason", reason]
+        case .handOverSeat(let session, let reason, let dryRun):
+            args =
+                ["seat", "handover", session, "--source", "rebuild", "--reason", reason] + (dryRun ? ["--dry-run"] : [])
         }
         return args + ["--json"]
     }

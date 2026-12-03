@@ -8,6 +8,7 @@ struct SeatInspector: View {
     @Environment(SelectionStore.self) private var selection
     @State private var tab: Tab = .queue
     @Environment(RigStore.self) private var rig
+    @Environment(AppStore.self) private var app
 
     enum Tab: String, CaseIterable, Identifiable {
         case queue = "Queue", overview = "Overview", spec = "Spec"
@@ -76,6 +77,17 @@ struct SeatInspector: View {
         }
     }
 
+    /// "4 (3 auto, 1 manual) since 24 Nov 14:06"; "—" for a seat whose transcript isn't read (not Claude Code, or the
+    /// daemon isn't on this Mac).
+    private var compactionsText: String {
+        guard let tally = rig.compactions[seat.id] else { return "—" }
+        var text = "\(tally.total) (\(tally.auto) auto, \(tally.manual) manual)"
+        if let since = tally.since {
+            text += " since " + since.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+        }
+        return text
+    }
+
     private var overview: some View {
         VStack(alignment: .leading, spacing: 14) {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
@@ -83,6 +95,14 @@ struct SeatInspector: View {
                 row("Status", seat.status.rawValue)
                 row("Runtime", seat.runtime ?? "—")
                 row("Context used", seat.contextUsedPercent.map { "\($0)%" } ?? "—")
+                row("Compactions", compactionsText)
+                if seat.runtime == "claude-code", seat.sessionName != nil {
+                    GridRow {
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                        Button("Hand Over Seat…") { app.showHandover(seat: seat) }
+                            .help("Hand this seat to a fresh successor rebuilt from its durable files")
+                    }
+                }
                 row(
                     "Work",
                     "\(seat.work.inProgress) in progress · \(seat.work.pending) pending · \(seat.work.blocked) blocked")

@@ -78,6 +78,16 @@ final class AppStore {
     private(set) var rig: RigStore?
     let selection = SelectionStore()
     let actions = ActionStore()
+    /// Hand Over Seat, while its sheet is open.
+    var handover: HandoverStore?
+
+    /// Opens Hand Over Seat for a Claude Code seat of the open rig. Never offered for terminal, stub or Codex seats.
+    func showHandover(seat: Seat) {
+        guard let rig, seat.runtime == "claude-code", let session = seat.sessionName else { return }
+        handover = HandoverStore(
+            session: session, seatName: seat.displayName, rig: rig, actions: actions,
+            openRigHome: locator.openRigHome)
+    }
     /// Who the app acts as: Settings' pick when the gateway still has that person, else `Human.address(in:)`.
     private(set) var me = Human.session
     /// The gateway's people, for Settings › General › Act as.
