@@ -491,6 +491,17 @@ The full panel was run on this diff; the run is in `design/reviews/2026-11-20-ri
   - On a Touch Bar Mac the loop aborts within seconds: the Touch Bar's window allows 3 layout passes per display cycle, the main window about 200.
   - Before: a sidebar show at 900×600 spun 5 of 5 and never settled. After: 0 of 15, and scripted resizes from 820 to 1300 settle.
   - **Open:** the first sidebar show after launch still runs hot for about 3 s (framework layout, no app code in the sample). A real pointer drag is not checked.
+- **Found 2026-12-01: the inspector could not be resized.** A drag on its divider only snapped it shut or open.
+  - `onGeometryChange` sat after `inspectorColumnWidth`, so the inspector never got its limits: the split view item read min 270, max 270 (AppKit's fixed default) on every line of a trace. The measurement had been added by the fix above. With the limits applied last, it reads min 260, max 420 and opens at 320.
+  - A resizable inspector then aborted with the "Update Constraints" exception when its divider moved: the new minimum width, set in the same layout pass, put the inspector back at its old width (401, 320, 401, ... about 950 times). The minimum now waits a run-loop turn, and holds while a mouse button is down.
+  - Checked in a background copy by setting divider positions in code: the inspector kept 401, 281, 420 and 351 pt, at 1200 pt and at the window's minimum, with no abort and no spin.
+  - The person then resized it with a real pointer drag, and asked for twice the width: the max is now 840 (2026-12-02).
+  - **Found 2026-12-03: an inspector wider than the detail column breaks the split view.** Moving the divider in-app (`NSSplitView.setPosition`) at 1400 and 1000 pt windows: fine while the inspector was narrower than the detail (600 vs 656, 400 vs 456), broken once wider (650 vs 606, 500 vs 356). The split view snapped the inspector to its max and grew to 1820 pt inside the window. With the minimum width following, it spun at 100% CPU or aborted with "Update Constraints". With the minimum held at 820 it still snapped, without the spin.
+    - The inspector's own measurement hid it: "No selection" stops at 400 pt, so a 650 pt column measured 400. `InspectorPanel` now fills its column.
+    - Fix: the inspector's max is half the room beside the sidebar (still 840 in a window about 1830 pt wide), and the window's minimum keeps the detail at least as wide as the inspector. Checked: divider steps stop at 628 (1400 pt) and 428 (1000 pt), 840 is reached at 2200 pt, resizes to 1300, 1000 and 900 stop at the minimum, and sidebar toggles settle, all at 0% CPU after.
+    - A held mouse button now defers the width update until release instead of dropping it, and a window-edge drag updates live.
+  - The sidebar's `navigationSplitViewColumnWidth(min: 200, ideal: 230)` was lost the same way (the item read min 140). It now comes after `onGeometryChange`: the item reads min 200, it opens at 230, steps to 150 and 120 stay at 200, and a 900×600 launch settles at sidebar 200, detail 380, inspector 320.
+  - **Open:** the 840 pt max and the release update are not checked under a real pointer drag.
 
 ### Images on queue rows, 2026-11-24
 
