@@ -14,7 +14,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.7"),
-        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.2"),
+        .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.5"),
     ],
     targets: [
         .target(name: "RigModel"),
