@@ -500,7 +500,8 @@ The full panel was run on this diff; the run is in `design/reviews/2026-11-20-ri
     - The inspector's own measurement hid it: "No selection" stops at 400 pt, so a 650 pt column measured 400. `InspectorPanel` now fills its column.
     - Fix: the inspector's max is half the room beside the sidebar (still 840 in a window about 1830 pt wide), and the window's minimum keeps the detail at least as wide as the inspector. Checked: divider steps stop at 628 (1400 pt) and 428 (1000 pt), 840 is reached at 2200 pt, resizes to 1300, 1000 and 900 stop at the minimum, and sidebar toggles settle, all at 0% CPU after.
     - A held mouse button now defers the width update until release instead of dropping it, and a window-edge drag updates live.
-  - **Open:** the 840 pt max and the release update are not checked under a real pointer drag. The sidebar's `navigationSplitViewColumnWidth(min: 200, ideal: 230)` is lost the same way (the item reads min 140) and is left as it was.
+  - The sidebar's `navigationSplitViewColumnWidth(min: 200, ideal: 230)` was lost the same way (the item read min 140). It now comes after `onGeometryChange`: the item reads min 200, it opens at 230, steps to 150 and 120 stay at 200, and a 900×600 launch settles at sidebar 200, detail 380, inspector 320.
+  - **Open:** the 840 pt max and the release update are not checked under a real pointer drag.
 
 ### Images on queue rows, 2026-11-24
 

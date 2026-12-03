@@ -27,7 +27,6 @@ struct ContentView: View {
         @Bindable var store = store
         NavigationSplitView {
             RigSidebar()
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230)
                 .onGeometryChange(for: CGFloat.self) {
                     $0.size.width.rounded()
                 } action: {
@@ -35,6 +34,9 @@ struct ContentView: View {
                     paneMeasured()
                     debugWidths("sidebar \($0)")
                 }
+                // Hazard: keep this after `onGeometryChange`, as with the inspector's. Before it, the sidebar
+                // never got these limits and could be dragged down to 140 pt.
+                .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } detail: {
             // The toolbar belongs to the detail column, so its trailing items end at the inspector's edge
             // instead of straddling it; the inspector's toggle sits over the inspector while it shows.
