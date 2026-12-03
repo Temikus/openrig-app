@@ -16,4 +16,11 @@ public struct ResolveDecision: Sendable, Equatable {
     public var allowsShortcut: Bool { text.count >= Self.shortcutMinimum }
     /// Sendable by a click but not by ⌘↩.
     public var isTooShortForShortcut: Bool { !isBlank && !allowsShortcut }
+
+    /// Why ⌘↩ won't send this decision, shown and announced when it is pressed. Nil when ⌘↩ sends it.
+    public var shortcutHint: String? {
+        if isBlank { return "Type a decision first." }
+        guard isTooShortForShortcut else { return nil }
+        return "⌘↩ resolves from \(Self.shortcutMinimum) characters. Click Resolve and Unblock to send this as it is."
+    }
 }

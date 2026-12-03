@@ -49,4 +49,14 @@ import Testing
         // 2 characters but 4 scalars: counting scalars would allow it.
         #expect(!ResolveDecision("👍🏽👍🏽").allowsShortcut)
     }
+
+    /// Shown and announced when ⌘↩ is refused: why, and what to do instead.
+    @Test func shortcutHintSaysWhyEachRefusal() {
+        #expect(ResolveDecision("").shortcutHint == "Type a decision first.")
+        #expect(ResolveDecision(" \n").shortcutHint == "Type a decision first.")
+        let short = "⌘↩ resolves from 3 characters. Click Resolve and Unblock to send this as it is."
+        #expect(ResolveDecision("O").shortcutHint == short)
+        #expect(ResolveDecision(" ok ").shortcutHint == short)
+        #expect(ResolveDecision("yes").shortcutHint == nil)
+    }
 }
