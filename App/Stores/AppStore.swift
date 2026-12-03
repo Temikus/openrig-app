@@ -86,8 +86,8 @@ final class AppStore {
     /// Open rows addressed to the person on every rig. Read on the poll, and on events about such a row.
     private var rowsForMe: [QItem] = []
     private let rowsForMeRefresh = GatedRefresh()
-    /// Read for `rowsForMe`, and matched against event destinations.
-    private var addresses: [String] { Human.addresses(of: me) }
+    /// Read for `rowsForMe`: one read per address, including `<id>@<rig>` for every rig.
+    private var addresses: [String] { Human.addresses(of: me, rigs: rigs.map(\.name)) }
     /// Whether each view shows the inspector, remembered across switches. Terminals starts without it, since
     /// its tiles carry each seat's state.
     var inspectorByMode: [ViewMode: Bool] = [.terminals: false]
@@ -481,7 +481,7 @@ final class AppStore {
         let mine = Set(rowsForMe.map(\.id))
         let context = EventContext(
             rigID: rig?.rigID, rigName: rig?.rigName, seatIDs: Set(rig?.graph?.seats.map(\.id) ?? []),
-            holdsRow: { rig?.item($0) != nil }, addresses: Set(addresses), holdsRowForMe: mine.contains)
+            holdsRow: { rig?.item($0) != nil }, me: me, holdsRowForMe: mine.contains)
         let reach = eventReach(place, in: context)
         if reach.contains(.refreshRig) { rig?.scheduleRefresh() }
         if reach.contains(.pokeTerminals) { rig?.terminals.poke() }
@@ -562,7 +562,7 @@ final class AppStore {
     /// app only polls for the selected rig).
     func waiting(in summary: RigSummary) -> Waiting {
         if summary.id == selectedRigID, let rig { return RigDomain.waiting(rig.needsYou, me: me) }
-        let rows = rowsForMe.filter { rigName(ofSession: $0.source) == summary.name }
+        let rows = rowsForMe.filter { listedUnder($0, selected: rig?.rigName) == summary.name }
         return RigDomain.waiting(rows: rows, me: me, attention: summary.attentionCount)
     }
 
@@ -604,7 +604,7 @@ final class AppStore {
 
     /// Re-reads Settings › General › Act as.
     func applyIdentity() {
-        let picked = settings.actAs.flatMap { people.contains($0) || Human.isYou($0) ? $0 : nil }
+        let picked = settings.actAs.flatMap { people.contains($0) || Human.unnamed.contains($0) ? $0 : nil }
         let address = picked ?? Human.address(in: gateway)
         guard address != me else { return }
         me = address

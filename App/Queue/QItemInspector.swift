@@ -80,7 +80,7 @@ struct QItemInspector: View {
                                     .help(id)
                             case .outside(let ref):
                                 // A person or event, not a row: shortQItemID would turn "artem@external" into "q-rnal".
-                                Text(ref == rig.me || Human.isYou(ref) ? "You" : ref)
+                                Text(Human.isYou(ref, me: rig.me) ? "You" : ref)
                                     .foregroundStyle(Color.attention)
                                     .textSelection(.enabled)
                                     .help(ref)

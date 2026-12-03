@@ -1,0 +1,49 @@
+import Foundation
+import RigModel
+import Testing
+
+@testable import RigDomain
+
+/// A row to `<person id>@<rig>` is a row to the person, as the daemon reads it (#21).
+@Suite struct PersonAddressTests {
+    let me = "artem@external"
+
+    @Test func aRowToThePersonAtARigIsForYou() {
+        let ask = item("ask", .pending, from: "orch-lead@openrig-app", to: "artem@openrig-app", updated: 2)
+        var fyi = item("fyi", .pending, from: "orch-lead@openrig-app", to: "artem@kernel", updated: 1)
+        fyi.humanIntent = "update"
+        let seat = item("seat", .pending, from: "orch-lead@openrig-app", to: "artem-b1@openrig-app")
+        #expect(forYou(ask, me: me) == .decision)
+        #expect(forYou(fyi, me: me) == .update)
+        #expect(forYou(seat, me: me) == nil)
+        #expect(needsYou([fyi, ask, seat], me: me).map(\.id) == ["ask", "fyi"])
+        #expect(forYou(ask, me: "human@host") == nil, "the unnamed person has no id to match")
+    }
+
+    @Test func aRowToThePersonAtAnotherRigIsListedElsewhere() {
+        var fyi = item("fyi", .pending, from: "orch-lead@denkeeper", to: "artem@denkeeper", updated: 1)
+        fyi.humanIntent = "update"
+        let ask = item("ask", .pending, from: "orch-lead@denkeeper", to: "artem@denkeeper", updated: 2)
+        #expect(forYouElsewhere([fyi, ask], me: me, excluding: "openrig-app").map(\.id) == ["ask", "fyi"])
+        #expect(waiting(rows: [fyi, ask], me: me, attention: 0) == Waiting(asks: 1, fyis: 1))
+    }
+
+    /// The selected rig's read returns rows to its own addresses, whoever sent them, and the person's rows from every
+    /// rig include the same row: it is listed once, under the selected rig.
+    @Test func aRowFromAnotherRigToThePersonAtTheSelectedRigShowsOnce() {
+        let row = item("ask", .pending, from: "orch-lead@denkeeper", to: "artem@openrig-app")
+        let selectedRigRows = [row]
+        let rowsForMe = [row]
+        let listed = needsYou(selectedRigRows, me: me) + forYouElsewhere(rowsForMe, me: me, excluding: "openrig-app")
+        #expect(listed.map(\.id) == ["ask"])
+        #expect(listedUnder(row, selected: "openrig-app") == "openrig-app")
+        #expect(listedUnder(row, selected: "kernel") == "denkeeper", "otherwise under the sender's rig")
+        #expect(listedUnder(row, selected: nil) == "denkeeper")
+    }
+
+    @Test func aRowToThePersonsGatewayAddressIsListedUnderTheSender() {
+        let row = item("ask", .pending, from: "orch-lead@denkeeper", to: "artem@external")
+        #expect(listedUnder(row, selected: "openrig-app") == "denkeeper")
+        #expect(listedUnder(row, selected: "denkeeper") == "denkeeper")
+    }
+}
