@@ -33,6 +33,8 @@ struct NeedsYouView: View {
                     }
                 }
         }
+        // The root says the phone was unpaired; an open screen can't act any more.
+        .onChange(of: model.status) { if model.status?.closesOpenScreens == true { path = [] } }
     }
 
     @ViewBuilder var content: some View {

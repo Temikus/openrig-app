@@ -15,6 +15,8 @@ public enum RelayDeskError: Error, Equatable, Sendable {
     case targetNeedsInput
     /// The Mac acts as someone other than this phone's person; pair again.
     case actorMismatch(String)
+    /// The daemon no longer accepts this phone's token, e.g. revoked on the Mac. Nothing was done.
+    case unpaired
     case notFound(String)
     /// The Mac doesn't offer this call.
     case refused
@@ -52,18 +54,28 @@ public actor RelayDeskClient {
     public typealias Open = @Sendable () async throws -> RelayChannel
 
     private let open: Open
+    private let token: String
     private let timeout: Duration
+    /// Runs on each `unpaired` answer.
+    private var onUnpaired: (@Sendable () async -> Void)?
     private var channel: RelayChannel?
     /// Set by `close()`: nothing opens or goes out after it.
     private var closed = false
     /// One call at a time through the whole open-and-call: the actor alone would let a second call in at every await.
     private let serial = AsyncSerial()
 
-    /// `open` makes and opens a new channel, e.g. to the next reach in the pairing code.
-    public init(timeout: Duration = .seconds(15), open: @escaping Open) {
+    /// `token` is the phone's app token: the relay asks the daemon whether it still holds before each call. `open`
+    /// makes and opens a new channel, e.g. to the next reach in the pairing code.
+    public init(token: String, timeout: Duration = .seconds(15), open: @escaping Open) {
+        self.token = token
         self.timeout = timeout
         self.open = open
     }
+
+    /// `handler` runs, off this actor, each time the Mac says the phone's token no longer holds.
+    public func whenUnpaired(_ handler: @escaping @Sendable () async -> Void) { onUnpaired = handler }
+
+    private var auth: [String: String] { ["Authorization": "Bearer \(token)"] }
 
     /// Stops this client, e.g. when another pairing or address replaces it. Its channel closes now, so a call in
     /// flight ends at once (`lostReply` if it had gone out). Every later call fails as `unreachable("closed")` without
@@ -129,7 +141,7 @@ public actor RelayDeskClient {
     // MARK: Transport
 
     private func get(_ path: String) async throws(RelayDeskError) -> RelayResponse {
-        let request = RelayRequest(method: "GET", path: path)
+        let request = RelayRequest(method: "GET", path: path, headers: auth)
         switch await send(request, skipIfCancelled: true) {
         case .success(let response): return response
         // A read changes nothing: ask again on a new channel, whatever was lost.
@@ -141,7 +153,7 @@ public actor RelayDeskClient {
     private func post(_ path: String, _ body: [String: any Sendable], resend: Bool = false) async throws(RelayDeskError)
     {
         let request = RelayRequest(
-            method: "POST", path: path, headers: ["Content-Type": "application/json"],
+            method: "POST", path: path, headers: auth.merging(["Content-Type": "application/json"]) { a, _ in a },
             body: try? JSONSerialization.data(withJSONObject: body))
         var result = await send(request)
         var resent = false
@@ -159,6 +171,9 @@ public actor RelayDeskClient {
             throw .probablyAnswered
         } catch .promptChanged where resent {
             throw .answeredThenNewPrompt
+        } catch .unpaired where resent {
+            // The refusal covers only the resend: the first try may have run.
+            throw .lostReply
         }
     }
 
@@ -232,6 +247,9 @@ public actor RelayDeskClient {
         case "cannot_decline": throw .cannotDecline
         case "target_needs_input": throw .targetNeedsInput
         case "actor_mismatch": throw .actorMismatch(message)
+        case "unpaired":
+            if let onUnpaired { Task { await onUnpaired() } }
+            throw .unpaired
         case "no_such_row", "no_such_rig": throw .notFound(message)
         case "failed": throw .failed(message)
         default:
