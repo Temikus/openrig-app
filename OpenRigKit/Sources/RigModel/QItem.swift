@@ -117,8 +117,8 @@ public struct QItem: Decodable, Sendable, Identifiable, Hashable {
 }
 
 extension QItem {
-    /// Questions still waiting for an answer. The daemon takes picks only while the ask is pending
-    /// (queue-repository.js `recordHumanAnswer`). After that, a reply to the whole ask answers every later question.
+    /// Questions still waiting for an answer. The daemon takes picks only while the decision is pending
+    /// (queue-repository.js `recordHumanAnswer`). After that, a reply to the whole decision answers every later question.
     public var openQuestions: [HumanQuestion] {
         var open: [HumanQuestion] = []
         var covered = false
@@ -171,7 +171,7 @@ public enum HumanAnswer: Sendable, Hashable, ExpressibleByStringLiteral {
 
 /// Where the daemon filed a typed reply.
 public enum TypedReplyPlacement: Sendable, Hashable {
-    /// The person replied to the ask as a whole; the daemon filed it under the first question with no answer
+    /// The person replied to the decision as a whole; the daemon filed it under the first question with no answer
     /// (`first-unanswered`).
     case wholeAsk
     /// The person named the question; it answers that one only.
