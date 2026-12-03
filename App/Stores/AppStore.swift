@@ -28,7 +28,7 @@ enum ViewMode: String, CaseIterable, Identifiable {
 }
 
 enum RigOp: Equatable {
-    case starting, stopping
+    case starting, stopping, archiving, deleting
 }
 
 /// A command-line tool the app runs, and where to look for it when the shell's PATH doesn't have it.
@@ -382,7 +382,7 @@ final class AppStore {
         return [url.host(percentEncoded: false), url.port.map(String.init)].compactMap { $0 }.joined(separator: ":")
     }
 
-    /// Rigs with a `rig up` or `rig down` in flight. Kept here, not on RigStore, so it survives switching rigs.
+    /// Rigs with a start, stop, archive or delete in flight. Kept here, not on RigStore, so it survives switching rigs.
     private(set) var rigOps: [RigSummary.ID: RigOp] = [:]
     /// The ActionStore key for a rig's start or stop, so its result shows next to the control.
     static func rigKey(_ id: RigSummary.ID) -> String { "rig:\(id)" }
@@ -405,20 +405,25 @@ final class AppStore {
 
     /// `rig archive <rig>`, after the person confirmed. Only for a stopped rig; it leaves the list on the refresh.
     func archiveRig(_ summary: RigSummary) async {
-        await remove(summary, .rigArchive(rig: summary.name), verb: "archive", doing: "Archiving", done: "archived")
+        await remove(summary, .archiving, .rigArchive(rig: summary.name), verb: "archive", done: "archived")
     }
 
     /// `rig down <rig> --delete`, after the person confirmed. Only for a stopped rig.
     func deleteRig(_ summary: RigSummary) async {
-        await remove(summary, .rigDelete(rig: summary.name), verb: "delete", doing: "Deleting", done: "deleted")
+        await remove(summary, .deleting, .rigDelete(rig: summary.name), verb: "delete", done: "deleted")
     }
 
     /// Whether Archive or Delete can run on a rig now: stopped, nothing in flight, daemon up.
     func canRemove(_ summary: RigSummary) -> Bool {
-        isUp && isStopped(summary) && rigOps[summary.id] == nil && !actions.isRunning(Self.rigKey(summary.id))
+        isUp && isStopped(summary) && rigOps[summary.id] == nil
     }
 
-    private func remove(_ asked: RigSummary, _ action: RigAction, verb: String, doing: String, done: String) async {
+    private func remove(_ asked: RigSummary, _ op: RigOp, _ action: RigAction, verb: String, done: String) async {
+        guard canRemove(asked) else { return }
+        // Held from before the fresh read until the end, so Start stays disabled everywhere: a `rig up` racing
+        // `rig down --delete` is what the fresh read guards against.
+        setOp(op, for: asked.id)
+        defer { setOp(nil, for: asked.id) }
         // The rig as it is now, from a fresh read, not as it was when the menu opened: one started meanwhile
         // must not be deleted, and `rig down --delete` would stop its seats first. refreshNow() updates isUp and
         // the sidebar; the check uses its own read, because refreshNow() keeps the old list when its read fails.
@@ -428,17 +433,13 @@ final class AppStore {
             return
         }
         guard let summary = fresh.first(where: { $0.id == asked.id }) else { return }
-        guard canRemove(summary) else {
+        guard isUp, isStopped(summary) else {
             if !isStopped(summary) { announce("\(summary.name) is running; stop it first", urgent: true) }
             return
         }
-        announce("\(doing) \(summary.name)")
-        // The row and its status line go once the rig leaves the list, so say the result too.
-        if await actions.perform(action, key: Self.rigKey(summary.id), success: "\(summary.name) \(done)") {
-            announce("\(summary.name) \(done)")
-        } else {
-            announce("Couldn't \(verb) \(summary.name)", urgent: true)
-        }
+        announce("\(op == .archiving ? "Archiving" : "Deleting") \(summary.name)")
+        // ActionStore announces the result, so it's heard after the row and its status line go.
+        await actions.perform(action, key: Self.rigKey(summary.id), success: "\(summary.name) \(done)")
         // On success the refresh drops the rig and moves the selection off it if it was selected.
         await refreshNow()
     }
@@ -459,7 +460,7 @@ final class AppStore {
         switch failedOps[summary.id] {
         case .starting?: await startRig(summary)
         case .stopping?: await stopRig(summary)
-        case nil: break
+        case .archiving?, .deleting?, nil: break
         }
     }
 

@@ -469,6 +469,8 @@ struct RigRow: View {
         switch store.rigOps[rig.id] {
         case .starting?: "starting…"
         case .stopping?: "stopping…"
+        case .archiving?: "archiving…"
+        case .deleting?: "deleting…"
         case nil: nil
         }
     }
@@ -636,6 +638,8 @@ struct RigDetail: View {
             return "Starting · \(progress.up) of \(progress.total) up"
         }
         if rig.op == .stopping { return "Stopping…" }
+        if rig.op == .archiving { return "Archiving…" }
+        if rig.op == .deleting { return "Deleting…" }
         if isStopped(summary) {
             return "Stopped · \(graph.seats.count) \(graph.seats.count == 1 ? "seat" : "seats")"
         }
