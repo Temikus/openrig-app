@@ -228,6 +228,7 @@ struct WholeReplyView: View {
         }
         .font(.callout)
         .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel("\(reply.caption): \(reply.text)")
     }
 }

@@ -13,8 +13,8 @@ import Testing
         id: "review", question: "Who reviews?", options: [.init(id: "sec", label: "review-security")])
     let ship = HumanQuestion(id: "ship", question: "Ship it?", options: [.init(id: "yes", label: "Yes")])
 
-    func row(_ questions: [HumanQuestion], _ answers: [String: HumanAnswer]) -> QItem {
-        var item = QItem(id: "q", source: "orch-lead@r", destination: "sam@external", state: .done, asksHuman: true)
+    func row(_ questions: [HumanQuestion], _ answers: [String: HumanAnswer], state: QItemState = .done) -> QItem {
+        var item = QItem(id: "q", source: "orch-lead@r", destination: "sam@external", state: state, asksHuman: true)
         item.humanQuestions = questions
         item.humanAnswers = answers
         return item
@@ -42,7 +42,7 @@ import Testing
         #expect(answers.answered == [.init(question: builds, text: "Both")])
     }
 
-    /// On an open ask the person can still pick for a question the reply covered; the pick then stands on its own.
+    /// A pick recorded after the reply, on a later question, stands on its own.
     @Test func aLaterPickLeavesTheReply() {
         let answers = RecordedAnswers(row(["builds": .typedReply("Hold both."), "ship": "yes"]))
         #expect(answers.replies.map(\.covers) == [[builds, review]])
@@ -66,6 +66,19 @@ import Testing
         #expect(answers.replies.isEmpty)
         #expect(answers.answered == [.init(question: builds, text: "Both"), .init(question: ship, text: "Yes")])
         #expect(RecordedAnswers(row([:])).isEmpty)
+    }
+
+    /// While the ask is open, the other questions still wait for picks, so the reply covers only its own question.
+    @Test func onAnOpenAskTheReplyCoversOnlyItsQuestion() {
+        for state in [QItemState.pending, .inProgress, .blocked] {
+            let answers = RecordedAnswers(
+                row([builds, review, ship], ["builds": .typedReply("Hold everything.")], state: state))
+            #expect(answers.replies.map(\.covers) == [[builds]])
+            #expect(answers.replies.map(\.caption) == ["Typed reply, for: “Which builds start now?”"])
+            #expect(answers.reply(filedUnder: "builds") != nil)
+        }
+        let one = RecordedAnswers(row([ship], ["ship": .typedReply("Not this week.")], state: .pending))
+        #expect(one.replies.map(\.caption) == ["Typed reply, for the whole ask"])
     }
 
     @Test func aReplyOnAOneQuestionAskIsForTheWholeAsk() {
