@@ -173,7 +173,7 @@ private struct AskDetail: View {
     /// A row to the person gets the For You panel; a row held on them is resolved, as on the queue board.
     @ViewBuilder private var answer: some View {
         if let kind = forYou(item, me: app.me) {
-            ForYouPanel(item: item, kind: kind)
+            ForYouPanel(item: item, kind: kind, pills: true)
         } else if workStatus(item, me: app.me).needsYou {
             ResolvePanel(item: item) {}
         } else {
