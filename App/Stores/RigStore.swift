@@ -422,7 +422,8 @@ final class RigStore {
 
     /// Spec edges, active work, and the selected item's past hops and planned next hop.
     func routes(selected: QItem.ID?) -> RouteResult {
-        let key = selected ?? ""
+        // The needs-you wires depend on who the person is, so a change of "Act as" misses the cache.
+        let key = "\(me)|\(selected ?? "")"
         if let cached = routeCache[key] { return cached }
         guard let graph, let layout else { return RouteResult() }
         let chain = selected.map { chains.chain(for: $0) }
