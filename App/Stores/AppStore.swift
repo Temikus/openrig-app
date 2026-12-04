@@ -638,9 +638,7 @@ final class AppStore {
         #if DEBUG
             // OPENRIG_DEBUG_ASKS=<file>: made-up rows to the person (as `rig queue show --json` prints them), for the
             // Needs You window and Teach Rig without creating a real ask.
-            for row in MadeUpRows.asks.rows where !rows.contains(where: { $0.id == row.id }) {
-                rows.append(row)
-            }
+            rows = MadeUpRows.asks.merge(into: rows).rows
         #endif
         rows.sort { $0.id < $1.id }
         if rows != rowsForMe { rowsForMe = rows }

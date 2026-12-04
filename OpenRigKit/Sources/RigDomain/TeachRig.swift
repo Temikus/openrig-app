@@ -60,7 +60,10 @@ public enum TeachRig {
     }
 
     /// The steps for `catalog` at `catalogRoot` and each project folder's `project.yaml` text (nil when absent).
-    public static func plan(catalog: Catalog, catalogRoot: String, projects: [String: String?]) -> Plan {
+    /// `unreadable` holds the folders whose `project.yaml` exists but couldn't be read: never replaced.
+    public static func plan(
+        catalog: Catalog, catalogRoot: String, projects: [String: String?], unreadable: [String] = []
+    ) -> Plan {
         var plan = Plan()
         let folder = (catalogRoot as NSString).appendingPathComponent(skill)
         switch catalog {
@@ -76,6 +79,10 @@ public enum TeachRig {
         case .differs(ours: false):
             plan.problems.append(
                 "\(folder) holds a different human-asks skill that the app didn't put there. Rename one of them first.")
+        }
+        for dir in unreadable.sorted() {
+            let path = (dir as NSString).appendingPathComponent("project.yaml")
+            plan.problems.append("\(path): the app couldn't read it. Add \(skill) under install.skills by hand.")
         }
         for (dir, text) in projects.sorted(by: { $0.key < $1.key }) {
             let path = (dir as NSString).appendingPathComponent("project.yaml")
@@ -102,9 +109,14 @@ public enum TeachRig {
             return .byHand("it isn't a YAML mapping.")
         }
         if root["install"]?["skills"]?.sequence?.contains(where: { $0.string == skill }) == true { return .unchanged }
-        // Rewriting through a YAML parser would drop the person's comments.
-        if text.split(separator: "\n").contains(where: { $0.trimmingCharacters(in: .whitespaces).hasPrefix("#") }) {
-            return .byHand("it has comments, which rewriting it would lose.")
+        // Rewriting through a YAML parser would drop the person's comments, trailing ones included. A "#" in a value
+        // is rare enough to leave to the person too.
+        if text.contains("#") { return .byHand("it has comments, which rewriting it would lose.") }
+        if let install = root["install"], install.mapping == nil {
+            return .byHand("its install isn't a mapping.")
+        }
+        if let skills = root["install"]?["skills"], skills.sequence == nil {
+            return .byHand("its install.skills isn't a list.")
         }
         return .write
     }
@@ -198,9 +210,10 @@ public enum TeachRig {
         return [["down", rig, "--delete"], up + ["--yes"]]
     }
 
-    /// Whether a rig spec names a member `cwd` that isn't absolute (or none, which is the rig root).
+    /// Whether a rig spec names a member `cwd` that isn't absolute (or none, which is the rig root). A spec that
+    /// doesn't parse counts as relative, so the restart, which deletes the rig, is refused.
     public static func specHasRelativeCwd(_ yaml: String) -> Bool {
-        guard let root = try? Yams.compose(yaml: yaml) else { return false }
+        guard let root = try? Yams.compose(yaml: yaml) else { return true }
         return (root["pods"]?.sequence ?? []).contains { pod in
             (pod["members"]?.sequence ?? []).contains { !($0["cwd"]?.string?.hasPrefix("/") ?? false) }
         }

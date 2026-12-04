@@ -60,21 +60,33 @@ final class TeachStore {
 
     func catalogState(root: String) -> TeachRig.Catalog {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: (root as NSString).appendingPathComponent(".git")) else { return .notARepo }
-        let installed = URL(filePath: root).appending(path: "\(TeachRig.skill)/SKILL.md")
-        guard let have = try? Data(contentsOf: installed) else { return .without }
+        let folder = URL(filePath: root).appending(path: TeachRig.skill)
+        let have = try? Data(contentsOf: folder.appending(path: "SKILL.md"))
         let mine = Self.bundledSkill.flatMap { try? Data(contentsOf: $0.appending(path: "SKILL.md")) }
-        if have == mine { return .current }
-        return .differs(ours: String(decoding: have, as: UTF8.self).contains("owner: openrig-app"))
+        let ours = have.map { $0 == mine || String(decoding: $0, as: UTF8.self).contains("owner: openrig-app") }
+        // Apply deletes the folder before copying, so one the app didn't write stops the plan, in a repo or not.
+        if fm.fileExists(atPath: folder.path), ours != true { return .differs(ours: false) }
+        guard fm.fileExists(atPath: (root as NSString).appendingPathComponent(".git")) else { return .notARepo }
+        guard let have else { return .without }
+        return have == mine ? .current : .differs(ours: true)
     }
 
     func plan(for rig: String, root: String) -> TeachRig.Plan {
         let folders = TeachRig.projectFolders(seats[rig] ?? [])
-        let projects = Dictionary(
-            uniqueKeysWithValues: folders.map { dir in
-                (dir, try? String(contentsOf: URL(filePath: dir).appending(path: "project.yaml"), encoding: .utf8))
-            })
-        return TeachRig.plan(catalog: catalogState(root: root), catalogRoot: root, projects: projects)
+        var projects: [String: String?] = [:]
+        var unreadable: [String] = []
+        for dir in folders {
+            let file = URL(filePath: dir).appending(path: "project.yaml")
+            if !FileManager.default.fileExists(atPath: file.path) {
+                projects[dir] = .some(nil)
+            } else if let text = try? String(contentsOf: file, encoding: .utf8) {
+                projects[dir] = text
+            } else {
+                unreadable.append(dir)
+            }
+        }
+        return TeachRig.plan(
+            catalog: catalogState(root: root), catalogRoot: root, projects: projects, unreadable: unreadable)
     }
 
     // MARK: Making the changes

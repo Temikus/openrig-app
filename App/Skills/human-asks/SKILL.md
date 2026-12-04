@@ -29,7 +29,8 @@ guessing at their taste. One ask per decision. Don't ask to report progress; sen
 
 1. **TL;DR**, in `--summary`: the decision as a question, under 80 characters.
 2. **Context**, in `--body-file`: why it matters now, what you checked, and what happens next either way. About
-   100–150 words. Longer material (logs, diffs) goes in `--human-detail-file`, announced in the body.
+   100–150 words. Needs You shows only the body, so everything the decision needs goes there. Longer material
+   (logs, diffs) goes in a file whose path the body gives.
 3. **Options**, in `--human-questions-file`: 2–4 options, each a label (75 characters or fewer) that says the
    consequence, such as "Ship today: the fix goes out without the slow test".
 4. **Recommendation**: mark one option `"recommended": true`, and say why in one line of the body.

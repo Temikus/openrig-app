@@ -44,6 +44,12 @@ import Testing
         let good = ask().humanQuestions[0]
         let lone = HumanQuestion(id: "q2", question: "And?", options: [.init(id: "y", label: "Yes", recommended: true)])
         #expect(askGaps(ask(questions: [good, lone]), me: me) == .options)
+        let five = HumanQuestion(
+            id: "q3", question: "Which?",
+            options: (1...5).map { .init(id: "o\($0)", label: "Option \($0)", recommended: $0 == 1) })
+        #expect(askGaps(ask(questions: [five]), me: me) == .options, "more than four")
+        let bare = HumanQuestion(id: "q4", question: "Or?", options: [.init(id: "z", label: "Z")])
+        #expect(askGaps(ask(questions: [bare]), me: me) == [.options, .recommendation], "each gap on its own")
     }
 
     @Test func anFYIIsntChecked() {
@@ -57,6 +63,7 @@ import Testing
         let held = item("held", .blocked, from: "lead@kernel", to: "dev@kernel", blockedOn: "external:pr")
         #expect(askGaps(held, me: me).followsFormat)
         let onMe = item("on-me", .blocked, from: "lead@kernel", to: "dev@kernel", blockedOn: me)
+        #expect(workStatus(onMe, me: me).needsYou, "held on the person")
         #expect(askGaps(onMe, me: me).followsFormat)
         #expect(rigsToTeach([held, onMe], me: me, lacking: ["kernel": ["dev@kernel"]], dismissed: []).isEmpty)
     }

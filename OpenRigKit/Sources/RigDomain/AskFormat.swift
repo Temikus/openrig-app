@@ -9,7 +9,7 @@ public struct AskGaps: OptionSet, Hashable, Sendable {
 
     public static let summary = AskGaps(rawValue: 1 << 0)
     public static let body = AskGaps(rawValue: 1 << 1)
-    /// No questions, or a question with fewer than two options.
+    /// No questions, or a question without two to four options.
     public static let options = AskGaps(rawValue: 1 << 2)
     /// A question with options but none marked recommended.
     public static let recommendation = AskGaps(rawValue: 1 << 3)
@@ -25,9 +25,10 @@ public func askGaps(_ item: QItem, me: String) -> AskGaps {
     if item.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { gaps.insert(.summary) }
     if (item.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { gaps.insert(.body) }
     let questions = item.humanQuestions
-    if questions.isEmpty || questions.contains(where: { $0.options.count < 2 }) {
+    if questions.isEmpty || questions.contains(where: { !(2...4).contains($0.options.count) }) {
         gaps.insert(.options)
-    } else if questions.contains(where: { !$0.options.contains { $0.recommended == true } }) {
+    }
+    if questions.contains(where: { !$0.options.isEmpty && !$0.options.contains { $0.recommended == true } }) {
         gaps.insert(.recommendation)
     }
     return gaps

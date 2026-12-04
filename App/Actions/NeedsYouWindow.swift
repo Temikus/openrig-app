@@ -64,11 +64,11 @@ private struct AskRow: View {
         let asker = askedBy(item, me: me)
         Label {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.summary.isEmpty ? "No summary" : item.summary).lineLimit(2)
+                Text(summary(item)).lineLimit(2)
                 HStack(spacing: 6) {
                     Text(subtitle(asker: asker)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    // Asked without choices to click (the human-asks format): it needs a typed reply.
-                    if askGaps(item, me: me).contains(.options) {
+                    // Nothing to click: it needs a typed reply. One option is still a choice, though not the format.
+                    if noOptions {
                         Text("No options")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -85,8 +85,11 @@ private struct AskRow: View {
         // The icon alone tells the kinds apart; VoiceOver hears the kind first.
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
-            "\(kind): \(item.summary.isEmpty ? "No summary" : item.summary), \(subtitle(asker: asker))"
-                + (askGaps(item, me: me).contains(.options) ? ", no options" : ""))
+            "\(kind): \(summary(item)), \(subtitle(asker: asker))" + (noOptions ? ", no options" : ""))
+    }
+
+    private var noOptions: Bool {
+        forYou(item, me: me) == .decision && item.humanQuestions.allSatisfy(\.options.isEmpty)
     }
 
     private var kind: String {
@@ -113,6 +116,11 @@ private struct AskRow: View {
     }
 }
 
+/// The row's TL;DR, or "No summary" when it's blank, as `askGaps` reads it.
+private func summary(_ item: QItem) -> String {
+    item.summary.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "No summary" : item.summary
+}
+
 /// "3 minutes ago".
 private func relative(_ date: Date, to now: Date) -> String {
     let formatter = RelativeDateTimeFormatter()
@@ -134,7 +142,7 @@ private struct AskDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(item.summary.isEmpty ? "No summary" : item.summary)
+                    Text(summary(item))
                         .font(.title3.weight(.semibold))
                         .textSelection(.enabled)
                         .accessibilityAddTraits(.isHeader)

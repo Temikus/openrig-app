@@ -55,6 +55,14 @@ import Yams
         let plan = TeachRig.plan(catalog: .current, catalogRoot: root, projects: ["/p": text])
         #expect(!plan.ready && plan.steps.isEmpty)
         #expect(TeachRig.projectChange("- a list\n") == .byHand("it isn't a YAML mapping."))
+        #expect(TeachRig.projectChange("kind: project  # ours\n") == .byHand("it has comments, which rewriting it would lose."))
+    }
+
+    @Test func aProjectYAMLOfAnotherShapeOrUnreadableIsLeftToThePerson() {
+        #expect(TeachRig.projectChange("install: SPEC.md\n") == .byHand("its install isn't a mapping."))
+        #expect(TeachRig.projectChange("install:\n  skills: other\n") == .byHand("its install.skills isn't a list."))
+        let plan = TeachRig.plan(catalog: .current, catalogRoot: root, projects: [:], unreadable: ["/p"])
+        #expect(!plan.ready && plan.steps.isEmpty, "an unreadable file is never replaced")
     }
 
     @Test func lackingSeatsAreClaudeAndCodexSeatsWithoutTheSkill() throws {
@@ -107,6 +115,7 @@ import Yams
         #expect(TeachRig.specHasRelativeCwd("pods:\n  - id: dev\n    members:\n      - id: a\n        cwd: \".\"\n"))
         #expect(TeachRig.specHasRelativeCwd("pods:\n  - id: dev\n    members:\n      - id: a\n"), "none is the root")
         #expect(!TeachRig.specHasRelativeCwd("pods:\n  - id: dev\n    members:\n      - id: a\n        cwd: /code\n"))
+        #expect(TeachRig.specHasRelativeCwd("pods: [\n"), "a spec that doesn't parse refuses the restart")
     }
 
     @Test func theRestartDeletesThenStartsFromTheSpec() {
