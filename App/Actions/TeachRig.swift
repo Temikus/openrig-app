@@ -11,6 +11,8 @@ import SwiftUI
 final class TeachStore {
     /// Each rig's Claude Code and Codex seats, as `rig skill loadout --seat` reports them.
     private(set) var seats: [String: [TeachRig.SeatSkills]] = [:]
+    /// Each rig's Claude Code and Codex seats whose loadout couldn't be read, so they aren't counted as taught.
+    private(set) var unread: [String: [String]] = [:]
     var dismissed: Set<String> {
         didSet { UserDefaults.standard.set(Array(dismissed).sorted(), forKey: "teachDismissed") }
     }
@@ -34,6 +36,7 @@ final class TeachStore {
             guard let store = app.rigStore(named: name) else { continue }
             if store !== app.rig { await store.refresh() }
             var found: [TeachRig.SeatSkills] = []
+            var failed: [String] = []
             for seat in store.graph?.seats ?? [] {
                 guard let session = seat.sessionName, ["claude-code", "codex"].contains(seat.runtime ?? "") else {
                     continue
@@ -42,9 +45,12 @@ final class TeachStore {
                     let report = try? JSONDecoder().decode(TeachRig.SeatSkills.self, from: Data(out.stdout.utf8))
                 {
                     found.append(report)
+                } else {
+                    failed.append(session)
                 }
             }
             seats[name] = found
+            unread[name] = failed
         }
     }
 
@@ -191,10 +197,16 @@ final class TeachStore {
                 "Your seat now has the human-asks skill: read it before you ask the person anything.",
             ])
         }
+        let missing = lacking[rig] ?? []
+        let unchecked = unread[rig] ?? []
         status =
-            lacking[rig]?.isEmpty == false
-            ? "\(rig) started again, but OpenRig doesn't list the skill for \(lacking[rig]!.joined(separator: ", "))."
-            : "\(rig) started again from its spec. Every Claude Code and Codex seat OpenRig could read has the skill."
+            if !missing.isEmpty {
+                "\(rig) started again, but OpenRig doesn't list the skill for \(missing.joined(separator: ", "))."
+            } else if !unchecked.isEmpty {
+                "\(rig) started again, but the app couldn't check the skill for \(unchecked.joined(separator: ", "))."
+            } else {
+                "\(rig) started again from its spec, and every Claude Code and Codex seat has the skill."
+            }
     }
 }
 
