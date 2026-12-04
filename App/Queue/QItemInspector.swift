@@ -210,7 +210,7 @@ struct RowBody: View {
     var body: some View {
         if let body = item.body, !body.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
                 // Prose, not code: reflowed and in the body font, so it doesn't wrap twice into 35-column
                 // lines. Inline Markdown (`code`, **bold**, links) still renders.
                 Text(markdown(reflowedProse(body)))

@@ -66,6 +66,17 @@ import Testing
         #expect(countedUnder(toHere, me: me, selected: "kernel") == "denkeeper")
     }
 
+    @Test func aRowHeldOnThePersonsRigAddressNeedsThem() {
+        let held = item(
+            "held", .blocked, from: "lead@openrig-app", to: "dev@openrig-app", blockedOn: "artem@openrig-app")
+        #expect(workStatus(held) == .blocked(on: .seat("artem@openrig-app")), "alone, the address reads as a seat")
+        #expect(workStatus(held, me: me) == .blocked(on: .outside("artem@openrig-app")))
+        #expect(needsYou([held], me: me).map(\.id) == ["held"])
+        #expect(humanQueue([held], me: me).map(\.id) == ["held"])
+        let onASeat = item("on-a-seat", .blocked, to: "dev@openrig-app", blockedOn: "dev-qa@openrig-app")
+        #expect(needsYou([onASeat], me: me).isEmpty)
+    }
+
     @Test func aRowToThePersonsGatewayAddressIsListedUnderTheSender() {
         let row = item("decision", .pending, from: "orch-lead@denkeeper", to: "artem@external")
         #expect(listedUnder(row, selected: "openrig-app") == "denkeeper")

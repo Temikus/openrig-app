@@ -234,9 +234,18 @@ final class AppStore {
     /// reopen event, which makes SwiftUI create a window.
     func showMainWindow() {
         NSApp.activate()
-        if !windowInFront, !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain && $0.frame.width >= 800 })
-        {
+        if let window = mainWindow {
+            window.makeKeyAndOrderFront(nil)
+        } else if !windowInFront {
             NSWorkspace.shared.open(Bundle.main.bundleURL)
+        }
+    }
+
+    /// The open main window. The Needs You window is as wide, so it's told apart by its scene id.
+    var mainWindow: NSWindow? {
+        NSApp.windows.first {
+            $0.isVisible && $0.canBecomeMain && $0.frame.width >= 800
+                && $0.identifier?.rawValue.hasPrefix(NeedsYouWindow.id) != true
         }
     }
 

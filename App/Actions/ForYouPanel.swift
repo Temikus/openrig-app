@@ -93,10 +93,10 @@ struct ForYouPanel: View {
                 ActionStatusLine(key: key)
                 Spacer()
                 Button("Deny") { Task { await answer(.deny) } }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(PillButtonStyle(kind: .plain))
                     .disabled(busy)
                 Button("Approve") { Task { await answer(.approve) } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PillButtonStyle(kind: .primary))
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(busy)
                     .help("Approve (⌘↩)")
@@ -132,7 +132,7 @@ struct ForYouPanel: View {
                     // Once the row records an answer for every question, there is nothing to send.
                     if !item.openQuestions.isEmpty {
                         Button("Send answers") { Task { await sendAnswers() } }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(PillButtonStyle(kind: .primary))
                             .keyboardShortcut(.return, modifiers: .command)
                             .disabled(busy || missing > 0)
                             .help(missing > 0 ? "Answer every question first." : "Send answers (⌘↩)")
@@ -171,7 +171,7 @@ struct ForYouPanel: View {
                 replyButton
                 // Once answered in their own words, the person clears the row; the agent isn't asked to.
                 Button("Done") { Task { await answer(.answered) } }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PillButtonStyle(kind: .primary))
                     .disabled(busy)
                     .help("Closes the row without telling \(asker). Reply first if you haven't answered.")
             }
@@ -184,7 +184,7 @@ struct ForYouPanel: View {
             Spacer()
             replyButton
             Button("Got it") { Task { await answer(.acknowledge) } }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PillButtonStyle(kind: .primary))
                 .disabled(busy)
                 .help("Closes the row: you've read it and nothing follows.")
         }
@@ -192,7 +192,8 @@ struct ForYouPanel: View {
 
     @ViewBuilder private var replyButton: some View {
         if askerSeat != nil {
-            Button(replying ? "Cancel reply" : "Reply…") { replying.toggle() }.buttonStyle(.bordered)
+            Button(replying ? "Cancel reply" : "Reply…") { replying.toggle() }.buttonStyle(
+                PillButtonStyle(kind: .plain))
         }
     }
 
