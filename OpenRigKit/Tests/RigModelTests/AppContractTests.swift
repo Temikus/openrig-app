@@ -51,7 +51,7 @@ import Testing
 
     /// One bad entry drops only itself. A source that can't be read still keeps the list from counting as complete.
     @Test func aBadEntryHidesOnlyItself() throws {
-        // The recorded list, with the first ask's id and a second source's fields broken.
+        // The recorded list, with the first decision's id and a second source's fields broken.
         var json = try JSONSerialization.jsonObject(with: RigFixtures.data("app-needs-me")) as! [String: Any]
         var requests = json["requests"] as! [[String: Any]]
         requests[0]["requestId"] = nil
@@ -69,7 +69,7 @@ import Testing
         #expect(needs.isComplete)
     }
 
-    /// An ask the person already answered: options and a typed reply side by side, nothing left to answer.
+    /// A decision the person already answered: options and a typed reply side by side, nothing left to answer.
     @Test func answeredRequestKeepsEveryAnswer() throws {
         let request: AppRequest = try fixture("app-request-answered")
         #expect(!request.isAnswerable)
@@ -171,7 +171,7 @@ import Testing
         #expect(AppAnswerBinding.choosing("later", for: "nope", in: try request(), as: "a@external") == nil)
     }
 
-    /// A typed reply answers the whole ask, filed under the first question still open.
+    /// A typed reply answers the whole decision, filed under the first question still open.
     @Test func typedReplyGoesToTheFirstUnansweredQuestion() throws {
         let binding = try #require(AppAnswerBinding.replying("  Ship it  ", to: request(), as: "a@external"))
         #expect(binding.questionId == "notify")

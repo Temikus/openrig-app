@@ -5,7 +5,7 @@ import Testing
 @testable import RigClient
 
 @Suite struct NeedsYouListTests {
-    func asks() throws -> [AppRequest] {
+    func decisions() throws -> [AppRequest] {
         try JSONDecoder().decode(AppNeedsMe.self, from: appFixture("app-needs-me")).requests
     }
 
@@ -13,39 +13,39 @@ import Testing
         RelayNeedsYouItem(kind: kind, id: id, rig: "openrig-app", title: "Title \(id)", session: session, row: row)
     }
 
-    /// The Mac lists every ask, the ones with options too. Those come from the app contract and are answered there,
+    /// The Mac lists every decision, the ones with options too. Those come from the app contract and are answered there,
     /// so the relay's copy is dropped.
     @Test func asksWithOptionsAreNotListedTwice() throws {
-        let contract = try asks()
+        let contract = try decisions()
         let relay = RelayNeedsYou(items: [
             item("ask", "qitem:\(contract[0].id)", row: contract[0].id),
             item("ask", "qitem:qitem-plain", row: "qitem-plain"),
         ])
-        let list = NeedsYouList(asks: contract, relay: relay)
-        #expect(list.asks.map(\.id) == contract.map(\.id))
+        let list = NeedsYouList(decisions: contract, relay: relay)
+        #expect(list.decisions.map(\.id) == contract.map(\.id))
         #expect(list.rows.map(\.row) == ["qitem-plain"])
     }
 
     /// The Rigs tab's per-rig badges add up to Needs you's badge, so the two never disagree.
     @Test func perRigCountsAddUpToTheBadge() throws {
-        let contract = try asks()
+        let contract = try decisions()
         let relay = RelayNeedsYou(
             items: [
                 item("prompt", "p1", session: "dev-b1@openrig-app"), item("fyi", "f1", row: "qitem-f"),
                 item("seat", "s1", session: "dev-b2@openrig-app"),
             ],
             attentionElsewhere: [.init(rig: "kernel", count: 2)])
-        let list = NeedsYouList(asks: contract, relay: relay)
+        let list = NeedsYouList(decisions: contract, relay: relay)
         let rigs = Set(contract.compactMap(\.askerRig) + ["openrig-app", "kernel"])
         #expect(rigs.reduce(0) { $0 + list.count(inRig: $1) } == list.count)
         #expect(list.count(inRig: "kernel") >= 2)
         #expect(list.count(inRig: "no-such-rig") == 0)
     }
 
-    /// A rig row's badge counts what Needs you lists for that rig: an ask the Mac also lists counts once, a contract
+    /// A rig row's badge counts what Needs you lists for that rig: a decision the Mac also lists counts once, a contract
     /// ask counts in its asker's rig, and a kind Needs you doesn't list doesn't count.
     @Test func aRigCountsWhatNeedsYouListsForIt() throws {
-        let contract = try asks()
+        let contract = try decisions()
         let rig = try #require(contract[0].askerRig)
         let relay = RelayNeedsYou(
             items: [
@@ -55,7 +55,7 @@ import Testing
                 RelayNeedsYouItem(kind: "something-newer", id: "m", rig: rig, title: "w"),
             ],
             attentionElsewhere: [.init(rig: "kernel", count: 3)])
-        let list = NeedsYouList(asks: contract, relay: relay)
+        let list = NeedsYouList(decisions: contract, relay: relay)
         let contractInRig = contract.count { $0.askerRig == rig }
         #expect(list.count(inRig: rig) == contractInRig + 1)
         #expect(list.count(inRig: "kernel") == 3)
@@ -70,7 +70,7 @@ import Testing
                 item("something-new", "n1"),
             ],
             attentionElsewhere: [.init(rig: "kernel", count: 2)])
-        let list = NeedsYouList(asks: [], relay: relay)
+        let list = NeedsYouList(decisions: [], relay: relay)
         #expect(list.prompts.map(\.id) == ["p1"])
         #expect(list.rows.map(\.id) == ["f1", "h1"])
         #expect(list.seatsDown.map(\.id) == ["s1"])
@@ -81,12 +81,13 @@ import Testing
     @Test func theCountIncludesOtherRigs() throws {
         let relay = RelayNeedsYou(
             items: [item("fyi", "f1", row: "qitem-f")], attentionElsewhere: [.init(rig: "kernel", count: 2)])
-        let list = NeedsYouList(asks: try asks(), relay: relay)
+        let list = NeedsYouList(decisions: try decisions(), relay: relay)
         #expect(list.count == 2 + 1 + 2)
         #expect(!list.isEmpty)
         #expect(
-            !NeedsYouList(asks: [], relay: RelayNeedsYou(attentionElsewhere: [.init(rig: "kernel", count: 1)])).isEmpty)
-        #expect(NeedsYouList(asks: [], relay: nil).isEmpty)
+            !NeedsYouList(decisions: [], relay: RelayNeedsYou(attentionElsewhere: [.init(rig: "kernel", count: 1)]))
+                .isEmpty)
+        #expect(NeedsYouList(decisions: [], relay: nil).isEmpty)
     }
 
     @Test func actionsFollowTheMacsForYouPanel() {

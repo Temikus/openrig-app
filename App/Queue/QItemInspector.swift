@@ -97,7 +97,7 @@ struct QItemInspector: View {
                 .font(.callout)
 
                 // The answers recorded on the row, under each full question; long questions would stretch the grid
-                // above. A reply to the whole ask comes first, on its own.
+                // above. A reply to the whole decision comes first, on its own.
                 let answers = RecordedAnswers(item)
                 if !answers.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -224,7 +224,7 @@ struct RowBody: View {
     }
 }
 
-/// A typed reply to the whole ask, on its own rather than under the question the daemon filed it under. The caption
+/// A typed reply to the whole decision, on its own rather than under the question the daemon filed it under. The caption
 /// says what it answers in words; VoiceOver reads it before the reply.
 struct WholeReplyView: View {
     let reply: RecordedAnswers.WholeReply

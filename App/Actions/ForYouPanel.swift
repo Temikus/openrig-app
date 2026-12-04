@@ -148,7 +148,7 @@ struct ForYouPanel: View {
         var sentCount = 0
         let done = await answers.run(on: item) { call in
             sentCount += 1
-            // Only the last call finishes the ask; earlier ones only record a pick.
+            // Only the last call finishes the decision; earlier ones only record a pick.
             let last = sentCount == calls.count
             return await actions.answer(
                 call, on: item.id, key: key, success: last ? "Answers sent to \(asker)" : "Recorded")

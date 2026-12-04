@@ -90,24 +90,24 @@ public func needsYouEntries(
 /// What waits on the person in one rig, as its sidebar row and the toolbar count it.
 public struct Waiting: Equatable, Sendable {
     /// Rows asking the person to decide, or held on them.
-    public var asks = 0
+    public var decisions = 0
     /// Seats stopped at a permission prompt or otherwise needing the person.
     public var prompts = 0
     public var fyis = 0
 
-    public init(asks: Int = 0, prompts: Int = 0, fyis: Int = 0) {
-        self.asks = asks
+    public init(decisions: Int = 0, prompts: Int = 0, fyis: Int = 0) {
+        self.decisions = decisions
         self.prompts = prompts
         self.fyis = fyis
     }
 
     /// What waits on an answer: the coral count.
-    public var urgent: Int { asks + prompts }
+    public var urgent: Int { decisions + prompts }
     public var isEmpty: Bool { urgent + fyis == 0 }
 
-    /// "1 ask · 1 prompt · 1 FYI", leaving out zeros.
+    /// "1 decision · 1 prompt · 1 FYI", leaving out zeros.
     public var summary: String {
-        [(asks, "ask", "asks"), (prompts, "prompt", "prompts"), (fyis, "FYI", "FYIs")]
+        [(decisions, "decision", "decisions"), (prompts, "prompt", "prompts"), (fyis, "FYI", "FYIs")]
             .filter { $0.0 > 0 }.map { "\($0.0) \($0.0 == 1 ? $0.1 : $0.2)" }.joined(separator: " · ")
     }
 
@@ -117,11 +117,11 @@ public struct Waiting: Equatable, Sendable {
     }
 
     public static func + (a: Waiting, b: Waiting) -> Waiting {
-        Waiting(asks: a.asks + b.asks, prompts: a.prompts + b.prompts, fyis: a.fyis + b.fyis)
+        Waiting(decisions: a.decisions + b.decisions, prompts: a.prompts + b.prompts, fyis: a.fyis + b.fyis)
     }
 }
 
-/// The selected rig, from its Needs-you list: prompts and down seats are prompts, FYI rows are FYIs, the rest asks.
+/// The selected rig, from its Needs-you list: prompts and down seats are prompts, FYI rows are FYIs, the rest decisions.
 /// Given `rig`, a row another rig counts (sent from here, held on a seat there) is left to that rig, so the total
 /// counts it once.
 public func waiting(_ entries: [NeedsYouEntry], me: String, rig: String? = nil) -> Waiting {
@@ -130,14 +130,14 @@ public func waiting(_ entries: [NeedsYouEntry], me: String, rig: String? = nil) 
         case .prompt, .seat: w.prompts += 1
         case .qitem(let item):
             if let rig, let other = countedUnder(item, me: me, selected: rig), other != rig { return }
-            if forYou(item, me: me) == .update { w.fyis += 1 } else { w.asks += 1 }
+            if forYou(item, me: me) == .update { w.fyis += 1 } else { w.decisions += 1 }
         }
     }
 }
 
 /// Another rig, whose prompts the app doesn't poll: its rows waiting on the person, as Needs you counts them (rows
 /// to the person, and rows held on them), plus the daemon's `attentionCount` (seats needing attention, such as a
-/// pending permission prompt; a seat that only asks the person a question isn't in it, so an ask isn't counted twice).
+/// pending permission prompt; a seat that only asks the person a question isn't in it, so a decision isn't counted twice).
 public func waiting(inRig rig: String, rowsForMe: [QItem], me: String, selected: String?, attention: Int) -> Waiting {
     let rows = rowsForMe.filter { countedUnder($0, me: me, selected: selected) == rig }
     return waiting(rows: rows, me: me, attention: attention)
@@ -146,6 +146,6 @@ public func waiting(inRig rig: String, rowsForMe: [QItem], me: String, selected:
 /// The rows already picked for one rig, plus its `attention`.
 public func waiting(rows: [QItem], me: String, attention: Int) -> Waiting {
     needsYou(rows, me: me).reduce(into: Waiting(prompts: attention)) { w, item in
-        if forYou(item, me: me) == .update { w.fyis += 1 } else { w.asks += 1 }
+        if forYou(item, me: me) == .update { w.fyis += 1 } else { w.decisions += 1 }
     }
 }

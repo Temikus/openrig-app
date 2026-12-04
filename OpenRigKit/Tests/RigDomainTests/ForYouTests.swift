@@ -24,11 +24,11 @@ import Testing
         let me = "sam@external"
         var fyi = item("fyi", .pending, to: me, updated: 1)
         fyi.humanIntent = "update"
-        let ask = item("ask", .pending, to: me, updated: 2)
+        let decision = item("decision", .pending, to: me, updated: 2)
         let held = item("held", .blocked, updated: 3, blockedOn: "external:pr")
         let others = [item("theirs", .pending, to: "kim@external"), item("done", .done, to: me)]
-        #expect(needsYou([fyi, ask, held] + others, me: me).map(\.id) == ["ask", "held", "fyi"])
-        #expect(forYou(ask, me: me) == .decision, "a row with no intent is a decision, the daemon's default")
+        #expect(needsYou([fyi, decision, held] + others, me: me).map(\.id) == ["decision", "held", "fyi"])
+        #expect(forYou(decision, me: me) == .decision, "a row with no intent is a decision, the daemon's default")
         #expect(forYou(others[0], me: me) == nil, "another person's row")
     }
 
@@ -49,22 +49,23 @@ import Testing
         let me = "sam@external"
         var fyi = item("fyi", .pending, from: "lead@kernel", to: me)
         fyi.humanIntent = "update"
-        let ask = item("ask", .pending, from: "lead@kernel", to: me)
+        let decision = item("decision", .pending, from: "lead@kernel", to: me)
         let other = waiting(
-            rows: [fyi, ask, item("theirs", .pending, from: "lead@kernel", to: "kim@external")], me: me, attention: 2)
-        #expect(other == Waiting(asks: 1, prompts: 2, fyis: 1))
+            rows: [fyi, decision, item("theirs", .pending, from: "lead@kernel", to: "kim@external")], me: me,
+            attention: 2)
+        #expect(other == Waiting(decisions: 1, prompts: 2, fyis: 1))
         #expect(other.urgent == 3)
-        #expect(other.summary == "1 ask · 2 prompts · 1 FYI")
+        #expect(other.summary == "1 decision · 2 prompts · 1 FYI")
         // Held rows count as Needs you counts them for the selected rig, so the window's count and the sidebar's agree.
         let held = item("held", .blocked, from: "lead@kernel", to: "dev@kernel", blockedOn: "external:pr")
         let onASeat = item("on-a-seat", .blocked, to: "dev@kernel", blockedOn: "dev-qa@kernel")
-        #expect(waiting(rows: [held, onASeat, ask], me: me, attention: 0) == Waiting(asks: 2))
+        #expect(waiting(rows: [held, onASeat, decision], me: me, attention: 0) == Waiting(decisions: 2))
         // Sent from denkeeper, held on kernel's seat: denkeeper's queue lists it too, but only kernel counts it.
         let sentHere = item("sent-here", .blocked, from: "lead@denkeeper", to: "dev@kernel", blockedOn: "external:pr")
         let mine = item("mine", .pending, from: "lead@denkeeper", to: me)
-        #expect(waiting([.qitem(sentHere), .qitem(mine)], me: me, rig: "denkeeper") == Waiting(asks: 1))
-        #expect(waiting([.qitem(sentHere), .qitem(mine)], me: me) == Waiting(asks: 2), "without a rig, every row")
-        #expect(waiting([.qitem(ask), .qitem(fyi)], me: me) == Waiting(asks: 1, fyis: 1))
+        #expect(waiting([.qitem(sentHere), .qitem(mine)], me: me, rig: "denkeeper") == Waiting(decisions: 1))
+        #expect(waiting([.qitem(sentHere), .qitem(mine)], me: me) == Waiting(decisions: 2), "without a rig, every row")
+        #expect(waiting([.qitem(decision), .qitem(fyi)], me: me) == Waiting(decisions: 1, fyis: 1))
         #expect(Waiting().isEmpty && Waiting().summary.isEmpty)
     }
 
@@ -73,21 +74,22 @@ import Testing
         #expect(Waiting().menuBarLabel(appName: "OpenRig") == "OpenRig")
         #expect(Waiting(fyis: 3).menuBarLabel(appName: "OpenRig") == "OpenRig")
         #expect(Waiting(prompts: 1, fyis: 1).menuBarLabel(appName: "OpenRig") == "OpenRig, 1 needs you")
-        #expect(Waiting(asks: 1, prompts: 1).menuBarLabel(appName: "OpenRig Canary") == "OpenRig Canary, 2 need you")
+        #expect(
+            Waiting(decisions: 1, prompts: 1).menuBarLabel(appName: "OpenRig Canary") == "OpenRig Canary, 2 need you")
     }
 
     @Test func rowsFromOtherRigs() {
         let me = "sam@external"
         var fyi = item("fyi", .pending, from: "lead@kernel", to: me, updated: 1)
         fyi.humanIntent = "update"
-        let ask = item("ask", .pending, from: "orch-lead@denkeeper", to: me, updated: 2)
+        let decision = item("decision", .pending, from: "orch-lead@denkeeper", to: me, updated: 2)
         let here = item("here", .pending, from: "dev@apptest", to: me)
         let legacy = item("legacy", .pending, from: "dev@kernel", to: "human@host", updated: 3)
         let notMine = item("theirs", .pending, from: "dev@kernel", to: "kim@external")
         let closed = item("closed", .done, from: "dev@kernel", to: me)
-        let rows = [fyi, ask, here, legacy, notMine, closed]
-        #expect(forYouElsewhere(rows, me: me, excluding: "apptest").map(\.id) == ["ask", "legacy", "fyi"])
-        #expect(forYouElsewhere(rows, me: me, excluding: nil).map(\.id) == ["here", "ask", "legacy", "fyi"])
+        let rows = [fyi, decision, here, legacy, notMine, closed]
+        #expect(forYouElsewhere(rows, me: me, excluding: "apptest").map(\.id) == ["decision", "legacy", "fyi"])
+        #expect(forYouElsewhere(rows, me: me, excluding: nil).map(\.id) == ["here", "decision", "legacy", "fyi"])
         #expect(rigName(ofSession: "orch-lead@denkeeper") == "denkeeper")
         #expect(rigName(ofSession: "human@host") == "host")
         #expect(rigName(ofSession: "nobody") == nil)
@@ -135,7 +137,7 @@ import Testing
         answered.humanAnswers = ["builds": "both"]
         #expect(outcome(answered) == .answered)
         answered.humanAnswers = ["builds": .typedReply("Both, but b1 first.")]
-        #expect(outcome(answered) == .answered, "a typed reply answers the ask too")
+        #expect(outcome(answered) == .answered, "a typed reply answers the decision too")
         #expect(closed(nil) == .done)
         #expect(closed(nil, state: .canceled) == .canceled)
         #expect(closed(nil, state: .denied) == .denied)
