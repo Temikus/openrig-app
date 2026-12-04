@@ -43,7 +43,7 @@ struct QItemInspector: View {
                             }
                         Spacer()
                         StatusTag(
-                            status: workStatus(item), overdue: isOverdue(item, now: .now),
+                            status: workStatus(item, me: rig.me), overdue: isOverdue(item, now: .now),
                             forYou: forYou(item, me: rig.me), outcome: outcome(item))
                     }
                     Text(item.summary.isEmpty ? "No summary" : item.summary)
@@ -72,7 +72,8 @@ struct QItemInspector: View {
                     if let blocked = item.blockedOn {
                         GridRow {
                             Text("Blocked on").foregroundStyle(.secondary)
-                            switch Blocker(ref: blocked) {
+                            // As the person sees it: a row held on their own rig address is on them, not a seat.
+                            switch Human.isYou(blocked, me: rig.me) ? .outside(blocked) : Blocker(ref: blocked) {
                             case .qitem(let id):
                                 // A link, and the same short id the card's "on q-…" link uses.
                                 Button(shortQItemID(id)) { selection.select(qitem: id) }
@@ -185,7 +186,7 @@ struct ChainOfRecordView: View {
                             case .loaded(let item):
                                 Text(rig.displayName(session: item.destination)).font(.callout)
                                 Spacer()
-                                StatusTag(status: workStatus(item), outcome: outcome(item))
+                                StatusTag(status: workStatus(item, me: rig.me), outcome: outcome(item))
                             case .missing:
                                 Text("not loaded").font(.callout).foregroundStyle(.secondary)
                                 Spacer()

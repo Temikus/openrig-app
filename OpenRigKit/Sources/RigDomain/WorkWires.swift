@@ -3,9 +3,9 @@ import RigModel
 
 /// Wires for work in flight: one per active qitem between two seats of this rig, plus past hops along
 /// the selected item's chain and its planned next hop. Ids are `q:<qitem>`, `past:<qitem>` and `next:<qitem>`.
-public func workWireRequests(_ items: [QItem], graph: RigGraph, chain: Chain?, next: NextHop? = nil)
-    -> [WireRequest]
-{
+public func workWireRequests(
+    _ items: [QItem], graph: RigGraph, chain: Chain?, next: NextHop? = nil, me: String = Human.session
+) -> [WireRequest] {
     var seatBySession: [String: Seat.ID] = [:]
     for seat in graph.seats {
         if let name = seat.sessionName { seatBySession[name] = seat.id }
@@ -13,7 +13,7 @@ public func workWireRequests(_ items: [QItem], graph: RigGraph, chain: Chain?, n
 
     var requests: [WireRequest] = []
     for item in items {
-        let status = workStatus(item)
+        let status = workStatus(item, me: me)
         guard status.isActive, let source = seatBySession[item.source],
             let target = seatBySession[item.destination], source != target
         else { continue }

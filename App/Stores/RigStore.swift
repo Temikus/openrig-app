@@ -429,7 +429,7 @@ final class RigStore {
         let next = selected.flatMap(nextHop(for:))
         let result = routeCanvas(
             layout, spec: specWireRequests(for: graph),
-            work: workWireRequests(items, graph: graph, chain: chain, next: next))
+            work: workWireRequests(items, graph: graph, chain: chain, next: next, me: me))
         routeCache[key] = result
         return result
     }
@@ -456,7 +456,7 @@ final class SelectionStore {
         seatID = seat.id
         inspecting = .seat
         if let session = seat.sessionName {
-            qitemID = qitemSelection(afterSelecting: session, current: qitemID, in: rig.items)
+            qitemID = qitemSelection(afterSelecting: session, current: qitemID, in: rig.items, me: rig.me)
         }
     }
 

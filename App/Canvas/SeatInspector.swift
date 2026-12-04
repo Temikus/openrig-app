@@ -46,7 +46,7 @@ struct SeatInspector: View {
     }
 
     @ViewBuilder private var queue: some View {
-        let q = seat.sessionName.map { seatQueue(for: $0, in: rig.items) }
+        let q = seat.sessionName.map { seatQueue(for: $0, in: rig.items, me: rig.me) }
         VStack(alignment: .leading, spacing: 12) {
             if case .down(let presence) = SeatPhase(seat) {
                 DownSeatNotice(seat: seat, presence: presence)

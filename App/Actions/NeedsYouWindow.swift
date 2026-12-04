@@ -182,16 +182,21 @@ private struct AskDetail: View {
     @ViewBuilder private var answer: some View {
         if let kind = forYou(item, me: app.me) {
             ForYouPanel(item: item, kind: kind, pills: true)
-        } else if workStatus(item, me: app.me).needsYou {
-            ResolvePanel(item: item) {}
         } else {
-            QItemActions(item: item)
+            // The panel shows a row's images itself; any other row shows them here, as the inspector does.
+            RowEvidence(item: item, title: "Images", showsLine: false)
+            if workStatus(item, me: app.me).needsYou {
+                ResolvePanel(item: item) {}
+            } else {
+                QItemActions(item: item)
+            }
         }
     }
 
-    /// The main window may be closed while this one stays open: open it first, or nothing shows the seat.
+    /// The main window may be closed while this one stays open. Only one path brings it back: showMainWindow's
+    /// fallback reopens the bundle, which with openWindow could make two.
     private func openSeat(_ session: String) {
-        if app.mainWindow == nil { openWindow(id: OpenRigApp.mainWindow) }
+        if app.mainWindow == nil { openWindow(id: OpenRigApp.mainWindow) } else { app.showMainWindow() }
         app.openSeat(session: session)
     }
 
