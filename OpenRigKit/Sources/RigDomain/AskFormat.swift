@@ -2,7 +2,7 @@ import Foundation
 import RigModel
 
 /// What an ask to the person is missing, against the `human-asks` skill's format: a summary, a body, and questions
-/// with two or more options each, one of them recommended. Empty when it follows the format.
+/// with two to four options each, one of them recommended. Empty when it follows the format.
 public struct AskGaps: OptionSet, Hashable, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }

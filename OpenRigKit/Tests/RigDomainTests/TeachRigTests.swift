@@ -106,6 +106,13 @@ import Yams
             TeachRig.restartBlock(seats: [seat("a", work: WorkCounts(blocked: 1))], hasSpec: true)
                 == .openWork(["dev-a"]))
         #expect(TeachRig.restartBlock(seats: [seat("a"), seat("b")], hasSpec: true) == nil)
+        var unread = seat("c")
+        unread.activity = nil
+        var stale = seat("d")
+        stale.activity = AgentActivity(state: .idle, stale: true)
+        #expect(
+            TeachRig.restartBlock(seats: [seat("a"), unread, stale], hasSpec: true) == .working(["dev-c", "dev-d"]),
+            "no reading, or a stale one, might be mid-turn")
         #expect(TeachRig.RestartBlock.working(["a", "b", "c"]).message == "Wait until a, b and c are idle.")
         // Seats not read yet might be busy: no restart until they are (review on 168f48c).
         #expect(TeachRig.restartBlock(seats: nil, hasSpec: true) == .checking)

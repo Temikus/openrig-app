@@ -16,8 +16,8 @@ metadata:
 # Human asks
 
 The person reads asks in OpenRig's Needs You list, often between other work. Each ask should be answerable there,
-without opening a terminal. `messaging-the-human` covers addresses, delivery and replies; this skill covers when to ask
-and what an ask holds.
+without opening a terminal. This skill covers when to ask, what an ask holds, and where to send it.
+`messaging-the-human`, where your seat has it, covers delivery and replies in more depth.
 
 ## Ask, or decide alone?
 
@@ -53,6 +53,6 @@ rig queue create --destination <id>@external --human-intent decision \
 `brief.md` ends: "I recommend shipping today: the fast suite covers the changed path, and the slow test has passed on
 the last 30 runs."
 
-Send to the registered person: the `address` from `rig gateway human list --json`, which is `<id>@external` (see
-`messaging-the-human`). If nobody is registered, say so to your lead rather than guessing an address. Block your own
-row on the new ask's id, not on the person.
+Send to the registered person: the `address` from `rig gateway human list --json`, which is `<id>@external`. If nobody
+is registered, say so to your lead rather than guessing an address. Block your own row on the new ask's id, not on the
+person.

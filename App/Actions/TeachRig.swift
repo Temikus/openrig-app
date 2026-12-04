@@ -194,7 +194,7 @@ final class TeachStore {
         status =
             lacking[rig]?.isEmpty == false
             ? "\(rig) started again, but OpenRig doesn't list the skill for \(lacking[rig]!.joined(separator: ", "))."
-            : "\(rig) started again from its spec, and every seat has the skill."
+            : "\(rig) started again from its spec. Every Claude Code and Codex seat OpenRig could read has the skill."
     }
 }
 
@@ -349,10 +349,16 @@ struct TeachSheet: View {
             Button("Restart \(rig)", role: .destructive) {
                 guard let spec else { return }
                 Task {
-                    // The seats again, just before: one may have started work since the sheet read them.
+                    // The seats again, just before: one may have started work since the sheet read them. A failed read
+                    // keeps the old graph, so only a read that landed counts.
+                    let before = store?.lastUpdated
                     await store?.refresh()
+                    guard let store, store.error == nil, let read = store.lastUpdated, read != before else {
+                        teach.status = "Not restarted: couldn't read \(rig)'s seats again. Try again."
+                        return
+                    }
                     if let block = TeachRig.restartBlock(
-                        seats: store?.graph?.seats, hasSpec: true, splitRelative: splitRelative)
+                        seats: store.graph?.seats, hasSpec: true, splitRelative: splitRelative)
                     {
                         teach.status = "Not restarted: \(block.message)"
                     } else {

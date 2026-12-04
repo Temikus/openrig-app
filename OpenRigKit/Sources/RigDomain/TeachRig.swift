@@ -192,7 +192,8 @@ public enum TeachRig {
         guard hasSpec else { return .noSpec }
         guard let seats else { return .checking }
         if splitRelative { return .splitFolders }
-        let working = seats.filter { [.running, .needsInput].contains($0.activity?.state) }.map(\.displayName)
+        // Only a fresh idle reading counts as idle: a seat with no, stale or unknown activity might be mid-turn.
+        let working = seats.filter { $0.activity?.state != .idle || $0.activity?.stale == true }.map(\.displayName)
         if !working.isEmpty { return .working(working) }
         let busy = seats.filter {
             $0.work.pending + $0.work.inProgress + $0.work.blocked > 0 || !$0.currentQItems.isEmpty
