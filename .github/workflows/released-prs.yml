@@ -31,7 +31,8 @@ jobs:
           PREV=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' "${VERSION}^" 2>/dev/null || true)
           RANGE="${PREV:+${PREV}..}${VERSION}"
           echo "Release range: ${RANGE}"
-          PRS=$(git log --format='%H' "${RANGE}" \
+          # Every PR lands a commit on main's first-parent chain, so one API call per PR is enough.
+          PRS=$(git log --first-parent --format='%H' "${RANGE}" \
             | xargs -I{} gh api "repos/${GITHUB_REPOSITORY}/commits/{}/pulls" --jq '.[] | select(.merged_at) | .number' \
             | sort -un)
           if [ -z "${PRS}" ]; then
