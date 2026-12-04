@@ -134,6 +134,14 @@ final class ActionStore {
 
     func clear(_ key: String) { status[key] = nil }
 
+    /// Records a refusal the app made itself, before running anything, as a failed result under `key`. Cleared
+    /// first, so the same refusal twice is announced twice. Earlier successes go, as in `perform`.
+    func fail(_ message: String, key: String) {
+        status = status.filter { if case .succeeded = $0.value { false } else { true } }
+        status[key] = nil
+        status[key] = .failed(message)
+    }
+
     static func reportsSent(_ result: CLIResult) -> Bool {
         struct Envelope: Decodable {
             var ok: Bool?

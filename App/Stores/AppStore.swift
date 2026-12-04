@@ -27,10 +27,6 @@ enum ViewMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum RigOp: Equatable {
-    case starting, stopping
-}
-
 /// A command-line tool the app runs, and where to look for it when the shell's PATH doesn't have it.
 enum Tool: String {
     case rig, tmux, node
@@ -382,12 +378,12 @@ final class AppStore {
         return [url.host(percentEncoded: false), url.port.map(String.init)].compactMap { $0 }.joined(separator: ":")
     }
 
-    /// Rigs with a `rig up` or `rig down` in flight. Kept here, not on RigStore, so it survives switching rigs.
+    /// Rigs with a start, stop, archive or delete in flight. Kept here, not on RigStore, so it survives switching rigs.
     private(set) var rigOps: [RigSummary.ID: RigOp] = [:]
     /// The ActionStore key for a rig's start or stop, so its result shows next to the control.
     static func rigKey(_ id: RigSummary.ID) -> String { "rig:\(id)" }
 
-    /// The last start or stop that failed, per rig, so the failure banner can name it and try it again.
+    /// The last rig op that failed or was refused, per rig, so the row and the failure banner can name it.
     private(set) var failedOps: [RigSummary.ID: RigOp] = [:]
     /// Rigs started from here that aren't fully up yet; "<rig> is up" is announced when they are.
     @ObservationIgnored private var awaitingUp: Set<RigSummary.ID> = []
@@ -403,6 +399,71 @@ final class AppStore {
         await run(.stopping, on: summary, .rigDown(rig: summary.name), success: "\(summary.name) stopped")
     }
 
+    /// `rig archive <rig>`, after the person confirmed. Only for a stopped rig; it leaves the list on the refresh.
+    func archiveRig(_ summary: RigSummary) async {
+        await remove(summary, .archiving, { .rigArchive(rig: $0) }, done: "archived")
+    }
+
+    /// `rig down <rig> --delete`, after the person confirmed. Only for a stopped rig.
+    func deleteRig(_ summary: RigSummary) async {
+        await remove(summary, .deleting, { .rigDelete(rig: $0) }, done: "deleted")
+    }
+
+    /// Whether Archive or Delete can run on a rig now: stopped, nothing in flight, daemon up.
+    func canRemove(_ summary: RigSummary) -> Bool {
+        isUp && isStopped(summary) && rigOps[summary.id] == nil
+    }
+
+    /// `action` gets the rig's name from the fresh read, so a rename since the confirmation can't target a stale name.
+    private func remove(_ asked: RigSummary, _ op: RigOp, _ action: (String) -> RigAction, done: String) async {
+        // The confirmation can outlive its check: a start from another window, or the daemon going away. Announced
+        // only: the key may hold that start's result, and the daemon banner already shows.
+        guard canRemove(asked) else {
+            let why = !isUp ? "the daemon isn't reachable" : "a start or stop is still running"
+            announce("Couldn't \(op.verb) \(asked.name): \(why). Try again.", urgent: true)
+            return
+        }
+        let key = Self.rigKey(asked.id)
+        // Held from before the fresh read until the end, so Start stays disabled everywhere: a `rig up` racing
+        // `rig down --delete` is what the fresh read guards against.
+        setOp(op, for: asked.id)
+        defer { setOp(nil, for: asked.id) }
+        // The rig as it is now, from a fresh read, not as it was when the menu opened: one started meanwhile
+        // must not be deleted, and `rig down --delete` would stop its seats first. refreshNow() updates isUp and
+        // the sidebar; the check uses its own read, because refreshNow() keeps the old list when its read fails.
+        await refreshNow()
+        // Refusals go through ActionStore like a failed command, so they show on the row and banner, not only in
+        // VoiceOver. A rig gone from the list, or the daemon down, has no row or banner to show one, so it's announced.
+        let summary: RigSummary
+        switch removalCheck(of: asked.id, fresh: try? await client.rigs(), daemonUp: isUp) {
+        case .proceed(let rig):
+            summary = rig
+        case .unreadable:
+            failedOps[asked.id] = op
+            actions.fail("Couldn't check \(asked.name) before trying to \(op.verb) it. Try again.", key: key)
+            return
+        case .running(let rig):
+            failedOps[asked.id] = op
+            actions.fail("\(rig.name) is running; stop it first", key: key)
+            return
+        case .gone:
+            announce("\(asked.name) is no longer in the rig list", urgent: true)
+            return
+        case .daemonDown:
+            announce("Couldn't \(op.verb) \(asked.name): the daemon isn't reachable. Try again.", urgent: true)
+            return
+        }
+        announce("\(op == .archiving ? "Archiving" : "Deleting") \(summary.name)")
+        // ActionStore announces the result, so it's heard after the row and its status line go.
+        let ok = await actions.perform(action(summary.name), key: key, success: "\(summary.name) \(done)")
+        failedOps[asked.id] = ok ? nil : op
+        // On success the refresh drops the rig and moves the selection off it if it was selected.
+        await refreshNow()
+        // The op is still held here, so noteLifecycleChanges kept the result. Drop it with the rig, or an unarchive
+        // would bring back "archived".
+        if !rigs.contains(where: { $0.id == asked.id }) { dismissFailure(asked.id) }
+    }
+
     private func run(_ op: RigOp, on summary: RigSummary, _ action: RigAction, success: String) async {
         guard rigOps[summary.id] == nil else { return }
         setOp(op, for: summary.id)
@@ -414,16 +475,16 @@ final class AppStore {
         await refreshNow()
     }
 
-    /// Retries the start or stop that failed.
+    /// Retries the start or stop that failed. An archive or delete is never retried without asking again.
     func retry(_ summary: RigSummary) async {
         switch failedOps[summary.id] {
         case .starting?: await startRig(summary)
         case .stopping?: await stopRig(summary)
-        case nil: break
+        case .archiving?, .deleting?, nil: break
         }
     }
 
-    /// Clears a failed start or stop and its message.
+    /// Clears a failed rig op and its message.
     func dismissFailure(_ id: RigSummary.ID) {
         failedOps[id] = nil
         actions.clear(Self.rigKey(id))
@@ -431,16 +492,20 @@ final class AppStore {
 
     /// After each rig list refresh: a start's "is up", and results that no longer describe the rig.
     private func noteLifecycleChanges(from old: [RigSummary]) {
-        for rig in rigs {
-            if awaitingUp.contains(rig.id), rig.nodeCount > 0, rig.runningCount == rig.nodeCount {
-                awaitingUp.remove(rig.id)
-                announce("\(rig.name) is up, \(rig.nodeCount) \(rig.nodeCount == 1 ? "seat" : "seats")")
+        for rig in rigs where awaitingUp.contains(rig.id) && rig.nodeCount > 0 && rig.runningCount == rig.nodeCount {
+            awaitingUp.remove(rig.id)
+            announce("\(rig.name) is up, \(rig.nodeCount) \(rig.nodeCount == 1 ? "seat" : "seats")")
+        }
+        var results: [RigSummary.ID: RigResult] = [:]
+        for id in Set(old.map(\.id)).union(rigs.map(\.id)).union(failedOps.keys) {
+            switch actions.status[Self.rigKey(id)] {
+            case .succeeded?: results[id] = .succeeded
+            case .failed?: results[id] = .failed(failedOps[id])
+            case .running?, nil: break
             }
-            // A success line outlives its moment once the rig changes state on its own (a crash, a CLI stop).
-            guard rigOps[rig.id] == nil, let before = old.first(where: { $0.id == rig.id }),
-                before.lifecycle != rig.lifecycle, case .succeeded? = actions.status[Self.rigKey(rig.id)]
-            else { continue }
-            actions.clear(Self.rigKey(rig.id))
+        }
+        for id in outdatedResults(old: old, new: rigs, inFlight: Set(rigOps.keys), results: results) {
+            dismissFailure(id)
         }
     }
 
