@@ -153,23 +153,10 @@ struct RowView: View {
             }
             if action == .reply { repliedAt = .now } else { closed = (action, .now) }
         } catch {
-            failure = Self.words(error, mac: model.macName)
+            failure = RelayErrorWords.rowAction(error, mac: model.macName)
         }
         sending = false
         if closed != nil { await model.refresh() }
-    }
-
-    /// Each says whether anything was sent.
-    static func words(_ error: RelayDeskError, mac: String) -> String {
-        switch error {
-        case .unreachable, .cancelled: "Couldn't reach \(mac). Nothing was sent."
-        case .notForYou: "This is no longer waiting on you. Nothing was sent."
-        case .unpaired: "\(mac) no longer accepts this phone. Nothing was sent."
-        case .lostReply: "\(mac) didn't reply, so it may have been done. Look on the Mac before trying again."
-        case .actorMismatch(let message), .notFound(let message), .failed(let message), .decoding(let message):
-            message
-        default: "\(mac) refused it. Nothing was done."
-        }
     }
 
     static var launchReplying: Bool {
