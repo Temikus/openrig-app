@@ -298,26 +298,28 @@ public struct SeatQueue: Equatable, Sendable {
 }
 
 /// A seat's active work, as the inspector's Queue tab groups it. Newest first within each group.
-public func seatQueue(for session: String, in items: [QItem]) -> SeatQueue {
+public func seatQueue(for session: String, in items: [QItem], me: String = Human.session) -> SeatQueue {
     let active = items.filter { workStatus($0).isActive }
         .sorted { ($0.updated ?? .distantPast) > ($1.updated ?? .distantPast) }
     let mine = active.filter { $0.destination == session }
     return SeatQueue(
-        needsYou: mine.filter { workStatus($0).needsYou || $0.asksHuman },
-        owned: mine.filter { !workStatus($0).needsYou && !$0.asksHuman },
+        needsYou: mine.filter { workStatus($0, me: me).needsYou || $0.asksHuman },
+        owned: mine.filter { !workStatus($0, me: me).needsYou && !$0.asksHuman },
         delegated: active.filter { $0.source == session && $0.destination != session }
     )
 }
 
 /// The design's selection rule: clicking a seat keeps the selected qitem if it involves that seat;
 /// otherwise it selects the seat's first Needs-you item, then Owned, then Delegated.
-public func qitemSelection(afterSelecting session: String, current: QItem.ID?, in items: [QItem]) -> QItem.ID? {
+public func qitemSelection(
+    afterSelecting session: String, current: QItem.ID?, in items: [QItem], me: String = Human.session
+) -> QItem.ID? {
     if let current, let item = items.first(where: { $0.id == current }),
         item.source == session || item.destination == session
     {
         return current
     }
-    let queue = seatQueue(for: session, in: items)
+    let queue = seatQueue(for: session, in: items, me: me)
     return (queue.needsYou.first ?? queue.owned.first ?? queue.delegated.first)?.id
 }
 

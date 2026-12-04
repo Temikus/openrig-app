@@ -318,7 +318,7 @@ struct QItemCard: View {
     @Environment(SelectionStore.self) private var selection
     @Environment(\.appearsActive) private var appearsActive
 
-    private var status: WorkStatus { workStatus(item) }
+    private var status: WorkStatus { workStatus(item, me: rig.me) }
     private var forYou: ForYou? { RigDomain.forYou(item, me: rig.me) }
     private var isSelected: Bool { selection.qitemID == item.id }
     private var border: Color {

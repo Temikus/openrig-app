@@ -550,8 +550,11 @@ final class AppStore {
         var place = EventPlace(type: event.type, payload: event.data)
         place.rigId = place.rigId ?? event.rigId
         let rig = rig
-        // Only the rows the person sees: rowsForMe also holds every rig's blocked rows, and most are agents' chains.
-        let mine = Set(RigDomain.humanQueue(rowsForMe, me: me).map(\.id))
+        // The rows the person sees, plus every row addressed to them, so one held on a qitem shows when it frees up.
+        // rowsForMe also holds every rig's blocked rows, and most are agents' chains.
+        let mine = Set(
+            (RigDomain.humanQueue(rowsForMe, me: me) + rowsForMe.filter { Human.isYou($0.destination, me: me) }).map(
+                \.id))
         let context = EventContext(
             rigID: rig?.rigID, rigName: rig?.rigName, seatIDs: Set(rig?.graph?.seats.map(\.id) ?? []),
             holdsRow: { rig?.item($0) != nil }, me: me, holdsRowForMe: mine.contains)
@@ -669,10 +672,10 @@ final class AppStore {
         return rigs.first { $0.name == name }.map { makeRigStore(id: $0.id, name: $0.name) }
     }
 
-    /// Open the seat: its rig on Terminals in the main window, with the seat's tile focused.
+    /// Open the seat: its rig on Terminals in the main window, with the seat's tile focused. The caller brings the
+    /// main window forward.
     func openSeat(session: String) {
         guard let name = rigName(ofSession: session) else { return }
-        showMainWindow()
         open(rigNamed: name)
         viewMode = .terminals
         Task {

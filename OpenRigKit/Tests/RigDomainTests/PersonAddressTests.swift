@@ -73,6 +73,8 @@ import Testing
         #expect(workStatus(held, me: me) == .blocked(on: .outside("artem@openrig-app")))
         #expect(needsYou([held], me: me).map(\.id) == ["held"])
         #expect(humanQueue([held], me: me).map(\.id) == ["held"])
+        let queue = seatQueue(for: "dev@openrig-app", in: [held], me: me)
+        #expect(queue.needsYou.map(\.id) == ["held"] && queue.owned.isEmpty, "the seat's Needs you group, not Owned")
         let onASeat = item("on-a-seat", .blocked, to: "dev@openrig-app", blockedOn: "dev-qa@openrig-app")
         #expect(needsYou([onASeat], me: me).isEmpty)
     }
