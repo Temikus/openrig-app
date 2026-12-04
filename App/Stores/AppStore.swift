@@ -74,6 +74,8 @@ final class AppStore {
     private(set) var rig: RigStore?
     let selection = SelectionStore()
     let actions = ActionStore()
+    /// Needs You's Teach Rig: which rigs' seats lack the human-asks skill.
+    let teach = TeachStore()
     /// Who the app acts as: Settings' pick when the gateway still has that person, else `Human.address(in:)`.
     private(set) var me = Human.session
     /// The gateway's people, for Settings › General › Act as.
@@ -636,6 +638,11 @@ final class AppStore {
         for row in found.compactMap(\.self).joined() where !rows.contains(where: { $0.id == row.id }) {
             rows.append(row)
         }
+        #if DEBUG
+            // OPENRIG_DEBUG_ASKS=<file>: made-up rows to the person (as `rig queue show --json` prints them), for the
+            // Needs You window and Teach Rig without creating a real ask.
+            rows = MadeUpRows.asks.merge(into: rows).rows
+        #endif
         rows.sort { $0.id < $1.id }
         if rows != rowsForMe { rowsForMe = rows }
     }

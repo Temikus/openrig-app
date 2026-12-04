@@ -19,7 +19,11 @@ targets:
     platform: macOS
     sources:
       - path: App
-        excludes: ["AppIcon.icon", "AppIconCanary.icon"]
+        excludes: ["AppIcon.icon", "AppIconCanary.icon", "Skills"]
+      # Skills the app installs on seats (Needs You › Teach Rig): one folder per skill, kept whole.
+      - path: App/Skills
+        type: folder
+        buildPhase: resources
       # An Icon Composer bundle: one resource, not a folder of loose files.
       - path: App/AppIcon.icon
         type: file

@@ -62,7 +62,7 @@ final class ActionStore {
     /// Records one answer on a decision through the daemon's HTTP API, under `key` like `perform`.
     @discardableResult
     func answer(_ answer: AskAnswer, on id: QItem.ID, key: String, success: String) async -> Bool {
-        if MadeUpRows.launch.contains(id) {
+        if MadeUpRows.isMadeUp(id) {
             status[key] = .failed(Self.madeUp)
             return false
         }
@@ -87,7 +87,7 @@ final class ActionStore {
         }
     }
 
-    static let madeUp = "A made-up row (OPENRIG_DEBUG_ROW): nothing is sent or changed."
+    static let madeUp = "A made-up row (OPENRIG_DEBUG_ROW or _ASKS): nothing is sent or changed."
 
     func isRunning(_ key: String) -> Bool { status[key] == .running }
 
@@ -95,7 +95,7 @@ final class ActionStore {
     @discardableResult
     func perform(_ action: RigAction, key: String, success: String = "Done", allowOffline: Bool = false) async -> Bool {
         // Its source is often a real seat: a Tell or a reply would type into that seat's terminal.
-        if MadeUpRows.launch.refuses(action, key: key) {
+        if MadeUpRows.launch.refuses(action, key: key) || MadeUpRows.asks.refuses(action, key: key) {
             status[key] = .failed(Self.madeUp)
             return false
         }

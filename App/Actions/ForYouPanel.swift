@@ -31,7 +31,8 @@ struct ForYouPanel: View {
         actions.answers.set(next, for: key)
     }
     /// None on a made-up row, so Tell and Reply… never offer to type into a real seat.
-    private var askerSeat: Seat? { rig.isMadeUp(item.id) ? nil : rig.seat(session: item.source) }
+    private var askerSeat: Seat? { madeUp ? nil : rig.seat(session: item.source) }
+    private var madeUp: Bool { rig.isMadeUp(item.id) || MadeUpRows.isMadeUp(item.id) }
     private var busy: Bool { actions.isRunning(key) || actions.offline }
     /// Tell only reaches a seat in this rig; anywhere else the answer is only recorded on the row.
     private var canTell: Bool { askerSeat != nil }
@@ -85,7 +86,7 @@ struct ForYouPanel: View {
                     .help("Also sends your answer to \(asker) with rig send. Closing alone only records it on the row.")
             } else {
                 Text(
-                    rig.isMadeUp(item.id)
+                    madeUp
                         ? ActionStore.madeUp : "\(asker) isn't in this rig, so your answer is only recorded on the row."
                 )
                 .font(.caption)
@@ -94,6 +95,14 @@ struct ForYouPanel: View {
             HStack {
                 ActionStatusLine(key: key)
                 Spacer()
+                // A question asked without options ("canary icon colour?") is answered in words, then closed.
+                replyButton
+                if draft.replied {
+                    Button("Done") { Task { await answer(.answered) } }
+                        .answerButton(primary: false, pills: pills)
+                        .disabled(busy)
+                        .help("Closes the row as answered by your reply.")
+                }
                 Button("Deny") { Task { await answer(.deny) } }
                     .answerButton(primary: false, pills: pills)
                     .disabled(busy)

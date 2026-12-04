@@ -109,5 +109,13 @@ struct AnswerTests {
                     id: "qitem-1", reason: .noFollowOn, target: nil, resolution: "Closed without a reply from the app")
             ])
         #expect(Answer(.acknowledge).outcome(asker: "orch-lead", told: false) == "Closed")
+        // Done under a decision's note field keeps the note.
+        let (_, noted) = await run(Answer(.answered, note: "Coral, as on the board", replied: true))
+        #expect(
+            noted == [
+                .close(
+                    id: "qitem-1", reason: .noFollowOn, target: nil,
+                    resolution: "Answered by message: Coral, as on the board")
+            ])
     }
 }
