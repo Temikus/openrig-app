@@ -8,8 +8,10 @@ on:
 permissions:
   contents: read
 
+# Three jobs side by side: each compiles the package on its own, so in one job they took the sum, about 9 minutes.
+# The setup steps repeat in each job.
 jobs:
-  build:
+  test:
     # Xcode 27 preview image: Xcode 26.6 crashes compiling the app (Swift 6.3.3 IRGen).
     runs-on: xcode-27
     steps:
@@ -23,8 +25,30 @@ jobs:
       - run: just lint
       # No rig daemon on the runner: live-daemon tests skip themselves.
       - run: just test
+
+  build-mac:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: brew install just xcodegen
+      - name: Use the runner's default Xcode
+        run: |
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          xcodebuild -version
       # SwiftTerm's build-info plugin needs approval; a runner can't click "Trust & Enable" in Xcode.
       # Locally it is trusted once in Xcode instead.
       - run: just build -skipPackagePluginValidation
+
+  build-ios:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: brew install just xcodegen
+      - name: Use the runner's default Xcode
+        run: |
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          xcodebuild -version
       # Compile only: CI does not run the iOS app. Same plugin flag, as the project includes SwiftTerm.
       - run: just build-ios -skipPackagePluginValidation

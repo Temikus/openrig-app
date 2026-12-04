@@ -29,7 +29,10 @@ let package = Package(
         .testTarget(name: "RigDomainTests", dependencies: ["RigDomain", "RigFixtures", "RigClient"]),
         .target(
             name: "RigCanvasLayout",
-            dependencies: [.product(name: "HeapModule", package: "swift-collections")]
+            dependencies: [.product(name: "HeapModule", package: "swift-collections")],
+            // Unoptimised, wire routing is about 25 times slower: the layout tests took 19 s of CPU, now under 1 s.
+            // Stepping through this module in the debugger is coarser.
+            swiftSettings: [.unsafeFlags(["-O"])]
         ),
         .testTarget(
             name: "RigClientTests", dependencies: ["RigClient", "RigModel", "RigDomain", "RigTerminal", "RigFixtures"]),
