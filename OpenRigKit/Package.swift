@@ -16,7 +16,7 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-collections.git", exact: "1.7.7"),
         .package(url: "https://github.com/migueldeicaza/SwiftTerm.git", exact: "1.99.5"),
         // Rig specs are YAML: New Rig edits a template's and keeps every key it doesn't touch.
-        .package(url: "https://github.com/jpsim/Yams.git", exact: "6.2.2"),
+        .package(url: "https://github.com/jpsim/Yams.git", exact: "6.3.0"),
     ],
     targets: [
         .target(name: "RigModel"),
