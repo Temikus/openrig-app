@@ -99,7 +99,7 @@ struct ForYouPanel: View {
                 replyButton
                 if draft.replied {
                     Button("Done") { Task { await answer(.answered) } }
-                        .buttonStyle(PillButtonStyle(kind: .plain))
+                        .answerButton(primary: false, pills: pills)
                         .disabled(busy)
                         .help("Closes the row as answered by your reply.")
                 }
