@@ -130,9 +130,17 @@ public enum TeachRig {
         seats.filter { ["claude-code", "codex"].contains($0.seat.runtime) && !$0.hasSkill }.map(\.seat.sessionName)
     }
 
-    /// The project folders to select the skill in: each Claude Code or Codex seat's working folder, once.
+    /// The project folders to select the skill in: each Claude Code or Codex seat's working folder, once, but never a
+    /// worktree (`<root>/.claude/worktrees/<name>`) or a folder under another listed one: there `project.yaml` would be
+    /// an untracked file a builder could commit. A launch reads only the seat's own folder (rig 0.7.26), so seats in
+    /// worktrees go without the skill; the seats that ask the person work in the project root.
     public static func projectFolders(_ seats: [SeatSkills]) -> [String] {
-        Array(Set(seats.filter { ["claude-code", "codex"].contains($0.seat.runtime) }.map(\.seat.cwd))).sorted()
+        let roots = Set(
+            seats.filter { ["claude-code", "codex"].contains($0.seat.runtime) }.map { seat in
+                seat.seat.cwd.range(of: "/.claude/worktrees/").map { String(seat.seat.cwd[..<$0.lowerBound]) }
+                    ?? seat.seat.cwd
+            })
+        return roots.filter { dir in !roots.contains { $0 != dir && dir.hasPrefix($0 + "/") } }.sorted()
     }
 
     /// Why "Restart <rig> from its spec" isn't offered, or nil when it is.

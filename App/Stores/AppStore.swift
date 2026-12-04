@@ -638,11 +638,8 @@ final class AppStore {
         #if DEBUG
             // OPENRIG_DEBUG_ASKS=<file>: made-up rows to the person (as `rig queue show --json` prints them), for the
             // Needs You window and Teach Rig without creating a real ask.
-            if let path = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_ASKS"] {
-                for row in MadeUpRows(json: FileManager.default.contents(atPath: path)).rows
-                where !rows.contains(where: { $0.id == row.id }) {
-                    rows.append(row)
-                }
+            for row in MadeUpRows.asks.rows where !rows.contains(where: { $0.id == row.id }) {
+                rows.append(row)
             }
         #endif
         rows.sort { $0.id < $1.id }

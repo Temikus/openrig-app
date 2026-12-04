@@ -95,8 +95,15 @@ final class TeachStore {
                     try? FileManager.default.removeItem(at: target)
                     try FileManager.default.copyItem(at: source, to: target)
                     try await git(root, ["add", TeachRig.skill])
+                    // Only the skill's folder: anything else the person staged in the catalog stays staged. After a
+                    // run that stopped later, the skill is already committed and there's nothing to commit.
+                    if try await git(root, ["diff", "--cached", "--quiet", "--", TeachRig.skill], allowFailure: true) {
+                        break
+                    }
                     let verb = updating ? "Update" : "Add"
-                    try await git(root, ["commit", "--quiet", "-m", "\(verb) \(TeachRig.skill) (OpenRig app)"])
+                    try await git(
+                        root,
+                        ["commit", "--quiet", "-m", "\(verb) \(TeachRig.skill) (OpenRig app)", "--", TeachRig.skill])
                 case .selectInProject(let path, _):
                     let url = URL(filePath: path)
                     let text = try? String(contentsOf: url, encoding: .utf8)
@@ -113,7 +120,9 @@ final class TeachStore {
         }
     }
 
-    private func git(_ dir: String, _ arguments: [String]) async throws {
+    /// Runs git in `dir`. True when it exits 0; otherwise throws its error, or returns false with `allowFailure`.
+    @discardableResult
+    private func git(_ dir: String, _ arguments: [String], allowFailure: Bool = false) async throws -> Bool {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/git")
         process.arguments = ["-C", dir] + arguments
@@ -123,9 +132,11 @@ final class TeachStore {
         try process.run()
         await Task.detached { process.waitUntilExit() }.value
         guard process.terminationStatus == 0 else {
+            if allowFailure { return false }
             let message = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             throw TeachError("git \(arguments.first ?? ""): \(message.trimmingCharacters(in: .whitespacesAndNewlines))")
         }
+        return true
     }
 
     // MARK: The restart
@@ -182,20 +193,21 @@ struct TeachError: LocalizedError {
 
 // MARK: - Views
 
-/// Under the Needs You list: one quiet line per rig whose asks don't follow the format and whose seats lack the skill.
+/// Under the Needs You list: one quiet line per rig whose decisions don't follow the format and whose seats lack the
+/// skill.
 struct TeachPrompts: View {
     let asks: [QItem]
     @Environment(AppStore.self) private var app
     @State private var teaching: String?
 
-    /// Rigs with an ask that doesn't follow the format, whose seats are read.
+    /// Rigs with a decision that doesn't follow the format, whose seats are read. A dismissed rig isn't read again.
     private var flaggedRigs: [String] {
         Array(
             Set(
                 asks.filter { !askGaps($0, me: app.me).followsFormat }.compactMap {
                     rigName(ofSession: askedBy($0, me: app.me))
                 })
-        ).sorted()
+        ).filter { !app.teach.dismissed.contains($0) }.sorted()
     }
 
     var body: some View {
@@ -204,7 +216,7 @@ struct TeachPrompts: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(rigs, id: \.self) { rig in
                 HStack(spacing: 6) {
-                    Text("\(rig)'s asks don't use the format.")
+                    Text("\(rig)'s decisions don't use the format.")
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     Spacer(minLength: 4)
                     Button("Teach Rig") { teaching = rig }
@@ -260,10 +272,12 @@ struct TeachSheet: View {
     var body: some View {
         let teach = app.teach
         VStack(alignment: .leading, spacing: 14) {
-            Text("Teach \(rig) the ask format").font(.title3.bold())
+            Text("Teach \(rig) the decision format").font(.title3.bold())
             Text(
                 "Adds the human-asks skill to OpenRig's skill catalog and selects it in each seat's project. "
-                    + "Seats get it when \(rig) next starts from its spec."
+                    + "Nothing changes for running seats: they get it when \(rig) next starts from its spec"
+                    + (spec == nil && plan != nil
+                        ? ". \(rig) has no saved spec in your library, so start it again yourself." : ".")
             )
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -282,7 +296,8 @@ struct TeachSheet: View {
                 ProgressView().controlSize(.small)
             }
             if let status = teach.status { Text(status).font(.callout).textSelection(.enabled) }
-            if applied || plan?.steps.isEmpty == true, plan?.ready == true { restartSection }
+            // Offered only with a saved spec to start from: without one, rig down --delete can't be undone here.
+            if applied || plan?.steps.isEmpty == true, plan?.ready == true, spec != nil { restartSection }
             Spacer(minLength: 0)
             HStack {
                 Spacer()
@@ -303,8 +318,9 @@ struct TeachSheet: View {
             teach.status = nil
             guard let cli = app.actions.cli else { return }
             root = await teach.catalogRoot(cli)
-            plan = teach.plan(for: rig, root: root)
+            // The spec before the plan: the text above reads "no saved spec" once the plan is in.
             spec = await teach.savedSpec(for: rig, cli: cli)
+            plan = teach.plan(for: rig, root: root)
             if let spec, Set((teach.seats[rig] ?? []).map(\.seat.cwd)).count > 1,
                 let text = try? String(contentsOfFile: spec, encoding: .utf8)
             {

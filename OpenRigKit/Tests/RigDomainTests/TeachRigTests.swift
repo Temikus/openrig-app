@@ -72,6 +72,17 @@ import Yams
         #expect(TeachRig.projectFolders(seats) == ["/code/api", "/code/web"])
     }
 
+    @Test func worktreeSeatsShareTheirProjectRootsProjectYAML() {
+        func seat(_ name: String, _ cwd: String) -> TeachRig.SeatSkills {
+            TeachRig.SeatSkills(session: "\(name)@r", runtime: "claude-code", cwd: cwd, skills: [])
+        }
+        let seats = [
+            seat("lead", "/code/app"), seat("b1", "/code/app/.claude/worktrees/b1"), seat("ui", "/code/app/ui"),
+            seat("b2", "/code/other/.claude/worktrees/b2"),
+        ]
+        #expect(TeachRig.projectFolders(seats) == ["/code/app", "/code/other"])
+    }
+
     @Test func theRestartWaitsForIdleSeatsWithNoOpenWork() {
         func seat(_ name: String, _ state: ActivityState = .idle, work: WorkCounts = WorkCounts()) -> Seat {
             var s = Seat(id: name, logicalId: "dev.\(name)", sessionName: "dev-\(name)@r", work: work)

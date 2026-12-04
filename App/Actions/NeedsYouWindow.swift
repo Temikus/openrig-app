@@ -32,7 +32,7 @@ struct NeedsYouWindow: View {
                         description: Text("Decisions from every rig show here."))
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { TeachPrompts(asks: asks) }
+            .safeAreaInset(edge: .bottom, spacing: 0) { TeachPrompts(asks: rows) }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320)
         } detail: {
             // A decided row leaves the list, and its detail with it.
@@ -74,7 +74,7 @@ private struct AskRow: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 5)
                             .overlay(Capsule().strokeBorder(.tertiary))
-                            .help("Asked without options to pick from: answer with Reply…")
+                            .help("Asked without options to pick from: answer in your own words with Reply…")
                     }
                 }
             }
@@ -84,7 +84,9 @@ private struct AskRow: View {
         .padding(.vertical, 2)
         // The icon alone tells the kinds apart; VoiceOver hears the kind first.
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(kind): \(item.summary.isEmpty ? "No summary" : item.summary), \(subtitle(asker: asker))")
+        .accessibilityLabel(
+            "\(kind): \(item.summary.isEmpty ? "No summary" : item.summary), \(subtitle(asker: asker))"
+                + (askGaps(item, me: me).contains(.options) ? ", no options" : ""))
     }
 
     private var kind: String {
