@@ -2,7 +2,7 @@ import RigDomain
 import RigModel
 import SwiftUI
 
-/// Every rig's asks of the person in one list, the opened ask beside it. Permission prompts and down seats stay in
+/// Every rig's decisions for the person in one list, the opened one beside it. Permission prompts and down seats stay in
 /// the toolbar's Needs you list, which knows the selected rig's panes.
 struct NeedsYouWindow: View {
     static let id = "needs-you"
@@ -16,33 +16,33 @@ struct NeedsYouWindow: View {
     @State private var selected: QItem.ID?
 
     var body: some View {
-        let asks = app.humanQueue
+        let rows = app.humanQueue
         NavigationSplitView {
             // Redraws every 30 s so each row's age stays true.
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                List(asks, selection: $selected) { item in
+                List(rows, selection: $selected) { item in
                     // The date is an input, so the list redraws each row as it ticks.
                     AskRow(item: item, me: app.me, now: context.date)
                 }
             }
             .overlay {
-                if asks.isEmpty {
+                if rows.isEmpty {
                     ContentUnavailableView(
                         "Nothing needs you", systemImage: "checkmark.circle",
-                        description: Text("Asks from every rig show here."))
+                        description: Text("Decisions from every rig show here."))
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { TeachPrompts(asks: asks) }
             .navigationSplitViewColumnWidth(min: 260, ideal: 320)
         } detail: {
-            // A decided ask leaves the list, and its detail with it.
-            if let item = asks.first(where: { $0.id == selected }) {
+            // A decided row leaves the list, and its detail with it.
+            if let item = rows.first(where: { $0.id == selected }) {
                 AskDetail(item: item).id(item.id)
-            } else if !asks.isEmpty {
-                ContentUnavailableView("Open an ask", systemImage: "tray")
+            } else if !rows.isEmpty {
+                ContentUnavailableView("Open a decision", systemImage: "tray")
             }
         }
-        .navigationTitle(asks.isEmpty ? "Needs You" : "Needs You · \(asks.count)")
+        .navigationTitle(rows.isEmpty ? "Needs You" : "Needs You · \(rows.count)")
         .environment(app.actions)
         .environment(app.selection)
         .frame(minWidth: 720, minHeight: 420)
@@ -54,7 +54,7 @@ struct NeedsYouWindow: View {
     }
 }
 
-/// An ask's TL;DR, then its rig, the seat that asked and how long ago.
+/// A row's TL;DR, then its rig, the seat that asked and how long ago.
 private struct AskRow: View {
     let item: QItem
     let me: String
@@ -82,6 +82,17 @@ private struct AskRow: View {
             Image(systemName: icon).foregroundStyle(forYou(item, me: me) == .update ? Color.secondary : .attention)
         }
         .padding(.vertical, 2)
+        // The icon alone tells the kinds apart; VoiceOver hears the kind first.
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(kind): \(item.summary.isEmpty ? "No summary" : item.summary), \(subtitle(asker: asker))")
+    }
+
+    private var kind: String {
+        switch forYou(item, me: me) {
+        case .update?: "Update"
+        case .decision?: "Decision"
+        case nil: "Waiting on you"
+        }
     }
 
     private var icon: String {
@@ -107,13 +118,14 @@ private func relative(_ date: Date, to now: Date) -> String {
     return formatter.localizedString(for: date, relativeTo: now)
 }
 
-/// The opened ask: its TL;DR, its context, and the same answer controls the inspector shows, against the asking
+/// The opened row: its TL;DR, its context, and the same answer controls the inspector shows, against the asking
 /// rig's own store so Tell and Reply… reach the seat.
 private struct AskDetail: View {
     let item: QItem
     @Environment(AppStore.self) private var app
     @State private var store: RigStore?
     @State private var images: RowImages?
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let asker = askedBy(item, me: app.me)
@@ -123,12 +135,13 @@ private struct AskDetail: View {
                     Text(item.summary.isEmpty ? "No summary" : item.summary)
                         .font(.title3.weight(.semibold))
                         .textSelection(.enabled)
+                        .accessibilityAddTraits(.isHeader)
                     HStack {
                         TimelineView(.periodic(from: .now, by: 30)) { context in
                             Text(byline(asker: asker, now: context.date)).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Open the seat") { app.openSeat(session: asker) }
+                        Button("Open the seat") { openSeat(asker) }
                             .help("Shows \(name(asker)) on Terminals in the main window")
                     }
                     .font(.callout)
@@ -159,11 +172,17 @@ private struct AskDetail: View {
     @ViewBuilder private var answer: some View {
         if let kind = forYou(item, me: app.me) {
             ForYouPanel(item: item, kind: kind)
-        } else if workStatus(item).needsYou {
+        } else if workStatus(item, me: app.me).needsYou {
             ResolvePanel(item: item) {}
         } else {
             QItemActions(item: item)
         }
+    }
+
+    /// The main window may be closed while this one stays open: open it first, or nothing shows the seat.
+    private func openSeat(_ session: String) {
+        if app.mainWindow == nil { openWindow(id: OpenRigApp.mainWindow) }
+        app.openSeat(session: session)
     }
 
     private func name(_ session: String) -> String {

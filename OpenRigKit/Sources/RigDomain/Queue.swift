@@ -67,6 +67,16 @@ public func workStatus(_ item: QItem) -> WorkStatus {
     }
 }
 
+/// `workStatus` as `me` sees it: a row held on the person's own address at a rig (`artem@openrig-app`) waits on them,
+/// though it reads like a seat.
+public func workStatus(_ item: QItem, me: String) -> WorkStatus {
+    let status = workStatus(item)
+    if case .blocked(on: .seat(let session)) = status, Human.isYou(session, me: me) {
+        return .blocked(on: .outside(session))
+    }
+    return status
+}
+
 public func isOverdue(_ item: QItem, now: Date) -> Bool {
     guard let closeBy = item.closeBy else { return false }
     return workStatus(item).isActive && closeBy < now
@@ -96,7 +106,7 @@ public func isSweepFinding(_ item: QItem) -> Bool { item.tags.contains("stuck-sw
 public func needsYou(_ items: [QItem], me: String = Human.session) -> [QItem] {
     let oldestFirst: (QItem, QItem) -> Bool = { ($0.updated ?? .distantPast) < ($1.updated ?? .distantPast) }
     let waiting = items.filter { item in
-        let status = workStatus(item)
+        let status = workStatus(item, me: me)
         return status.needsYou || (status.isActive && item.asksHuman) || forYou(item, me: me) == .decision
     }
     let updates = items.filter { forYou($0, me: me) == .update }

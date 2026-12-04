@@ -478,13 +478,13 @@ struct NeedsYouList: View {
             Divider()
             HStack {
                 Spacer()
-                // Every rig's asks, each answered in place; this list keeps the selected rig's prompts too.
+                // Every rig's decisions, each answered in place; this list keeps the selected rig's prompts too.
                 Button("Open Needs You Queue") {
                     openWindow(id: NeedsYouWindow.id)
                     opened()
                 }
                 .buttonStyle(.link)
-                .help("Every rig's asks in one window (⇧⌘J)")
+                .help("Every rig's decisions in one window (⇧⌘J)")
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
