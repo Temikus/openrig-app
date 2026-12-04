@@ -6,12 +6,21 @@ import RigModel
 public enum Blocker: Equatable, Sendable {
     /// Held until another qitem moves.
     case qitem(String)
+    /// Held on another agent's seat (`dev-qa@openrig-app`): agents settle it, not the person.
+    case seat(String)
     /// Waiting on something outside the rig: a person, a PR decision, CI. The human has to act.
     case outside(String)
 
-    /// The daemon's `blockedOn`: a qitem id, or anything else (a person's session, `external:…`).
+    /// The daemon's `blockedOn`: a qitem id, an agent's session, or anything else (a person's session,
+    /// `external:…`). People and shared channels are `<id>@external`; the unnamed person is `human@host`.
     public init(ref: String) {
-        self = ref.hasPrefix("qitem-") ? .qitem(ref) : .outside(ref)
+        if ref.hasPrefix("qitem-") {
+            self = .qitem(ref)
+        } else if ref.contains("@"), !ref.hasSuffix("@external"), !Human.isAddress(ref) {
+            self = .seat(ref)
+        } else {
+            self = .outside(ref)
+        }
     }
 }
 
@@ -58,6 +67,16 @@ public func workStatus(_ item: QItem) -> WorkStatus {
     }
 }
 
+/// `workStatus` as `me` sees it: a row held on the person's own address at a rig (`artem@openrig-app`) waits on them,
+/// though it reads like a seat.
+public func workStatus(_ item: QItem, me: String) -> WorkStatus {
+    let status = workStatus(item)
+    if case .blocked(on: .seat(let session)) = status, Human.isYou(session, me: me) {
+        return .blocked(on: .outside(session))
+    }
+    return status
+}
+
 public func isOverdue(_ item: QItem, now: Date) -> Bool {
     guard let closeBy = item.closeBy else { return false }
     return workStatus(item).isActive && closeBy < now
@@ -87,7 +106,7 @@ public func isSweepFinding(_ item: QItem) -> Bool { item.tags.contains("stuck-sw
 public func needsYou(_ items: [QItem], me: String = Human.session) -> [QItem] {
     let oldestFirst: (QItem, QItem) -> Bool = { ($0.updated ?? .distantPast) < ($1.updated ?? .distantPast) }
     let waiting = items.filter { item in
-        let status = workStatus(item)
+        let status = workStatus(item, me: me)
         return status.needsYou || (status.isActive && item.asksHuman) || forYou(item, me: me) == .decision
     }
     let updates = items.filter { forYou($0, me: me) == .update }
@@ -159,6 +178,21 @@ public func forYouElsewhere(_ items: [QItem], me: String, excluding rig: String?
         }, me: me)
 }
 
+/// Every rig's asks of the person, for the Needs You window: decisions and rows held on the person or an outside
+/// gate, oldest asked first, then FYIs. The same rows Needs you lists for one rig; each once.
+public func humanQueue(_ items: [QItem], me: String) -> [QItem] {
+    var seen = Set<QItem.ID>()
+    let open = needsYou(items.filter { seen.insert($0.id).inserted }, me: me)
+    let asked: (QItem) -> Date = { $0.created ?? $0.updated ?? .distantPast }
+    let (fyis, asks) = (open.filter { forYou($0, me: me) == .update }, open.filter { forYou($0, me: me) != .update })
+    return asks.sorted { asked($0) < asked($1) } + fyis.sorted { asked($0) < asked($1) }
+}
+
+/// The seat waiting on the person's answer: the sender of a row to the person, else the owner of a held row.
+public func askedBy(_ item: QItem, me: String) -> String {
+    forYou(item, me: me) != nil ? item.source : item.destination
+}
+
 /// Needs you's rows from other rigs: the person's rows that the selected rig's queue doesn't list, sent from a rig in
 /// `rigs` (the app's rig list).
 public func elsewhereRows(_ rowsForMe: [QItem], me: String, selected: String?, rigs: Set<String>) -> [QItem] {
@@ -172,6 +206,12 @@ public func elsewhereRows(_ rowsForMe: [QItem], me: String, selected: String?, r
 public func listedUnder(_ item: QItem, selected: String?) -> String? {
     if let selected, rigName(ofSession: item.destination) == selected { return selected }
     return rigName(ofSession: item.source)
+}
+
+/// The rig whose sidebar counts a row waiting on the person: a row to the person where Needs you lists it, a held
+/// row in its owner's rig.
+public func countedUnder(_ item: QItem, me: String, selected: String?) -> String? {
+    forYou(item, me: me) != nil ? listedUnder(item, selected: selected) : rigName(ofSession: item.destination)
 }
 
 // MARK: - Chain of record
@@ -258,26 +298,28 @@ public struct SeatQueue: Equatable, Sendable {
 }
 
 /// A seat's active work, as the inspector's Queue tab groups it. Newest first within each group.
-public func seatQueue(for session: String, in items: [QItem]) -> SeatQueue {
+public func seatQueue(for session: String, in items: [QItem], me: String = Human.session) -> SeatQueue {
     let active = items.filter { workStatus($0).isActive }
         .sorted { ($0.updated ?? .distantPast) > ($1.updated ?? .distantPast) }
     let mine = active.filter { $0.destination == session }
     return SeatQueue(
-        needsYou: mine.filter { workStatus($0).needsYou || $0.asksHuman },
-        owned: mine.filter { !workStatus($0).needsYou && !$0.asksHuman },
+        needsYou: mine.filter { workStatus($0, me: me).needsYou || $0.asksHuman },
+        owned: mine.filter { !workStatus($0, me: me).needsYou && !$0.asksHuman },
         delegated: active.filter { $0.source == session && $0.destination != session }
     )
 }
 
 /// The design's selection rule: clicking a seat keeps the selected qitem if it involves that seat;
 /// otherwise it selects the seat's first Needs-you item, then Owned, then Delegated.
-public func qitemSelection(afterSelecting session: String, current: QItem.ID?, in items: [QItem]) -> QItem.ID? {
+public func qitemSelection(
+    afterSelecting session: String, current: QItem.ID?, in items: [QItem], me: String = Human.session
+) -> QItem.ID? {
     if let current, let item = items.first(where: { $0.id == current }),
         item.source == session || item.destination == session
     {
         return current
     }
-    let queue = seatQueue(for: session, in: items)
+    let queue = seatQueue(for: session, in: items, me: me)
     return (queue.needsYou.first ?? queue.owned.first ?? queue.delegated.first)?.id
 }
 

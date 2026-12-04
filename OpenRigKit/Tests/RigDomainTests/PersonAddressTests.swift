@@ -51,6 +51,34 @@ import Testing
         #expect(listedUnder(row, selected: nil) == "denkeeper")
     }
 
+    /// Each row counts in one rig's sidebar: a row to the person where Needs you lists it, a held row in its owner's.
+    @Test func eachRowCountsInOneRig() {
+        let toHere = item("to-here", .pending, from: "orch-lead@denkeeper", to: "artem@openrig-app")
+        let held = item("held", .blocked, from: "lead@openrig-app", to: "dev@kernel", blockedOn: "external:pr")
+        let rows = [toHere, held]
+        #expect(waiting(rows.map { .qitem($0) }, me: me, rig: "openrig-app") == Waiting(decisions: 1))
+        for rig in ["denkeeper", "kernel"] {
+            #expect(
+                waiting(inRig: rig, rowsForMe: rows, me: me, selected: "openrig-app", attention: 0)
+                    == (rig == "kernel" ? Waiting(decisions: 1) : Waiting()), "\(rig)")
+        }
+        #expect(countedUnder(held, me: me, selected: "openrig-app") == "kernel")
+        #expect(countedUnder(toHere, me: me, selected: "kernel") == "denkeeper")
+    }
+
+    @Test func aRowHeldOnThePersonsRigAddressNeedsThem() {
+        let held = item(
+            "held", .blocked, from: "lead@openrig-app", to: "dev@openrig-app", blockedOn: "artem@openrig-app")
+        #expect(workStatus(held) == .blocked(on: .seat("artem@openrig-app")), "alone, the address reads as a seat")
+        #expect(workStatus(held, me: me) == .blocked(on: .outside("artem@openrig-app")))
+        #expect(needsYou([held], me: me).map(\.id) == ["held"])
+        #expect(humanQueue([held], me: me).map(\.id) == ["held"])
+        let queue = seatQueue(for: "dev@openrig-app", in: [held], me: me)
+        #expect(queue.needsYou.map(\.id) == ["held"] && queue.owned.isEmpty, "the seat's Needs you group, not Owned")
+        let onASeat = item("on-a-seat", .blocked, to: "dev@openrig-app", blockedOn: "dev-qa@openrig-app")
+        #expect(needsYou([onASeat], me: me).isEmpty)
+    }
+
     @Test func aRowToThePersonsGatewayAddressIsListedUnderTheSender() {
         let row = item("decision", .pending, from: "orch-lead@denkeeper", to: "artem@external")
         #expect(listedUnder(row, selected: "openrig-app") == "denkeeper")

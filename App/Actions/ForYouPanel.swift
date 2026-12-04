@@ -9,6 +9,8 @@ import SwiftUI
 struct ForYouPanel: View {
     let item: QItem
     let kind: ForYou
+    /// The Needs You window's neutral pills; the inspector keeps the system bordered buttons.
+    var pills = false
     @Environment(RigStore.self) private var rig
     @Environment(ActionStore.self) private var actions
     @State private var note = ""
@@ -93,10 +95,10 @@ struct ForYouPanel: View {
                 ActionStatusLine(key: key)
                 Spacer()
                 Button("Deny") { Task { await answer(.deny) } }
-                    .buttonStyle(.bordered)
+                    .answerButton(primary: false, pills: pills)
                     .disabled(busy)
                 Button("Approve") { Task { await answer(.approve) } }
-                    .buttonStyle(.borderedProminent)
+                    .answerButton(primary: true, pills: pills)
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(busy)
                     .help("Approve (⌘↩)")
@@ -132,7 +134,7 @@ struct ForYouPanel: View {
                     // Once the row records an answer for every question, there is nothing to send.
                     if !item.openQuestions.isEmpty {
                         Button("Send answers") { Task { await sendAnswers() } }
-                            .buttonStyle(.borderedProminent)
+                            .answerButton(primary: true, pills: pills)
                             .keyboardShortcut(.return, modifiers: .command)
                             .disabled(busy || missing > 0)
                             .help(missing > 0 ? "Answer every question first." : "Send answers (⌘↩)")
@@ -171,7 +173,7 @@ struct ForYouPanel: View {
                 replyButton
                 // Once answered in their own words, the person clears the row; the agent isn't asked to.
                 Button("Done") { Task { await answer(.answered) } }
-                    .buttonStyle(.borderedProminent)
+                    .answerButton(primary: true, pills: pills)
                     .disabled(busy)
                     .help("Closes the row without telling \(asker). Reply first if you haven't answered.")
             }
@@ -184,7 +186,7 @@ struct ForYouPanel: View {
             Spacer()
             replyButton
             Button("Got it") { Task { await answer(.acknowledge) } }
-                .buttonStyle(.borderedProminent)
+                .answerButton(primary: true, pills: pills)
                 .disabled(busy)
                 .help("Closes the row: you've read it and nothing follows.")
         }
@@ -192,7 +194,8 @@ struct ForYouPanel: View {
 
     @ViewBuilder private var replyButton: some View {
         if askerSeat != nil {
-            Button(replying ? "Cancel reply" : "Reply…") { replying.toggle() }.buttonStyle(.bordered)
+            Button(replying ? "Cancel reply" : "Reply…") { replying.toggle() }.answerButton(
+                primary: false, pills: pills)
         }
     }
 
@@ -280,6 +283,19 @@ private struct QuestionPicker: View {
                     .lineLimit(1...3)
                 }
             }
+        }
+    }
+}
+
+extension View {
+    /// An answer button: a neutral pill when `pills`, otherwise bordered, prominent for the main answer.
+    @ViewBuilder fileprivate func answerButton(primary: Bool, pills: Bool) -> some View {
+        if pills {
+            buttonStyle(PillButtonStyle(kind: primary ? .primary : .plain))
+        } else if primary {
+            buttonStyle(.borderedProminent)
+        } else {
+            buttonStyle(.bordered)
         }
     }
 }

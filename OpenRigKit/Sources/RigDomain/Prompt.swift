@@ -122,30 +122,30 @@ public struct Waiting: Equatable, Sendable {
 }
 
 /// The selected rig, from its Needs-you list: prompts and down seats are prompts, FYI rows are FYIs, the rest decisions.
-public func waiting(_ entries: [NeedsYouEntry], me: String) -> Waiting {
+/// Given `rig`, a row another rig counts (sent from here, held on a seat there) is left to that rig, so the total
+/// counts it once.
+public func waiting(_ entries: [NeedsYouEntry], me: String, rig: String? = nil) -> Waiting {
     entries.reduce(into: Waiting()) { w, entry in
         switch entry {
         case .prompt, .seat: w.prompts += 1
-        case .qitem(let item): if forYou(item, me: me) == .update { w.fyis += 1 } else { w.decisions += 1 }
+        case .qitem(let item):
+            if let rig, let other = countedUnder(item, me: me, selected: rig), other != rig { return }
+            if forYou(item, me: me) == .update { w.fyis += 1 } else { w.decisions += 1 }
         }
     }
 }
 
-/// Another rig, whose prompts the app doesn't poll: its rows for the person, plus the daemon's `attentionCount`
-/// (seats needing attention, such as a pending permission prompt; a seat that only asks the person a question
-/// isn't in it, so a decision isn't counted twice).
+/// Another rig, whose prompts the app doesn't poll: its rows waiting on the person, as Needs you counts them (rows
+/// to the person, and rows held on them), plus the daemon's `attentionCount` (seats needing attention, such as a
+/// pending permission prompt; a seat that only asks the person a question isn't in it, so a decision isn't counted twice).
 public func waiting(inRig rig: String, rowsForMe: [QItem], me: String, selected: String?, attention: Int) -> Waiting {
-    // A row to the person at the selected rig counts there, not under its sender's rig.
-    waiting(rows: rowsForMe.filter { listedUnder($0, selected: selected) == rig }, me: me, attention: attention)
+    let rows = rowsForMe.filter { countedUnder($0, me: me, selected: selected) == rig }
+    return waiting(rows: rows, me: me, attention: attention)
 }
 
 /// The rows already picked for one rig, plus its `attention`.
 public func waiting(rows: [QItem], me: String, attention: Int) -> Waiting {
-    rows.reduce(into: Waiting(prompts: attention)) { w, item in
-        switch forYou(item, me: me) {
-        case .update?: w.fyis += 1
-        case .decision?: w.decisions += 1
-        case nil: break
-        }
+    needsYou(rows, me: me).reduce(into: Waiting(prompts: attention)) { w, item in
+        if forYou(item, me: me) == .update { w.fyis += 1 } else { w.decisions += 1 }
     }
 }

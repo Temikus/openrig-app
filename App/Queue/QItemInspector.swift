@@ -43,7 +43,7 @@ struct QItemInspector: View {
                             }
                         Spacer()
                         StatusTag(
-                            status: workStatus(item), overdue: isOverdue(item, now: .now),
+                            status: workStatus(item, me: rig.me), overdue: isOverdue(item, now: .now),
                             forYou: forYou(item, me: rig.me), outcome: outcome(item))
                     }
                     Text(item.summary.isEmpty ? "No summary" : item.summary)
@@ -72,12 +72,15 @@ struct QItemInspector: View {
                     if let blocked = item.blockedOn {
                         GridRow {
                             Text("Blocked on").foregroundStyle(.secondary)
-                            switch Blocker(ref: blocked) {
+                            // As the person sees it: a row held on their own rig address is on them, not a seat.
+                            switch Human.isYou(blocked, me: rig.me) ? .outside(blocked) : Blocker(ref: blocked) {
                             case .qitem(let id):
                                 // A link, and the same short id the card's "on q-…" link uses.
                                 Button(shortQItemID(id)) { selection.select(qitem: id) }
                                     .buttonStyle(.link)
                                     .help(id)
+                            case .seat(let session):
+                                Text(rig.displayName(session: session)).textSelection(.enabled).help(session)
                             case .outside(let ref):
                                 // A person or event, not a row: shortQItemID would turn "artem@external" into "q-rnal".
                                 Text(Human.isYou(ref, me: rig.me) ? "You" : ref)
@@ -124,19 +127,7 @@ struct QItemInspector: View {
 
                 ChainOfRecordView(chain: rig.chains.chain(for: item.id))
 
-                if let body = item.body, !body.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Body").font(.headline)
-                        // Prose, not code: reflowed and in the body font, so it doesn't wrap twice into 35-column
-                        // lines. Inline Markdown (`code`, **bold**, links) still renders.
-                        Text(markdown(reflowedProse(body)))
-                            .font(.callout)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(10)
-                            .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
-                    }
-                }
+                RowBody(item: item)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -195,7 +186,7 @@ struct ChainOfRecordView: View {
                             case .loaded(let item):
                                 Text(rig.displayName(session: item.destination)).font(.callout)
                                 Spacer()
-                                StatusTag(status: workStatus(item), outcome: outcome(item))
+                                StatusTag(status: workStatus(item, me: rig.me), outcome: outcome(item))
                             case .missing:
                                 Text("not loaded").font(.callout).foregroundStyle(.secondary)
                                 Spacer()
@@ -207,6 +198,28 @@ struct ChainOfRecordView: View {
                     .disabled(index == chain.focusIndex)
                     .help(link.id)
                 }
+            }
+        }
+    }
+}
+
+/// A row's body under a heading, when it has one.
+struct RowBody: View {
+    let item: QItem
+    var title = "Body"
+
+    var body: some View {
+        if let body = item.body, !body.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                // Prose, not code: reflowed and in the body font, so it doesn't wrap twice into 35-column
+                // lines. Inline Markdown (`code`, **bold**, links) still renders.
+                Text(markdown(reflowedProse(body)))
+                    .font(.callout)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(.quaternary.opacity(0.4), in: .rect(cornerRadius: 8))
             }
         }
     }
