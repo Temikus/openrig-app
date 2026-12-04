@@ -55,7 +55,9 @@ import Yams
         let plan = TeachRig.plan(catalog: .current, catalogRoot: root, projects: ["/p": text])
         #expect(!plan.ready && plan.steps.isEmpty)
         #expect(TeachRig.projectChange("- a list\n") == .byHand("it isn't a YAML mapping."))
-        #expect(TeachRig.projectChange("kind: project  # ours\n") == .byHand("it has comments, which rewriting it would lose."))
+        #expect(
+            TeachRig.projectChange("kind: project  # ours\n")
+                == .byHand("it has comments, which rewriting it would lose."))
     }
 
     @Test func aProjectYAMLOfAnotherShapeOrUnreadableIsLeftToThePerson() {
