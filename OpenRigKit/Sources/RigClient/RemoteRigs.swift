@@ -114,12 +114,18 @@ public struct RemoteSend: Sendable, Equatable {
             "\(noun) was not \(verb): the Mac no longer accepts this phone."
         case .actorMismatch(let message), .notFound(let message):
             message
+        case .refusedSaying(let message) where !message.isEmpty:
+            message
+        case .refusedSaying:
+            "\(noun) was not \(verb): the Mac refused it."
+        case .failed(""):
+            "The Mac couldn't do it and didn't say why."
         case .failed(let message):
             "The Mac couldn't do it: \(message)"
         case .refused:
             "The Mac refused this. Update OpenRig on the Mac."
         case .decoding:
-            "The Mac's answer didn't make sense. Update OpenRig on the Mac or the phone."
+            "The Mac's answer didn't make sense to this phone. Update OpenRig on both."
         case .cancelled:
             "\(noun) was not \(verb)."
         case .notForYou, .promptGone, .promptChanged, .cannotAllowOnce, .cannotDecline, .probablyAnswered,
