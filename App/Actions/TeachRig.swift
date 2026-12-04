@@ -205,7 +205,7 @@ final class TeachStore {
             } else if !unchecked.isEmpty {
                 "\(rig) started again, but the app couldn't check the skill for \(unchecked.joined(separator: ", "))."
             } else {
-                "\(rig) started again from its spec, and every Claude Code and Codex seat has the skill."
+                "\(rig) started again from its spec, and every supported seat (Claude Code and Codex) has the skill."
             }
     }
 }
