@@ -58,11 +58,11 @@ struct QueueBoardView: View {
                     // width when the window resizes, and a wide filter row would squeeze the sidebar for it.
                     .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity)
                 // Below 720 pt the strip folds into the toolbar's Needs-you popover.
-                let asks = rig.needsYou
-                if !asks.isEmpty && visibleWidth >= 720 {
+                let needsYou = rig.needsYou
+                if !needsYou.isEmpty && visibleWidth >= 720 {
                     ScrollView(.horizontal) {
                         HStack(alignment: .top, spacing: 10) {
-                            ForEach(asks) { NeedsYouRow(entry: $0).frame(width: 380) }
+                            ForEach(needsYou) { NeedsYouRow(entry: $0).frame(width: 380) }
                         }
                         .padding(.horizontal, 16)
                         .padding(.top, 10)

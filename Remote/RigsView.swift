@@ -81,13 +81,8 @@ final class RigsStore {
     }
 
     private func note(_ error: RelayDeskError, macName: String) {
-        switch error {
-        case .cancelled: break  // the screen went away
-        case .unreachable, .lostReply: readError = "Can't reach \(macName). This is what it showed last."
-        case .notFound(let message): readError = message
-        case .unpaired: readError = "\(macName) no longer accepts this phone. Pair again from OpenRig on the Mac."
-        default: readError = "\(macName) couldn't show this. Update OpenRig on the Mac."
-        }
+        // Nil when the screen went away: keep what's shown.
+        if let words = RelayErrorWords.read(error, mac: macName) { readError = words }
     }
 
     func message(_ text: String, to seat: RelaySeat) async {

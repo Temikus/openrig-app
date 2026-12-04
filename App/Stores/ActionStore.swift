@@ -14,7 +14,7 @@ final class ActionStore {
     }
 
     private(set) var cli: RigCLI?
-    /// For the one write the CLI can't make: answering an ask's questions.
+    /// For the one write the CLI can't make: answering a decision's questions.
     var http: DaemonHTTP?
     /// Who the app acts as, for the CLI and the HTTP answer alike.
     private(set) var actor = Human.session
@@ -59,7 +59,7 @@ final class ActionStore {
         cli?.actor = session
     }
 
-    /// Records one answer on an ask through the daemon's HTTP API, under `key` like `perform`.
+    /// Records one answer on a decision through the daemon's HTTP API, under `key` like `perform`.
     @discardableResult
     func answer(_ answer: AskAnswer, on id: QItem.ID, key: String, success: String) async -> Bool {
         if MadeUpRows.launch.contains(id) {
@@ -133,6 +133,14 @@ final class ActionStore {
     }
 
     func clear(_ key: String) { status[key] = nil }
+
+    /// Records a refusal the app made itself, before running anything, as a failed result under `key`. Cleared
+    /// first, so the same refusal twice is announced twice. Earlier successes go, as in `perform`.
+    func fail(_ message: String, key: String) {
+        status = status.filter { if case .succeeded = $0.value { false } else { true } }
+        status[key] = nil
+        status[key] = .failed(message)
+    }
 
     static func reportsSent(_ result: CLIResult) -> Bool {
         struct Envelope: Decodable {

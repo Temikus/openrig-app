@@ -1,7 +1,7 @@
 import Foundation
 import RigModel
 
-/// One answer to an ask's questions.
+/// One answer to a decision's questions.
 public enum AskAnswer: Sendable, Equatable {
     case choice(question: String, option: String)
     /// The person's own words, recorded under the first question still unanswered.
@@ -17,7 +17,7 @@ public enum DaemonError: Error, Sendable, Equatable {
     case refused(code: String, message: String)
 }
 
-/// Access to the daemon's HTTP API. Writes go through the `rig` CLI, except answering an ask's questions: the
+/// Access to the daemon's HTTP API. Writes go through the `rig` CLI, except answering a decision's questions: the
 /// `answer` verb has no CLI wrapper, only `POST /api/mission-control/action`.
 public struct DaemonHTTP: Sendable {
     public var baseURL: URL
@@ -115,8 +115,8 @@ public struct DaemonHTTP: Sendable {
         try await get("/api/queue/\(id)")
     }
 
-    /// Records one answer on an ask, as `actor`: a choice, or the person's own words. When the last question is
-    /// answered, the daemon returns the answers to the asker as one reply row and closes the ask.
+    /// Records one answer on a decision, as `actor`: a choice, or the person's own words. When the last question is
+    /// answered, the daemon returns the answers to the asker as one reply row and closes the decision.
     public func answer(qitem id: String, _ answer: AskAnswer, as actor: String) async throws(DaemonError) {
         var body: [String: String] = ["verb": "answer", "qitemId": id, "actorSession": actor]
         switch answer {
