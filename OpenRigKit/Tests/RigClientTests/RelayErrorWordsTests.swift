@@ -116,6 +116,12 @@ extension RelayDeskClientTests {
         #expect(RelayErrorWords.read(.cancelled, mac: Self.mac) == nil)
     }
 
+    /// A read whose reply was lost says the Mac couldn't be reached, on the Rigs and prompt screens alike.
+    @Test func aLostReadReplySaysUnreachable() {
+        #expect(RelayErrorWords.read(.lostReply, mac: Self.mac)?.hasPrefix("Can't reach") == true)
+        #expect(RelayErrorWords.promptRead(.lostReply, mac: Self.mac).hasPrefix("Couldn't reach"))
+    }
+
     static func outcomeWords(_ outcome: PromptOutcome) -> String {
         if case .failed(let words) = outcome { words } else { "" }
     }

@@ -17,7 +17,8 @@ public enum RelayErrorWords {
     /// The prompt screen, when it has no prompt to show.
     public static func promptRead(_ error: RelayDeskError, mac: String) -> String {
         switch error {
-        case .unreachable: "Couldn't reach \(mac). Prompts show only when this phone reaches the Mac through Wi-Fi."
+        case .unreachable, .lostReply:
+            "Couldn't reach \(mac). Prompts show only when this phone reaches the Mac through Wi-Fi."
         case .unpaired: "\(mac) no longer accepts this phone. Pair again from OpenRig on the Mac."
         case .refused: "\(mac) can't show prompts yet. Update OpenRig on the Mac."
         case .decoding: misread(mac)
