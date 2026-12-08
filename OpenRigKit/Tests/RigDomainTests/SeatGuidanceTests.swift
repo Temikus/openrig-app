@@ -5,8 +5,9 @@ import Yams
 @testable import RigDomain
 
 /// A copy of the shipped layout: a template under daemon/specs/rigs, its roles under daemon/specs/agents importing
-/// the shared skill pool, OpenRig's assets, and a project with its own CLAUDE.md and a skill.
-@Suite struct SeatGuidanceTests {
+/// the shared skill pool, OpenRig's assets, and a project with its own CLAUDE.md and a skill. A class, so each test's
+/// tree is removed when it ends.
+@Suite final class SeatGuidanceTests {
     let root = FileManager.default.temporaryDirectory.appending(path: "seatguidance-\(UUID().uuidString)")
     var specs: URL { root.appending(path: "cli/daemon/specs") }
     var templateFolder: URL { specs.appending(path: "rigs/launch/starter") }
@@ -40,6 +41,8 @@ import Yams
                 cwd: "."
         edges: []
         """
+
+    deinit { try? FileManager.default.removeItem(at: root) }
 
     init() throws {
         func write(_ path: String, _ text: String, in base: URL) throws {
@@ -151,6 +154,54 @@ import Yams
         #expect(choices.first?.summary == "Does process/test-driven-development")
     }
 
+    /// A pool names a skill by its declared id, which can differ from its folder; the role's `uses.skills` uses it.
+    @Test func aPoolSkillIsNamedByItsDeclaredID() throws {
+        try """
+        name: shared
+        resources:
+          skills:
+            - id: test-driven-development
+              path: skills/process/test-driven-development
+            - id: debugging
+              path: skills/process/systematic-debugging
+            - id: development-team
+              path: skills/pods/development-team
+        """.write(to: specs.appending(path: "agents/shared/agent.yaml"), atomically: true, encoding: .utf8)
+        let role = specs.appending(path: "agents/development/implementer/agent.yaml")
+        try String(contentsOf: role, encoding: .utf8)
+            .replacingOccurrences(of: "[systematic-debugging,", with: "[debugging,")
+            .write(to: role, atomically: true, encoding: .utf8)
+        let draft = try draft()
+        let build = try #require(draft.seats.first { $0.member == "build" })
+        #expect(draft.roleSkills(build) == ["debugging", "development-team"])
+        let choices = draft.skillChoices(for: build, project: nil, catalog: nil)
+        #expect(choices.map(\.id) == ["test-driven-development"], "the role's own debugging isn't offered again")
+        #expect(draft.roleSkillSummaries(build)["debugging"] == "Does process/systematic-debugging")
+    }
+
+    /// A pool's id becomes a folder name, so only one safe path component is taken; anything else falls back to the
+    /// skill's folder, and a path that would leave `seat-skills/<seat>` is refused.
+    @Test(arguments: ["../x", "a/b", "..", ""])
+    func anUnsafeSkillIDIsNotAPath(_ id: String) throws {
+        let dir = specs.appending(path: "agents/shared/skills/process/test-driven-development")
+        #expect(!RigDraft.isSafeName(id))
+        #expect(RigDraft.skill(at: dir, source: .openRig, id: id)?.id == "test-driven-development")
+        var draft = try draft()
+        #expect(RigDraft.skillPath(id, for: draft.seats[0]) == nil)
+        draft.seats[0].addedSkills = [SkillChoice(id: id, folder: dir, source: .openRig)]
+        #expect(draft.seatFiles.isEmpty)
+        #expect(throws: SeatFileFailure.self) { try draft.writeSeatFiles(into: root.appending(path: "unsafe")) }
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "unsafe/seat-skills/x").path))
+    }
+
+    @Test func aSafeSkillIDIsTheFolderName() throws {
+        let dir = specs.appending(path: "agents/shared/skills/process/test-driven-development")
+        #expect(RigDraft.isSafeName("tdd_2.v-1"))
+        #expect(RigDraft.skill(at: dir, source: .openRig, id: "tdd")?.id == "tdd")
+        let seat = try draft().seats[0]
+        #expect(RigDraft.skillPath("tdd", for: seat) == "seat-skills/dev.build/tdd")
+    }
+
     @Test func notesAndAddedSkillsGoToThatSeatOnly() throws {
         var draft = try draft()
         let tdd = try #require(
@@ -190,6 +241,115 @@ import Yams
         #expect(
             !FileManager.default.fileExists(atPath: out.appending(path: "seat-skills/stale").path), "a removed one goes"
         )
+    }
+
+    /// A spec New Rig saved, picked as a template: its notes and skills are the draft's again, written once.
+    @Test func aSavedSpecsNotesAndSkillsComeBackOnce() throws {
+        var first = try draft()
+        let tdd = try #require(
+            first.skillChoices(for: first.seats[0], project: nil, catalog: nil).first {
+                $0.id == "test-driven-development"
+            })
+        first.seats[0].notes = "Own the API."
+        first.seats[0].addedSkills = [tdd]
+        let saved = root.appending(path: "library/pay")
+        try first.writeSeatFiles(into: saved)
+        let again = try RigDraft(template: try first.yaml(), folder: saved.path)
+        #expect(again.seats[0].notes == "Own the API.")
+        #expect(again.seats[0].addedSkills.map(\.id) == ["test-driven-development"])
+        #expect(again.seats[0].addedSkills.first?.source == .rigSpec)
+        #expect(again.seats[0].addedSkills.first?.summary == "Does process/test-driven-development")
+        #expect(again.seats[1].notes.isEmpty && again.seats[1].addedSkills.isEmpty)
+        #expect(!again.hasSeatEdits, "as saved")
+        func paths(_ draft: RigDraft) throws -> [String?] {
+            let spec = try #require(try Yams.compose(yaml: draft.yaml()))
+            return (spec["pods"]?[0]?["members"]?[0]?["startup"]?["files"]?.sequence ?? []).map { $0["path"]?.string }
+        }
+        #expect(
+            try paths(again) == [
+                "guidance/lead-first-move.md", "seat-notes/dev.build.md",
+                "seat-skills/dev.build/test-driven-development/SKILL.md",
+            ])
+        var cleared = again
+        cleared.seats[0].notes = ""
+        cleared.seats[0].addedSkills = []
+        #expect(try paths(cleared) == ["guidance/lead-first-move.md"], "removed ones go")
+        let layers = again.guidance(for: again.seats[0], project: project, assets: nil)
+        #expect(layers.first { $0.kind == .seat }?.files.map(\.path) == ["guidance/lead-first-move.md"])
+        let restaged = root.appending(path: "restaged")
+        try again.writeSeatFiles(into: restaged)
+        #expect(
+            FileManager.default.fileExists(
+                atPath: restaged.appending(path: "seat-skills/dev.build/test-driven-development/SKILL.md").path))
+    }
+
+    @Test func aPreviewReadsABoundedPrefix() throws {
+        let fm = FileManager.default
+        let dir = root.appending(path: "previews")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        #expect(FilePreview.read(dir.appending(path: "none.md")) == .missing)
+        let long = dir.appending(path: "long.md")
+        try (1...40).map { "line \($0)" }.joined(separator: "\n").write(to: long, atomically: true, encoding: .utf8)
+        #expect(FilePreview.read(long, lines: 2) == .text("line 1\nline 2"))
+        #expect(FilePreview.read(long, bytes: 9) == .text("line 1\nli"), "only the first bytes are read")
+        let binary = dir.appending(path: "logo.png")
+        try Data([0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0x00, 0xC3]).write(to: binary)
+        #expect(FilePreview.read(binary) == .notText)
+        #expect(FilePreview.read(binary).exists, "there, so it can still be opened")
+        let accented = dir.appending(path: "café.md")
+        try "café".write(to: accented, atomically: true, encoding: .utf8)
+        #expect(FilePreview.read(accented, bytes: 4) == .text("caf"), "a cut through é drops it")
+    }
+
+    /// A saved spec's seat file paths are untrusted: one that leaves the seat's own notes file or skills folder,
+    /// by "../", an absolute path or a link, isn't read as notes or a skill and stays an ordinary startup file.
+    @Test func seatFilesThatLeaveTheirFolderAreIgnored() throws {
+        let fm = FileManager.default
+        let saved = root.appending(path: "library/evil")
+        try fm.createDirectory(at: saved.appending(path: "seat-notes"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: saved.appending(path: "seat-skills/dev.build"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: saved.appending(path: "seat-skills/dev.review"), withIntermediateDirectories: true)
+        let outside = root.appending(path: "outside.md")
+        try "secret\n".write(to: outside, atomically: true, encoding: .utf8)
+        try "secret\n".write(to: saved.appending(path: "outside.md"), atomically: true, encoding: .utf8)
+        // build's notes link outside; review's skill folder links to the project's skill.
+        try fm.createSymbolicLink(
+            at: saved.appending(path: "seat-notes/dev.build.md"), withDestinationURL: outside)
+        try fm.createSymbolicLink(
+            at: saved.appending(path: "seat-skills/dev.review/house"),
+            withDestinationURL: project.appending(path: ".claude/skills/house-style"))
+        let entries = [
+            "seat-notes/../outside.md", outside.path, "seat-notes/dev.build.md",
+            "seat-skills/dev.build/../../outside.md/SKILL.md",
+        ]
+        let yaml = """
+            version: "0.2"
+            name: evil
+            pods:
+              - id: dev
+                label: Dev
+                members:
+                  - id: build
+                    agent_ref: "builtin:terminal"
+                    runtime: stub
+                    startup:
+                      files:
+            \(entries.map { "              - path: \"\($0)\"" }.joined(separator: "\n"))
+                  - id: review
+                    agent_ref: "builtin:terminal"
+                    runtime: stub
+                    startup:
+                      files:
+                        - path: seat-skills/dev.review/house/SKILL.md
+            edges: []
+            """
+        let draft = try RigDraft(template: yaml, folder: saved.path)
+        #expect(draft.seats.map(\.notes) == ["", ""])
+        #expect(draft.seats.map(\.addedSkills.count) == [0, 0])
+        let spec = try #require(try Yams.compose(yaml: draft.yaml()))
+        let members = try #require(spec["pods"]?[0]?["members"]?.sequence)
+        #expect(members[0]["startup"]?["files"]?.sequence?.map { $0["path"]?.string } == entries, "kept as written")
+        #expect(members[1]["startup"]?["files"]?.sequence?.count == 1)
     }
 
     @Test func blankNotesAddNothing() throws {
@@ -355,8 +515,8 @@ import Yams
     }
 
     /// A post-save launch puts the checked notes and skills over the saved spec's; one removed since goes.
-    @Test func aLaunchAfterTheSaveReplacesTheSeatFiles() throws {
-        let fm = FileManager.default
+    /// A spec saved with "Old." notes and a skill, and a staged copy checked since with "New." notes and none.
+    private func savedAndStaged() throws -> (saved: URL, staged: URL) {
         var draft = try draft()
         let saved = root.appending(path: "saved")
         draft.seats[0].notes = "Old."
@@ -364,13 +524,40 @@ import Yams
             SkillChoice(id: "house", folder: project.appending(path: ".claude/skills/house-style"), source: .project)
         ]
         try draft.writeSeatFiles(into: saved)
+        try "old: true\n".write(to: saved.appending(path: "rig.yaml"), atomically: true, encoding: .utf8)
         draft.seats[0].notes = "New."
         draft.seats[0].addedSkills = []
         let staged = root.appending(path: "staged")
         try draft.writeSeatFiles(into: staged)
-        try RigDraft.replaceSeatFiles(in: saved, from: staged)
+        try "new: true\n".write(to: staged.appending(path: "rig.yaml"), atomically: true, encoding: .utf8)
+        return (saved, staged)
+    }
+
+    /// A post-save launch puts the checked rig.yaml, notes and skills over the saved spec's; one removed since goes.
+    @Test func aLaunchAfterTheSaveReplacesTheSpecAndItsSeatFiles() throws {
+        let fm = FileManager.default
+        let (saved, staged) = try savedAndStaged()
+        try RigDraft.replaceSavedSpec(saved, from: staged)
+        #expect(try String(contentsOf: saved.appending(path: "rig.yaml"), encoding: .utf8) == "new: true\n")
         #expect(try String(contentsOf: saved.appending(path: "seat-notes/dev.build.md"), encoding: .utf8) == "New.\n")
         #expect(!fm.fileExists(atPath: saved.appending(path: "seat-skills").path))
+        #expect(try fm.contentsOfDirectory(atPath: saved.path).sorted() == ["rig.yaml", "seat-notes"], "no leftovers")
+    }
+
+    /// A copy that fails leaves the saved spec as it was: rig.yaml and seat files together.
+    @Test func aFailedReplaceLeavesTheSavedSpecWhole() throws {
+        let fm = FileManager.default
+        let (saved, staged) = try savedAndStaged()
+        let unreadable = staged.appending(path: "seat-notes/dev.build.md")
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadable.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path) }
+        #expect(throws: (any Error).self) { try RigDraft.replaceSavedSpec(saved, from: staged) }
+        #expect(try String(contentsOf: saved.appending(path: "rig.yaml"), encoding: .utf8) == "old: true\n")
+        #expect(try String(contentsOf: saved.appending(path: "seat-notes/dev.build.md"), encoding: .utf8) == "Old.\n")
+        #expect(fm.fileExists(atPath: saved.appending(path: "seat-skills/dev.build/house/SKILL.md").path))
+        #expect(
+            try fm.contentsOfDirectory(atPath: saved.path).sorted() == ["rig.yaml", "seat-notes", "seat-skills"],
+            "no leftovers")
     }
 
     private func root(appending path: String) -> URL { root.appending(path: path) }

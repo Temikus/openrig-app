@@ -551,6 +551,8 @@ final class NewRigStore {
         var summaries: [String: String]
         /// Every skill Add Skill can offer, the seat's added ones included.
         var choices: [SkillChoice]
+        /// Each shared file's first lines.
+        var previews: [URL: FilePreview]
     }
 
     /// Read when the detail opens and when its seat's role, runtime or the folder change (an undo included), not on
@@ -566,10 +568,12 @@ final class NewRigStore {
         let key = [seat.id, seat.runtime, seat.agentRef ?? "", seat.profile ?? "", folder?.path ?? ""]
             .joined(separator: "\u{0}")
         guard force || key != detailReads?.key else { return }
+        let guidance = draft.guidance(for: seat, project: folder, assets: assets)
+        let files = guidance.filter { !$0.isEditable }.flatMap(\.files)
         detailReads = DetailReads(
-            key: key, guidance: draft.guidance(for: seat, project: folder, assets: assets),
-            roleSkills: draft.roleSkills(seat), summaries: draft.roleSkillSummaries(seat),
-            choices: draft.skillChoices(for: seat, project: folder, catalog: openRigHome.appending(path: "skills")))
+            key: key, guidance: guidance, roleSkills: draft.roleSkills(seat), summaries: draft.roleSkillSummaries(seat),
+            choices: draft.skillChoices(for: seat, project: folder, catalog: openRigHome.appending(path: "skills")),
+            previews: Dictionary(files.map { ($0.url, FilePreview.read($0.url)) }) { first, _ in first })
     }
 
     /// One undo per burst of typing, named "Typing" as Mac apps do. A pause of a second, focus leaving the notes, the
@@ -738,7 +742,14 @@ final class NewRigStore {
 
     private var launchPlan: SpecLaunch? {
         guard let staged else { return nil }
-        return SpecLaunch(staged: staged.path, saved: savedSpec?.path, library: destination.path)
+        // Read from disk, as `RigDraft.replaceSavedSpec` will, so the shown commands match what Launch does.
+        let fm = FileManager.default
+        let has = { (folder: URL?, name: String) in folder.map { fm.fileExists(atPath: $0.appending(path: name).path) }
+        }
+        return SpecLaunch(
+            staged: staged.path, saved: savedSpec?.path, library: destination.path,
+            copiedFolders: RigDraft.seatFolders.filter { has(staged, $0) == true },
+            removedFolders: RigDraft.seatFolders.filter { has(savedSpec, $0) == true && has(staged, $0) != true })
     }
 
     /// After a save, the spec's name and folder are fixed: Start can't change the name or the template.
@@ -808,13 +819,13 @@ final class NewRigStore {
             plan.saved = savedSpec?.path
         } else if let update = plan.update {
             do {
-                try Data(contentsOf: URL(filePath: update.from)).write(to: URL(filePath: update.to), options: .atomic)
-                try RigDraft.replaceSeatFiles(
-                    in: URL(filePath: update.to).deletingLastPathComponent(),
+                try RigDraft.replaceSavedSpec(
+                    URL(filePath: update.to).deletingLastPathComponent(),
                     from: URL(filePath: update.from).deletingLastPathComponent())
             } catch {
                 actions.fail(
-                    "Couldn't update \(name) in your library: \(error.localizedDescription)", key: Self.actionKey)
+                    "Couldn't update \(name) in your library: \(error.localizedDescription) It's unchanged; "
+                        + "Launch Rig tries again.", key: Self.actionKey)
                 return false
             }
         }

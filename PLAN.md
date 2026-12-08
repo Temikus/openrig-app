@@ -750,7 +750,7 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
 - **Shared layers are read-only:** a 12-line preview and Open File (`NSWorkspace.open`, the person's default app). OpenRig's own files are found from a built-in template's path (`…/daemon/specs/…` → `…/daemon/assets`).
 - **Seat notes** become the member startup file `seat-notes/<pod>.<member>.md`, beside rig.yaml, with `delivery_hint: send_text`. Not merged: a merged block lands in the instruction file every seat in that folder reads.
 - **Added skills:** a rig spec member has no skills field. A member startup file `seat-skills/<pod>.<member>/<id>/SKILL.md` with `skill_install` is how one seat gets one. The skill's folder is copied beside rig.yaml, one folder per seat, so two seats' same-named skills don't overwrite each other. A linked folder or a linked SKILL.md is copied as its target, since a relative link would dangle (found by QA and review). OpenRig installs only that SKILL.md, not the folder's other files, and the detail says so. The role's skills are its profile's `uses.skills`. The choices are the skill pools of the role's agent spec and the specs it imports (OpenRig's shared pool, for the built-in roles), the project's `.claude/skills` and `.agents/skills`, and `~/.openrig/skills`. The role's own skills, and ones already added, are left out. The context library holds context packs, not skills, so it isn't a source.
-- Nothing writes to the agent spec. Review writes the notes and skill folders into the staged spec folder before `rig up --plan`. After a save, Launch puts them over the saved spec's with the checked rig.yaml (`RigDraft.replaceSeatFiles`, tested).
+- Nothing writes to the agent spec. Review writes the notes and skill folders into the staged spec folder before `rig up --plan`. After a save, Launch puts them over the saved spec's with the checked rig.yaml, all or nothing: copied beside the saved ones first, then swapped in, with the old ones put back if a swap fails (`RigDraft.replaceSavedSpec`, tested). Review's command list shows that copy, and any seat folder removed since the save (`SpecLaunch`, tested).
 - **`OPENRIG_DEBUG_NEWRIG_RUNTIME=<runtime>`** (DEBUG) puts every agent seat on that runtime when a template is picked. A pop-up menu can't be chosen from in a background copy.
 - **Seen in a background copy** (AX, starter template with stub seats, rig `openrig-apptest-sd1`):
   - the layers in that order, from the seat link;
@@ -785,6 +785,9 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - A row's caption reads "dev pod · has notes · +1 skill".
   - The editor uses a text field's background, body size and spell checking. VoiceOver reads each layer's number, name, description and files as its header.
   - The detail reads its layers and skills when it opens, and again when its seat's role, runtime or the folder change (undo included), or the skill list opens; typing doesn't read the disk.
+- **Bot review fixes (2026-12-09):**
+  - A spec New Rig saved, picked as a template, brings its seat notes and skills back as the draft's, and its rig.yaml lists each once (`RigDraft.seatExtras`, tested). Their paths are untrusted: only the seat's own notes file and `seat-skills/<seat>` folders, links resolved, are read; anything else stays an ordinary startup file (tested). A pool's skill id is used as a folder name only when it is one safe name (tested).
+  - Shared-file previews read at most 16 KB and 12 lines, with the detail's other reads, not in `body`. Open File and Show in Finder follow whether the file exists; one that isn't text says so (`FilePreview`, tested).
 
 ### New role, 2026-11-26
 
@@ -820,3 +823,4 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - During a redraft the footer reads "Wait for the new draft, or Cancel Draft to keep this one."
   - The subtitle explains the kernel's lead. A pending request reads "waiting for the kernel's lead to pick it up". A lost request id points to the kernel rig's Queue board. A refusal ends as a sentence (`RoleAsk.refusal`, tested). "role library", "From your OpenRig skills", "the draft is lost".
   - Start Kernel says it usually takes under a minute, and a failed start shows in the panel with OpenRig's words as the tooltip.
+- **Merged #33's bot fixes (2026-12-09):** a seat's detail and New role share one Add Skill list (`SkillPicker`). A role's skills are offered and written only under one safe folder name, the pool's declared id first, and its files go through the seat detail's guarded copy, which refuses a path outside the role's folder (tested).

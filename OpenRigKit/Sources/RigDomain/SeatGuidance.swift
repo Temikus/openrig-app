@@ -79,6 +79,33 @@ public struct GuidanceFile: Sendable, Equatable {
     }
 }
 
+/// A startup file's first lines, read from a bounded prefix so a large file costs little.
+public enum FilePreview: Sendable, Equatable {
+    case text(String)
+    /// There, but not UTF-8 text.
+    case notText
+    case missing
+
+    public var exists: Bool { self != .missing }
+
+    public static func read(_ url: URL, lines: Int = 12, bytes: Int = 16_384) -> FilePreview {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return FileManager.default.fileExists(atPath: url.path) ? .notText : .missing
+        }
+        defer { try? handle.close() }
+        guard var data = try? handle.read(upToCount: bytes) else { return .text("") }
+        // The cut may split a character: drop its few bytes.
+        var text = String(data: data, encoding: .utf8)
+        while text == nil, !data.isEmpty, data.count > max(0, bytes - 4) {
+            data.removeLast()
+            text = String(data: data, encoding: .utf8)
+        }
+        guard let text else { return .notText }
+        let first = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(lines)
+        return .text(first.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
 /// A skill the person can add to one seat.
 public struct SkillChoice: Sendable, Equatable, Hashable, Identifiable {
     public enum Source: String, Sendable {
@@ -87,9 +114,12 @@ public struct SkillChoice: Sendable, Equatable, Hashable, Identifiable {
         case project = "Project"
         /// The managed skill catalog `rig skill loadout` reads (`~/.openrig/skills`).
         case library = "Your skills"
+        /// Already beside rig.yaml in a spec New Rig saved.
+        case rigSpec = "This rig's spec"
     }
 
-    /// The folder's name, which is the name OpenRig installs it under.
+    /// The pool's declared id, else the folder's name: the name OpenRig installs it under. A copy beside rig.yaml
+    /// goes in a folder of this name.
     public var id: String
     /// The folder holding its SKILL.md.
     public var folder: URL
@@ -173,11 +203,89 @@ public enum SeatFile: Sendable, Equatable {
 }
 
 extension RigDraft {
+    /// The folders beside rig.yaml that hold seat notes and added skills.
+    public static let seatFolders = ["seat-notes", "seat-skills"]
+
     /// Where a seat's notes are written, beside rig.yaml.
     public static func notesPath(_ seat: Seat) -> String { "seat-notes/\(seat.id).md" }
     /// Where an added skill is copied, beside rig.yaml: one folder per seat, so two seats' skills with the same name
     /// (a project's and the catalog's) don't overwrite each other. OpenRig installs it under the folder's name.
-    public static func skillPath(_ id: String, for seat: Seat) -> String { "seat-skills/\(seat.id)/\(id)" }
+    /// Nil when the name would leave `seat-skills/<seat>`: a skill's id comes from a pool's YAML.
+    public static func skillPath(_ id: String, for seat: Seat) -> String? {
+        guard !id.isEmpty, id != ".", id != "..", !id.contains("/") else { return nil }
+        let path = "seat-skills/\(seat.id)/\(id)"
+        let spec = URL(filePath: "/spec")
+        let base = spec.appending(path: "seat-skills/\(seat.id)").standardizedFileURL.path
+        guard base.hasPrefix("/spec/seat-skills/"),
+            spec.appending(path: path).standardizedFileURL.path == base + "/" + id
+        else { return nil }
+        return path
+    }
+
+    /// One safe path component: ASCII letters, digits, ".", "_" and "-", not "." or "..". A pool's declared skill id
+    /// that isn't one is ignored, and the skill's folder name is used.
+    public static func isSafeName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".."
+            && name.unicodeScalars.allSatisfy {
+                $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0))
+            }
+    }
+
+    /// A member startup file a spec New Rig saved holds for this seat.
+    enum SeatFileEntry: Equatable {
+        case notes(URL)
+        case skill(SkillChoice)
+    }
+
+    /// `path` as this seat's notes or one of its added skills, checked as untrusted: the seat's pod and name are safe
+    /// names, and the file, links resolved, stays in the seat's own `seat-notes` file or `seat-skills/<seat>` folder.
+    /// Nil leaves it an ordinary startup file.
+    static func seatFileEntry(_ path: String, of seat: Seat, in folder: String) -> SeatFileEntry? {
+        guard isSafeName(seat.pod), isSafeName(seat.member) else { return nil }
+        let base = URL(filePath: folder).standardizedFileURL.resolvingSymlinksInPath()
+        if path == notesPath(seat) {
+            let real = base.appending(path: path).resolvingSymlinksInPath()
+            guard real.path == base.appending(path: notesPath(seat)).path else { return nil }
+            return .notes(real)
+        }
+        let skills = base.appending(path: "seat-skills/\(seat.id)").path + "/"
+        guard path.hasPrefix("seat-skills/\(seat.id)/"), path.hasSuffix("/SKILL.md") else { return nil }
+        let folderPath = String(path.dropLast("/SKILL.md".count))
+        let id = URL(filePath: folderPath).lastPathComponent
+        guard isSafeName(id), skillPath(id, for: seat) == folderPath else { return nil }
+        let real = base.appending(path: folderPath).resolvingSymlinksInPath()
+        guard real.path.hasPrefix(skills), let choice = skill(at: real, source: .rigSpec, id: id) else { return nil }
+        return .skill(choice)
+    }
+
+    /// The notes and added skills a spec New Rig saved gave this member, read back from its seat files.
+    static func seatExtras(_ member: Node, of seat: Seat, in folder: String) -> (String, [SkillChoice]) {
+        var notes = ""
+        var skills: [SkillChoice] = []
+        for file in member["startup"]?["files"]?.sequence ?? [] {
+            switch file["path"]?.string.flatMap({ seatFileEntry($0, of: seat, in: folder) }) {
+            case .notes(let url):
+                let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+                notes = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            case .skill(let choice): skills.append(choice)
+            case nil: continue
+            }
+        }
+        return (notes, skills)
+    }
+
+    /// A member without the seat files `seatExtras` read: the draft writes them again, once.
+    func withoutSeatFiles(_ member: Node.Mapping, of seat: Seat) -> Node.Mapping {
+        guard var startup = member["startup"]?.mapping, let files = startup["files"]?.sequence else { return member }
+        let kept = files.filter { file in
+            file["path"]?.string.flatMap { Self.seatFileEntry($0, of: seat, in: folder) } == nil
+        }
+        guard kept.count != files.count else { return member }
+        var member = member
+        startup["files"] = kept.isEmpty ? nil : Node(Array(kept))
+        member["startup"] = startup.isEmpty ? nil : .mapping(startup)
+        return member
+    }
 
     /// The member startup files a seat's notes and added skills add. Notes are sent, not merged: a merged block
     /// lands in the instruction file every seat in that folder reads, and these are for this seat only.
@@ -189,7 +297,8 @@ extension RigDraft {
             files.append(Self.startupFile(Self.notesPath(seat), hint: "send_text"))
         }
         for skill in seat.addedSkills {
-            files.append(Self.startupFile(Self.skillPath(skill.id, for: seat) + "/SKILL.md", hint: "skill_install"))
+            guard let path = Self.skillPath(skill.id, for: seat) else { continue }
+            files.append(Self.startupFile(path + "/SKILL.md", hint: "skill_install"))
         }
         return files
     }
@@ -208,7 +317,9 @@ extension RigDraft {
         for seat in seats where seat.runtime != Runtime.terminal {
             let notes = seat.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             if seat.hasNotes { files[Self.notesPath(seat)] = .text(notes + "\n") }
-            for skill in seat.addedSkills { files[Self.skillPath(skill.id, for: seat)] = .folder(skill.folder) }
+            for skill in seat.addedSkills {
+                if let path = Self.skillPath(skill.id, for: seat) { files[path] = .folder(skill.folder) }
+            }
         }
         return files
     }
@@ -217,7 +328,7 @@ extension RigDraft {
     /// Throws `SeatFileFailure`, naming the seat and skill.
     public func writeSeatFiles(into folder: URL) throws {
         let fm = FileManager.default
-        for dir in ["seat-notes", "seat-skills"] { try? fm.removeItem(at: folder.appending(path: dir)) }
+        for dir in Self.seatFolders { try? fm.removeItem(at: folder.appending(path: dir)) }
         for seat in seats where seat.runtime != Runtime.terminal {
             if seat.hasNotes {
                 do {
@@ -231,7 +342,12 @@ extension RigDraft {
             }
             for skill in seat.addedSkills {
                 do {
-                    try Self.copySkill(skill.folder, to: folder.appending(path: Self.skillPath(skill.id, for: seat)))
+                    guard let path = Self.skillPath(skill.id, for: seat) else {
+                        throw CocoaError(.fileWriteInvalidFileName)
+                    }
+                    try Self.copySkill(
+                        skill.folder, to: folder.appending(path: path),
+                        inside: folder.appending(path: "seat-skills/\(seat.id)"))
                 } catch {
                     throw SeatFileFailure(seat: seat.member, skill: skill.id, reason: error.localizedDescription)
                 }
@@ -239,22 +355,58 @@ extension RigDraft {
         }
     }
 
-    /// After a save, Launch puts the checked seat notes and skills from the staged folder over the saved spec's, as it
-    /// does rig.yaml. One that was removed goes.
-    public static func replaceSeatFiles(in saved: URL, from staged: URL) throws {
+    /// After a save, Launch puts the checked rig.yaml, seat notes and skills from the staged folder over the saved
+    /// spec's; a seat folder the staged copy lacks goes. All or nothing: each is copied beside the saved one first,
+    /// then all are swapped in, and a failed swap puts the old ones back.
+    public static func replaceSavedSpec(_ saved: URL, from staged: URL) throws {
         let fm = FileManager.default
-        for dir in ["seat-notes", "seat-skills"] {
-            let target = saved.appending(path: dir)
-            if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
-            let source = staged.appending(path: dir)
-            if fm.fileExists(atPath: source.path) { try fm.copyItem(at: source, to: target) }
+        let tag = UUID().uuidString
+        let items = ["rig.yaml"] + seatFolders
+        guard fm.fileExists(atPath: staged.appending(path: "rig.yaml").path) else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: staged.appending(path: "rig.yaml").path])
         }
+        var fresh: [String: URL] = [:]
+        defer { for copy in fresh.values { try? fm.removeItem(at: copy) } }
+        for item in items {
+            let source = staged.appending(path: item)
+            guard fm.fileExists(atPath: source.path) else { continue }
+            let copy = saved.appending(path: ".\(item).new-\(tag)")
+            fresh[item] = copy
+            try fm.copyItem(at: source, to: copy)
+        }
+        var swapped: [(item: String, old: URL?)] = []
+        do {
+            for item in items {
+                let target = saved.appending(path: item)
+                var old: URL?
+                if fm.fileExists(atPath: target.path) {
+                    old = saved.appending(path: ".\(item).old-\(tag)")
+                    try fm.moveItem(at: target, to: old!)
+                }
+                swapped.append((item, old))
+                if let copy = fresh[item] {
+                    try fm.moveItem(at: copy, to: target)
+                    fresh[item] = nil
+                }
+            }
+        } catch {
+            for (item, old) in swapped.reversed() {
+                let target = saved.appending(path: item)
+                try? fm.removeItem(at: target)
+                if let old { try? fm.moveItem(at: old, to: target) }
+            }
+            throw error
+        }
+        for case (_, let old?) in swapped { try? fm.removeItem(at: old) }
     }
 
     /// A linked skill folder (a project's .claude/skills often links elsewhere) is copied as its target, and a linked
     /// SKILL.md as its text: a relative link would dangle beside rig.yaml.
-    fileprivate static func copySkill(_ source: URL, to target: URL) throws {
+    fileprivate static func copySkill(_ source: URL, to target: URL, inside base: URL) throws {
         let fm = FileManager.default
+        guard target.standardizedFileURL.path.hasPrefix(base.standardizedFileURL.path + "/") else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
         try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         let real = source.resolvingSymlinksInPath()
         try fm.copyItem(at: real, to: target)
@@ -268,16 +420,19 @@ extension RigDraft {
 }
 
 extension SeatFile {
-    /// Writes files by path relative to `folder`.
+    /// Writes files by path relative to `folder`. A path that would land outside it is refused, as for seat skills.
     public static func write(_ files: [String: SeatFile], into folder: URL) throws {
         for (path, file) in files {
             let target = folder.appending(path: path)
             switch file {
             case .text(let text):
+                guard target.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") else {
+                    throw CocoaError(.fileWriteInvalidFileName)
+                }
                 try FileManager.default.createDirectory(
                     at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
                 try text.write(to: target, atomically: true, encoding: .utf8)
-            case .folder(let source): try RigDraft.copySkill(source, to: target)
+            case .folder(let source): try RigDraft.copySkill(source, to: target, inside: folder)
             }
         }
     }
@@ -371,7 +526,10 @@ extension RigDraft {
                     what: "Shared by every seat in the \(seat.pod) pod", files: podFiles,
                     detail: "The template's startup files for the \(seat.pod) pod."))
         }
-        let memberFiles = resolve(member?["startup"], in: specFolder)
+        // Seat notes and skills a saved spec wrote show in their own layer and list.
+        let memberFiles = resolve(member?["startup"], in: specFolder).filter {
+            Self.seatFileEntry($0.path, of: seat, in: folder) == nil
+        }
         if !memberFiles.isEmpty {
             layers.append(
                 GuidanceLayer(
@@ -491,7 +649,10 @@ extension RigDraft {
                 for skill in spec["resources"]?["skills"]?.sequence ?? [] {
                     guard let path = skill["path"]?.string else { continue }
                     let dir = folder.appending(path: path).standardizedFileURL
-                    if let choice = Self.skill(at: dir, source: .openRig) { found.append(choice) }
+                    // The pool's declared id is the name `uses.skills` and OpenRig install use, not the folder's.
+                    if let choice = Self.skill(at: dir, source: .openRig, id: skill["id"]?.string) {
+                        found.append(choice)
+                    }
                 }
             }
         }
@@ -522,10 +683,11 @@ extension RigDraft {
         return names.sorted().compactMap { skill(at: dir.appending(path: $0), source: source) }
     }
 
-    static func skill(at dir: URL, source: SkillChoice.Source) -> SkillChoice? {
+    static func skill(at dir: URL, source: SkillChoice.Source, id: String? = nil) -> SkillChoice? {
         guard let text = try? String(contentsOf: dir.appending(path: "SKILL.md"), encoding: .utf8) else { return nil }
         return SkillChoice(
-            id: dir.lastPathComponent, folder: dir, source: source, summary: frontmatter(text)["description"])
+            id: id.flatMap { isSafeName($0) ? $0 : nil } ?? dir.lastPathComponent, folder: dir, source: source,
+            summary: frontmatter(text)["description"])
     }
 
     /// A SKILL.md's frontmatter, as strings.

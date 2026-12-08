@@ -89,10 +89,13 @@ public struct RigDraft: Sendable, Equatable {
             return (pod["members"]?.sequence ?? []).compactMap { member in
                 guard let id = member["id"]?.string else { return nil }
                 let runtime = member["runtime"]?.string ?? ""
-                return Seat(
+                var seat = Seat(
                     pod: podID, member: id, agentRef: member["agent_ref"]?.string, runtime: runtime,
                     model: member["model"]?.string, effort: member["effort"]?.string, templateRuntime: runtime,
                     profile: member["profile"]?.string)
+                // A spec New Rig saved before: its seat notes and skills come back as the draft's.
+                (seat.notes, seat.addedSkills) = Self.seatExtras(member, of: seat, in: folder)
+                return seat
             }
         }
     }
@@ -239,7 +242,7 @@ public struct RigDraft: Sendable, Equatable {
     private func member(of id: String) -> String { String(id.drop { $0 != "." }.dropFirst()) }
 
     private func edited(_ member: Node.Mapping, as seat: Seat) -> Node.Mapping {
-        var member = member
+        var member = withoutSeatFiles(member, of: seat)
         if let cwd { member.set("cwd", Self.cwd(member["cwd"]?.string, in: cwd), after: "profile") }
         if seat.runtime == Runtime.terminal {
             // The schema's terminal triple; the keys only an agent seat may carry go.
