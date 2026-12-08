@@ -240,6 +240,46 @@ import Yams
         )
     }
 
+    /// A spec New Rig saved, picked as a template: its notes and skills are the draft's again, written once.
+    @Test func aSavedSpecsNotesAndSkillsComeBackOnce() throws {
+        var first = try draft()
+        let tdd = try #require(
+            first.skillChoices(for: first.seats[0], project: nil, catalog: nil).first {
+                $0.id == "test-driven-development"
+            })
+        first.seats[0].notes = "Own the API."
+        first.seats[0].addedSkills = [tdd]
+        let saved = root.appending(path: "library/pay")
+        try first.writeSeatFiles(into: saved)
+        let again = try RigDraft(template: try first.yaml(), folder: saved.path)
+        #expect(again.seats[0].notes == "Own the API.")
+        #expect(again.seats[0].addedSkills.map(\.id) == ["test-driven-development"])
+        #expect(again.seats[0].addedSkills.first?.source == .rigSpec)
+        #expect(again.seats[0].addedSkills.first?.summary == "Does process/test-driven-development")
+        #expect(again.seats[1].notes.isEmpty && again.seats[1].addedSkills.isEmpty)
+        #expect(!again.hasSeatEdits, "as saved")
+        func paths(_ draft: RigDraft) throws -> [String?] {
+            let spec = try #require(try Yams.compose(yaml: draft.yaml()))
+            return (spec["pods"]?[0]?["members"]?[0]?["startup"]?["files"]?.sequence ?? []).map { $0["path"]?.string }
+        }
+        #expect(
+            try paths(again) == [
+                "guidance/lead-first-move.md", "seat-notes/dev.build.md",
+                "seat-skills/dev.build/test-driven-development/SKILL.md",
+            ])
+        var cleared = again
+        cleared.seats[0].notes = ""
+        cleared.seats[0].addedSkills = []
+        #expect(try paths(cleared) == ["guidance/lead-first-move.md"], "removed ones go")
+        let layers = again.guidance(for: again.seats[0], project: project, assets: nil)
+        #expect(layers.first { $0.kind == .seat }?.files.map(\.path) == ["guidance/lead-first-move.md"])
+        let restaged = root.appending(path: "restaged")
+        try again.writeSeatFiles(into: restaged)
+        #expect(
+            FileManager.default.fileExists(
+                atPath: restaged.appending(path: "seat-skills/dev.build/test-driven-development/SKILL.md").path))
+    }
+
     @Test func blankNotesAddNothing() throws {
         var draft = try draft()
         draft.seats[1].notes = " \n "

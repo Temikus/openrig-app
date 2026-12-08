@@ -87,6 +87,8 @@ public struct SkillChoice: Sendable, Equatable, Hashable, Identifiable {
         case project = "Project"
         /// The managed skill catalog `rig skill loadout` reads (`~/.openrig/skills`).
         case library = "Your skills"
+        /// Already beside rig.yaml in a spec New Rig saved.
+        case rigSpec = "This rig's spec"
     }
 
     /// The pool's declared id, else the folder's name: the name OpenRig installs it under. A copy beside rig.yaml
@@ -200,6 +202,43 @@ extension RigDraft {
             && id.unicodeScalars.allSatisfy {
                 $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0))
             }
+    }
+
+    /// A startup file New Rig writes for a seat's notes or added skills.
+    static func isSeatFile(_ path: String) -> Bool { seatFolders.contains { path.hasPrefix($0 + "/") } }
+
+    /// The notes and added skills a spec New Rig saved gave this member, read back from its seat files.
+    static func seatExtras(_ member: Node, of seat: Seat, in folder: String) -> (String, [SkillChoice]) {
+        var notes = ""
+        var skills: [SkillChoice] = []
+        let base = URL(filePath: folder)
+        for file in member["startup"]?["files"]?.sequence ?? [] {
+            guard let path = file["path"]?.string else { continue }
+            if path == notesPath(seat) {
+                let text = (try? String(contentsOf: base.appending(path: path), encoding: .utf8)) ?? ""
+                notes = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            } else if path.hasPrefix("seat-skills/\(seat.id)/"), path.hasSuffix("/SKILL.md") {
+                let dir = base.appending(path: path).deletingLastPathComponent()
+                guard skillPath(dir.lastPathComponent, for: seat) == String(path.dropLast("/SKILL.md".count)) else {
+                    continue
+                }
+                skills.append(
+                    skill(at: dir, source: .rigSpec)
+                        ?? SkillChoice(id: dir.lastPathComponent, folder: dir, source: .rigSpec))
+            }
+        }
+        return (notes, skills)
+    }
+
+    /// A member without the seat files a saved spec gave it: the draft writes them again, once.
+    static func withoutSeatFiles(_ member: Node.Mapping) -> Node.Mapping {
+        guard var startup = member["startup"]?.mapping, let files = startup["files"]?.sequence else { return member }
+        let kept = files.filter { !isSeatFile($0["path"]?.string ?? "") }
+        guard kept.count != files.count else { return member }
+        var member = member
+        startup["files"] = kept.isEmpty ? nil : Node(Array(kept))
+        member["startup"] = startup.isEmpty ? nil : .mapping(startup)
+        return member
     }
 
     /// The member startup files a seat's notes and added skills add. Notes are sent, not merged: a merged block
@@ -420,7 +459,8 @@ extension RigDraft {
                     what: "Shared by every seat in the \(seat.pod) pod", files: podFiles,
                     detail: "The template's startup files for the \(seat.pod) pod."))
         }
-        let memberFiles = resolve(member?["startup"], in: specFolder)
+        // Seat notes and skills a saved spec wrote show in their own layer and list.
+        let memberFiles = resolve(member?["startup"], in: specFolder).filter { !Self.isSeatFile($0.path) }
         if !memberFiles.isEmpty {
             layers.append(
                 GuidanceLayer(
