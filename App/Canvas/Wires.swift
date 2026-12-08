@@ -28,6 +28,17 @@ struct WireStyle {
         kind == .observes ? WireStyle(color: .secondary.opacity(0.75), width: 1.5, dash: [7, 5]) : of(kind)
     }
 
+    /// New Rig's preview, where the lines are the content: full `.secondary`, at least 3.8:1 on its panel in light
+    /// and dark (`.focused` delegates come to 2.4:1 in light). Kinds differ by dash, not colour.
+    static func legible(_ kind: WireKind) -> WireStyle {
+        switch kind {
+        case .delegates: WireStyle(color: .secondary, width: 2, dash: [])
+        case .observes: WireStyle(color: .secondary, width: 1.5, dash: [7, 5])
+        case .related: WireStyle(color: .secondary, width: 1.5, dash: [2, 4])
+        default: focused(kind)
+        }
+    }
+
     /// With Differentiate Without Color, needs-you wires get a dash-dot no other kind uses: otherwise they differ
     /// from in-flight ones by hue alone.
     func differentiated(_ kind: WireKind, _ on: Bool) -> WireStyle {
@@ -54,6 +65,10 @@ struct WireLayer: View {
     let selectedQItem: QItem.ID?
     /// Hovered and selected seats: their wires draw at full strength.
     var focus: Set<String> = []
+    /// Wire ids that end in an arrowhead instead of a dot. The live canvas passes none.
+    var arrowheads: Set<String> = []
+    /// Every wire at `WireStyle.legible`, for New Rig's preview.
+    var legible = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -69,7 +84,9 @@ struct WireLayer: View {
                 for kind in order {
                     for wire in routes.wires where wire.kind == kind {
                         let style = style(wire)
-                        let path = Path(roundedPath(wire.points, sharp: sharp))
+                        let arrow = arrowheads.contains(wire.id) ? arrowhead(wire.points) : nil
+                        // Stops at the arrow's base, so the line's round cap doesn't blunt the tip.
+                        let path = Path(roundedPath(arrow?.line ?? wire.points, sharp: sharp))
                         if let selectedQItem, wire.id == "q:\(selectedQItem)" {
                             // Selection ring: a wider halo under the wire.
                             context.stroke(
@@ -82,11 +99,12 @@ struct WireLayer: View {
                             path, with: .color(dims ? style.color.opacity(0.6) : style.color),
                             style: style.strokeStyle)
                         if let start = wire.points.first, let end = wire.points.last {
-                            for p in [start, end] {
+                            for p in arrow == nil ? [start, end] : [start] {
                                 context.fill(
                                     Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)),
                                     with: .color(style.color))
                             }
+                            if let arrow { context.fill(arrow.head, with: .color(style.color)) }
                         }
                     }
                 }
@@ -111,9 +129,18 @@ struct WireLayer: View {
 
     private func style(_ wire: Wire) -> WireStyle {
         let style: WireStyle =
-            contrast == .increased || focus.contains(wire.source) || focus.contains(wire.target)
-            ? .focused(wire.kind) : .of(wire.kind)
+            legible
+            ? .legible(wire.kind)
+            : contrast == .increased || focus.contains(wire.source) || focus.contains(wire.target)
+                ? .focused(wire.kind) : .of(wire.kind)
         return style.differentiated(wire.kind, differentiate)
+    }
+
+    /// A triangle with its tip on the wire's end, pointing along its last segment, and the wire up to its base.
+    /// The router ends every wire on a 16 pt stub into the in port, so the base stays on that stub.
+    private func arrowhead(_ points: [CGPoint]) -> (head: Path, line: [CGPoint])? {
+        guard let tip = points.last, let from = points.dropLast().last(where: { $0 != tip }) else { return nil }
+        return (Arrowhead.path(tip: tip, from: from), Array(points.dropLast()) + [Arrowhead.base(tip: tip, from: from)])
     }
 
     /// The most prominent wire through a junction (drawn last of those on it).
@@ -270,16 +297,51 @@ struct LegendBar: View {
 
 struct LegendSwatch: View {
     let style: WireStyle
+    /// Ends in the preview's arrowhead.
+    var arrow = false
 
     var body: some View {
         Canvas { context, size in
+            let y = size.height / 2
+            let tip = CGPoint(x: size.width, y: y)
             var p = Path()
-            p.move(to: CGPoint(x: 0, y: size.height / 2))
-            p.addLine(to: CGPoint(x: size.width, y: size.height / 2))
+            p.move(to: CGPoint(x: 0, y: y))
+            p.addLine(to: arrow ? CGPoint(x: size.width - Arrowhead.length, y: y) : tip)
             context.stroke(p, with: .color(style.color), style: style.strokeStyle)
+            if arrow { context.fill(Arrowhead.path(tip: tip, from: CGPoint(x: 0, y: y)), with: .color(style.color)) }
         }
-        .frame(width: 18, height: 6)
+        .frame(width: arrow ? 24 : 18, height: arrow ? Arrowhead.length : 6)
         .accessibilityHidden(true)
+    }
+}
+
+/// The preview's wire end: a filled triangle, as long as it is wide.
+enum Arrowhead {
+    static let length: CGFloat = 7
+
+    /// The unit vector from `from` to `tip`.
+    private static func direction(tip: CGPoint, from: CGPoint) -> (CGFloat, CGFloat) {
+        let dx = tip.x - from.x
+        let dy = tip.y - from.y
+        let d = max((dx * dx + dy * dy).squareRoot(), 0.001)
+        return (dx / d, dy / d)
+    }
+
+    static func base(tip: CGPoint, from: CGPoint) -> CGPoint {
+        let (ux, uy) = direction(tip: tip, from: from)
+        return CGPoint(x: tip.x - ux * length, y: tip.y - uy * length)
+    }
+
+    static func path(tip: CGPoint, from: CGPoint) -> Path {
+        let (ux, uy) = direction(tip: tip, from: from)
+        let base = base(tip: tip, from: from)
+        let half = length / 2
+        var p = Path()
+        p.move(to: tip)
+        p.addLine(to: CGPoint(x: base.x - uy * half, y: base.y + ux * half))
+        p.addLine(to: CGPoint(x: base.x + uy * half, y: base.y - ux * half))
+        p.closeSubpath()
+        return p
     }
 }
 
