@@ -757,3 +757,13 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - The rig was deleted and the spec removed.
 - **Not seen:** real clicks and typing, Open File (it brings an editor to the front), the filter field, and a Claude or Codex seat's `rig skill loadout --seat` (never launched in a test).
 - **Merged #31 and #32 (2026-12-09):** seat notes, Add Skill and Remove Skill are on Edit › Undo; one burst of typing in the notes is one undo. Notes and added skills count as work to lose (`RigDraft.hasSeatEdits`, tested). Add Seat's panel and a seat's detail never show together.
+- **Design review fixes (2026-12-09):**
+  - While a detail shows, the footer is its own: what the edits change, and Done (Return, except in the notes). Back, Continue and Cancel hide. "All Seats" at the top takes Esc. The in-scroll Done row is gone, and leaving Seats closes the detail.
+  - Seats' step text says a seat's name opens its startup files, notes and skills. A row's caption adds "notes · +1 skill" when it has them (`Seat.extras`, tested).
+  - Seat notes are a bordered editor with a placeholder. It has no typing undo of its own, so ⌘Z is the draft's: one undo per burst.
+  - Skills are grouped under "From the <role> role" and "Added for <seat>", one line each; only added skills have a ×. Add Skill… and All Seats use SF Symbols.
+  - Each layer says what it is and who shares it. The Role layer shows the role's description, and an empty layer says what's missing ("No CLAUDE.md in this project yet…", with Show Project in Finder).
+  - The skill picker filters by name or description, names each source in plain words, and with no choices says where skills come from.
+  - Open File's accessibility label starts with its visible words ("Open File, CLAUDE.md").
+  - A seat switched to Terminal keeps its notes and skills but the spec leaves them out; its caption says "(unused on Terminal)" (tested).
+  - A skill folder that can't be copied fails Review with the seat, the skill and what to do (`SeatFileFailure`, tested).
