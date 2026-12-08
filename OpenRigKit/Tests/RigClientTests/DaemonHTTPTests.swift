@@ -42,6 +42,19 @@ import Testing
         #expect(url?.query == nil)
     }
 
+    @Test func aSpecReviewErrorNamesThePathSent() async {
+        do {
+            _ = try await client("specerr").specReview(id: "mine/pay")
+            Issue.record("[] isn't a review")
+        } catch {
+            guard case .decoding(let path, _) = error else {
+                Issue.record("\(error)")
+                return
+            }
+            #expect(path == "/api/specs/library/mine%2Fpay/review")
+        }
+    }
+
     @Test func openRowsToAPersonAreUnchanged() async throws {
         _ = try await client("person").openRows(to: "artem@external")
         #expect(
