@@ -9,6 +9,7 @@ struct NewRigSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.undoManager) private var undoManager
     @State private var confirmingDiscard = false
+    @State private var confirmingRoleDiscard = false
     @State private var hoveredStep: NewRigStore.Step?
 
     /// The parent window's content size: the sheet never grows past it, so the footer stays on screen.
@@ -117,7 +118,9 @@ struct NewRigSheet: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            if let form = model.adding {
+            if let role = model.makingRole {
+                newRoleActions(role)
+            } else if let form = model.adding {
                 addSeatActions(form)
             } else if let seat = model.detailSeat.flatMap(model.seat) {
                 detailActions(seat)
@@ -146,6 +149,49 @@ struct NewRigSheet: View {
             .disabled(problem != nil)
     }
 
+    /// While New role shows, the footer is its action row. Cancel (Esc) asks first when there is a draft, and goes
+    /// back to Add Seat or the seat's detail; Save (Return) saves the role.
+    @ViewBuilder private func newRoleActions(_ role: NewRoleStore) -> some View {
+        let name = role.draft?.name.isEmpty == false ? role.draft!.name : "the role"
+        if role.phase == .saving {
+            ProgressView().controlSize(.small)
+            Text("Saving \(name) to your library…").foregroundStyle(.secondary)
+        } else if let error = role.saveError {
+            Text(error.message).foregroundStyle(.red).help(error.detail ?? "")
+        } else if let problem = role.problems.first {
+            Text(problem).foregroundStyle(.secondary)
+        } else if role.draft != nil {
+            Text(role.saveText).foregroundStyle(.secondary)
+        } else {
+            Text("Draft the role first. You can edit all of it before saving.").foregroundStyle(.secondary)
+        }
+        Spacer(minLength: 8)
+        Button("Cancel") {
+            if role.hasWork { confirmingRoleDiscard = true } else { model.closeRole() }
+        }
+        // Esc in role.md leaves the editor first.
+        .keyboardShortcut(role.guidanceFocused ? nil : .cancelAction)
+        .disabled(role.phase == .saving)
+        .help(
+            role.phase == .drafting
+                ? "Withdraw the request and go back" : "Go back without saving the role"
+        )
+        .confirmationDialog("Discard the new role?", isPresented: $confirmingRoleDiscard) {
+            Button("Discard Role", role: .destructive) { model.closeRole() }
+            Button("Keep Editing", role: .cancel) {}
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            Text(
+                "\(name) isn't saved, so \(role.isEdited ? "the draft and your edits go" : "the draft goes")."
+                    + (role.phase == .drafting ? " The request to the kernel's lead is withdrawn." : ""))
+        }
+        Button(role.saveTitle) { Task { await model.saveRole() } }
+            // Return in role.md is a new line.
+            .keyboardShortcut(role.guidanceFocused ? nil : .defaultAction)
+            .disabled(
+                role.draft == nil || !role.problems.isEmpty || role.phase == .saving || role.phase == .drafting)
+    }
+
     /// While a seat's detail shows, the footer is its own: Done (Return) and the detail's All Seats (Esc) go back to
     /// the list, not to another step or out of the sheet.
     @ViewBuilder private func detailActions(_ seat: RigDraft.Seat) -> some View {
@@ -155,12 +201,7 @@ struct NewRigSheet: View {
         )
         .foregroundStyle(.secondary)
         Spacer(minLength: 8)
-        Button("None of the roles fit? Make a new role…") {
-            model.detailSeat = nil
-            model.makingRole = true
-        }
-        .buttonStyle(.link)
-        .disabled(model.sharedRoleFolder == nil)
+        NewRoleLink(model: model)
         Button("Done") { model.detailSeat = nil }
             // Return in the notes is a new line; in the skill filter it adds the only match.
             .keyboardShortcut(model.detailTyping ? nil : .defaultAction)
@@ -431,11 +472,11 @@ struct NewRigSeats: View {
     /// Back on "Add Seat…" when the panel closes.
     @FocusState private var addFocused: Bool
 
-    @Environment(ActionStore.self) private var actions
-
     var body: some View {
         Group {
-            if let form = model.adding {
+            if let role = model.makingRole {
+                NewRolePanel(rig: model, role: role)
+            } else if let form = model.adding {
                 AddSeatPanel(model: model, form: form)
             } else if let id = model.detailSeat, let seat = model.seat(id) {
                 SeatDetail(model: model, seat: seat)
@@ -446,7 +487,6 @@ struct NewRigSeats: View {
         .onChange(of: model.adding == nil) { _, closed in
             if closed { addFocused = true }
         }
-        .sheet(isPresented: $model.makingRole) { NewRoleSheet(rig: model, actions: actions) }
     }
 
     private var seats: some View {
@@ -520,6 +560,25 @@ struct NewRigSeats: View {
         Button("Add Seat…", systemImage: "plus") { model.adding = AddSeatForm() }
             .focused($addFocused)
             .help("Add a seat and pick the role it plays")
+    }
+}
+
+/// Opens New role from Add Seat or a seat's detail; off, with the reason as its tooltip, when drafting can't work.
+struct NewRoleLink: View {
+    let model: NewRigStore
+
+    var body: some View {
+        let unavailable = model.newRoleUnavailable
+        let seat = model.adding == nil ? model.detailSeat.flatMap(model.seat) : nil
+        Button(seat.map { "Make a new role for \($0.member)…" } ?? "None of the roles fit? Make a new role…") {
+            model.makeRole()
+        }
+        .buttonStyle(.link)
+        .disabled(unavailable != nil)
+        .help(
+            unavailable
+                ?? (seat.map { "Draft a new role with the kernel's lead and give it to \($0.member)" }
+                    ?? "Draft a new role with the kernel's lead, then pick it here"))
     }
 }
 
@@ -622,9 +681,7 @@ struct AddSeatPanel: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("None of the roles fit? Make a new role…") { model.makingRole = true }
-                .buttonStyle(.link)
-                .disabled(model.sharedRoleFolder == nil)
+            NewRoleLink(model: model)
         }
     }
 

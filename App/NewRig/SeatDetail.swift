@@ -207,14 +207,17 @@ private final class NotesTextView: NSTextView {
     }
 }
 
-/// Plain text with no undo of its own. TextEditor keeps its own typing undo on the window's stack beside the draft's,
-/// so ⌘Z would need pressing twice and could replay into a stale editor. Here ⌘Z is the draft's (`setNotes`).
-private struct NotesEditor: NSViewRepresentable {
+/// Plain text that reports focus from the first click. TextEditor keeps its own typing undo on the window's stack
+/// beside the draft's, so ⌘Z would need pressing twice and could replay into a stale editor. With `ownUndo` off, ⌘Z is
+/// the draft's (`setNotes`); on, typing has an undo stack of its own that goes with the editor.
+struct NotesEditor: NSViewRepresentable {
     @Binding var text: String
     var label: String
     var placeholder: String
     var focused: (Bool) -> Void
     var escape: () -> Void
+    var ownUndo = false
+    var monospaced = false
 
     static let inset = NSSize(width: 4, height: 6)
 
@@ -229,10 +232,13 @@ private struct NotesEditor: NSViewRepresentable {
         view.autoresizingMask = [.width]
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         view.textContainer?.widthTracksTextView = true
-        view.allowsUndo = false
+        view.allowsUndo = ownUndo
         view.isRichText = false
         view.drawsBackground = false
-        view.font = .preferredFont(forTextStyle: .body)
+        view.font =
+            monospaced
+            ? .monospacedSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
+            : .preferredFont(forTextStyle: .body)
         view.textColor = .labelColor
         view.textContainerInset = Self.inset
         view.isContinuousSpellCheckingEnabled = true
@@ -260,8 +266,11 @@ private struct NotesEditor: NSViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: NotesEditor
+        private let undo = UndoManager()
 
         init(parent: NotesEditor) { self.parent = parent }
+
+        func undoManager(for view: NSTextView) -> UndoManager? { parent.ownUndo ? undo : view.window?.undoManager }
 
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }

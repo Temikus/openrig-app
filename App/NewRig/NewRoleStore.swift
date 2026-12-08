@@ -3,44 +3,66 @@ import Observation
 import RigClient
 import RigDomain
 
-/// New role: one line from the person, a draft from the kernel's lead, then a saved role and a seat with it.
+/// New role: one line from the person, a draft from the kernel's lead, then a role saved to the library.
 ///
-/// The ask is a queue row to the kernel's lead (work, so it survives a restart), naming a folder this store owns and
-/// the files to write there (`RoleDraft.ask`). The store watches that folder for `READY` and checks the row's state
-/// every few seconds, so a refusal shows too. It never reads the lead's screen.
+/// The request is a queue row to the kernel's lead (work, so it survives a restart), naming a folder this store owns
+/// and the files to write there (`RoleDraft.ask`). The store watches that folder for `READY` and checks the row's
+/// state every few seconds, so a refusal shows too. It never reads the lead's screen.
 @MainActor @Observable
 final class NewRoleStore {
     enum Phase: Equatable {
         case idle
         case drafting
         case drafted
-        case failed(String)
+        case failed(Failure)
         case saving
+    }
+
+    /// A failure in plain words with what to do next; `detail` holds OpenRig's own words, for a tooltip.
+    struct Failure: Equatable {
+        var message: String
+        var detail: String?
+    }
+
+    /// What Save does with the role: pick it in Add Seat, or give it to the seat whose detail opened New role.
+    enum Purpose: Equatable {
+        case addSeat
+        case seat(RigDraft.Seat.ID)
     }
 
     /// The kernel's lead: it pilots the person's intent and designs topology (`openrig-architect`).
     static let drafter = "advisor-lead@kernel"
     static let actionKey = "newrole"
-    /// How long a draft may take before the sheet says it didn't come.
+    /// How long a draft may take before the panel says it didn't come.
     static let patience: Duration = .seconds(600)
 
-    var line = ""
+    let purpose: Purpose
+    var line: String
     var draft: RoleDraft?
+    /// The draft as it came back, to tell whether the person has edited it.
+    private var received: RoleDraft?
     private(set) var phase = Phase.idle
+    /// When the current request went out, for the elapsed time.
+    private(set) var started: Date?
+    /// The request row's state at the last check; nil before the first.
+    private(set) var askState: String?
     private var ask = RoleAsk()
     /// The skills a role can name, found once.
     private(set) var available: [SkillChoice] = []
-    /// OpenRig's checks on a saved role, when they fail.
-    private(set) var saveError: String?
+    private(set) var saveError: Failure?
+    /// The role.md editor has focus: Return and Esc are its own.
+    var guidanceFocused = false
 
     private let rig: NewRigStore
     private let actions: ActionStore
     private var folder: URL?
     private var waiting: Task<Void, Never>?
 
-    init(rig: NewRigStore, actions: ActionStore) {
+    init(rig: NewRigStore, actions: ActionStore, purpose: Purpose, line: String = "") {
         self.rig = rig
         self.actions = actions
+        self.purpose = purpose
+        self.line = line
         if let shared = rig.sharedRoleFolder {
             available = RoleDraft.availableSkills(shared: shared, project: rig.folder, catalog: rig.skillCatalog)
         }
@@ -54,31 +76,69 @@ final class NewRoleStore {
         return draft.problems(roles: Set(rig.roleLibrary.map(\.name)), taken: rig.specFolderNames)
     }
 
-    /// Where the role will be saved, for the sheet to say.
+    /// The person changed the draft since it came back: Draft Again and Cancel ask first.
+    var isEdited: Bool { draft != nil && draft != received }
+
+    /// Cancel would lose a draft, edited or not.
+    var hasWork: Bool { draft != nil }
+
+    /// Where the role will be saved, for the panel to say.
     var savedPath: String? {
         draft.map { rig.specsRoot.appending(path: $0.name).path(percentEncoded: false) }
+    }
+
+    /// The seat Save gives the role to, while it is still in the rig.
+    var seat: RigDraft.Seat? {
+        if case .seat(let id) = purpose { rig.seat(id) } else { nil }
+    }
+
+    /// The primary button's title.
+    var saveTitle: String {
+        if let seat { return "Save Role and Use for \(seat.member)" }
+        return "Save Role"
+    }
+
+    /// What Save does, for the footer while nothing else needs saying.
+    var saveText: String {
+        let name = draft?.name.isEmpty == false ? draft!.name : "the role"
+        if let seat { return "Saves \(name) to your library and gives it to \(seat.member)." }
+        if case .seat = purpose { return "Saves \(name) to your library. Its seat is no longer in this rig." }
+        return "Saves \(name) to your library and picks it in Add Seat."
+    }
+
+    /// A prepared draft stands in for the kernel's lead (DEBUG), so the kernel isn't needed.
+    var needsKernel: Bool { Self.cannedDraft == nil }
+
+    /// Why Draft Role can't run now; nil when it can.
+    var draftBlocker: String? {
+        if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Say what the role should do." }
+        if needsKernel, let notice = rig.kernel.notice { return notice }
+        return nil
     }
 
     // MARK: Drafting
 
     func draftRole() {
         let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !line.isEmpty, phase != .drafting else { return }
-        // An ask left open by a timeout is withdrawn first, so the lead never holds two (QA of ffde632).
+        guard draftBlocker == nil, phase != .drafting else { return }
+        // A request left open by a timeout is withdrawn first, so the lead never holds two.
         withdraw()
         stopWaiting()
         phase = .drafting
         saveError = nil
+        started = .now
+        askState = nil
         waiting = Task { await self.run(line) }
     }
 
+    /// Cancel Draft: withdraws the request and keeps any earlier draft.
     func cancel() {
         withdraw()
         stopWaiting()
         if phase == .drafting { phase = draft == nil ? .idle : .drafted }
     }
 
-    /// Removes the drafting folder, for when the sheet closes, and withdraws an ask still open: its folder is gone.
+    /// Removes the drafting folder, for when the panel closes, and withdraws a request still open: its folder is gone.
     func discard() {
         withdraw()
         stopWaiting()
@@ -86,20 +146,25 @@ final class NewRoleStore {
         folder = nil
     }
 
-    /// Closes the open ask as canceled, so it doesn't sit in the kernel lead's queue.
+    /// Closes the open request as canceled, so it doesn't sit in the kernel lead's queue.
     private func withdraw() {
         guard let row = ask.withdraw() else { return }
         let actions = actions
         Task {
             await actions.perform(
-                .close(id: row, reason: .canceled, target: nil, resolution: "The person withdrew the draft."),
-                key: Self.actionKey, success: "Withdrew the draft")
+                .close(id: row, reason: .canceled, target: nil, resolution: "The person withdrew the request."),
+                key: Self.actionKey, success: "Withdrew the request to the kernel's lead")
         }
     }
 
     private func stopWaiting() {
         waiting?.cancel()
         waiting = nil
+    }
+
+    private func fail(_ message: String, detail: String? = nil) {
+        phase = .failed(Failure(message: message, detail: detail))
+        announce(message, urgent: true)
     }
 
     private func run(_ line: String) async {
@@ -109,7 +174,9 @@ final class NewRoleStore {
         do {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
-            phase = .failed("Couldn't make a folder for the draft: \(error.localizedDescription)")
+            fail(
+                "Couldn't make a folder for the draft. Check the disk has space, then Draft Role again.",
+                detail: error.localizedDescription)
             return
         }
         self.folder = folder
@@ -128,6 +195,7 @@ final class NewRoleStore {
         }
         if let canned = Self.cannedDraft {
             // DEBUG: a prepared folder stands in for the kernel's lead, so a test costs no tokens.
+            askState = "in-progress"
             Task {
                 try? await Task.sleep(for: .seconds(1))
                 for name in (try? fm.contentsOfDirectory(atPath: canned.path)) ?? [] {
@@ -135,10 +203,6 @@ final class NewRoleStore {
                 }
             }
         } else {
-            guard rig.kernelExists else {
-                phase = .failed("There is no kernel rig, so no one can draft the role.")
-                return
-            }
             let body = RoleDraft.ask(
                 line: line, project: (rig.folder ?? folder).path(percentEncoded: false),
                 folder: folder.path(percentEncoded: false), skills: available)
@@ -147,49 +211,73 @@ final class NewRoleStore {
                     of: .create(
                         destination: Self.drafter, summary: "Draft a role for New Rig: \(line.prefix(80))", body: body,
                         priority: .routine),
-                    key: Self.actionKey, success: "Asked the kernel's lead for a draft")
+                    key: Self.actionKey, success: "Sent the request to the kernel's lead")
             else {
-                phase = .failed("Couldn't ask the kernel's lead. The command's error is below.")
+                var detail: String?
+                if case .failed(let said)? = actions.status[Self.actionKey] { detail = "rig queue create: \(said)" }
+                // The footer shows this failure in plain words, not OpenRig's.
+                actions.clear(Self.actionKey)
+                fail(
+                    "Couldn't send the request to the kernel's lead. Check the kernel rig is running, then Draft Role "
+                        + "again.", detail: detail)
                 return
             }
             guard let created = RoleAsk.created(from: created.stdout) else {
                 // Without the row's id, Cancel can't withdraw it and a refusal can't show: say so now.
-                phase = .failed(
-                    "The ask was sent, but rig queue create didn't return its id, so this sheet can't follow it. "
-                        + "Check advisor-lead@kernel's queue.")
+                fail(
+                    "The request reached the kernel's lead, but this panel can't follow it. Look for the draft in the "
+                        + "kernel's queue, or Draft Role again.",
+                    detail: "rig queue create didn't return the row's id. The row is in \(Self.drafter)'s queue.")
                 return
             }
             ask = created
+            if let closed = await checkRow() {
+                failClosed(closed)
+                return
+            }
         }
         let deadline = ContinuousClock.now + Self.patience
         for await _ in wakes {
             if Task.isCancelled { return }
             if fm.fileExists(atPath: folder.appending(path: RoleDraft.Files.ready).path) {
                 do {
-                    draft = try RoleDraft.read(from: folder)
+                    let read = try RoleDraft.read(from: folder)
+                    draft = read
+                    received = read
                     phase = .drafted
+                    announce("Draft ready: \(read.name.isEmpty ? "unnamed role" : read.name)")
                 } catch {
-                    phase = .failed(error.message)
+                    fail(
+                        "The draft came back incomplete: \(error.message) Draft Role again.",
+                        detail: folder.path(percentEncoded: false))
                 }
                 ask.answered()
                 return
             }
-            if let closed = await closedWithout() {
-                phase = .failed(closed)
-                ask.answered()
+            if let closed = await checkRow() {
+                failClosed(closed)
                 return
             }
             if ContinuousClock.now > deadline {
-                phase = .failed(
-                    "No draft came back in \(Int(Self.patience.components.seconds / 60)) minutes. The ask is still in "
-                        + "the kernel's lead's queue; Cancel withdraws it.")
+                fail(
+                    "No draft came back in \(Int(Self.patience.components.seconds / 60)) minutes. Draft Role again to "
+                        + "send a new request; Cancel withdraws this one.",
+                    detail: "The request is still open in \(Self.drafter)'s queue.")
                 return
             }
         }
     }
 
-    /// The row's closure, when the lead closed it without writing READY.
-    private func closedWithout() async -> String? {
+    private func failClosed(_ resolution: String?) {
+        ask.answered()
+        fail(
+            "The kernel's lead didn't draft the role" + (resolution.map { ": \($0)" } ?? ".")
+                + " Change the request and Draft Role again.")
+    }
+
+    /// Reads the row's state for the progress line. Returns its resolution (or nil inside) once it closed without
+    /// READY; nil while it is open or can't be read.
+    private func checkRow() async -> String?? {
         guard let rowID = ask.row, let cli = actions.cli,
             let out = try? await cli.run(arguments: ["queue", "show", rowID, "--json"])
         else { return nil }
@@ -197,12 +285,10 @@ final class NewRoleStore {
             var state: String
             var resolution: String?
         }
-        // Any closed state counts (done, handed off): only an open row is still being drafted (review of ffde632).
-        guard let row = try? JSONDecoder().decode(Row.self, from: Data(out.stdout.utf8)),
-            RoleAsk.isClosed(state: row.state)
-        else { return nil }
-        return "The kernel's lead closed the ask without a draft"
-            + (row.resolution.map { ": \($0)" } ?? ".")
+        guard let row = try? JSONDecoder().decode(Row.self, from: Data(out.stdout.utf8)) else { return nil }
+        askState = row.state
+        // Any closed state counts (done, handed off): only an open row is still being drafted.
+        return RoleAsk.isClosed(state: row.state) ? .some(row.resolution) : nil
     }
 
     /// Wakes on every change in `folder` (a file written, renamed or removed).
@@ -228,11 +314,11 @@ final class NewRoleStore {
 
     // MARK: Saving
 
-    /// Checks the role with OpenRig (`rig agent validate`), saves it to the person's library (`rig specs add`), and
-    /// adds a seat with it to the rig being built. True once the seat is added.
-    func save() async -> Bool {
+    /// Checks the role with OpenRig (`rig agent validate`) and saves it to the person's library (`rig specs add`).
+    /// Returns the role once the library lists it.
+    func save() async -> Role? {
         guard let draft, problems.isEmpty, let shared = rig.sharedRoleFolder, let cli = actions.cli else {
-            return false
+            return nil
         }
         phase = .saving
         saveError = nil
@@ -244,8 +330,9 @@ final class NewRoleStore {
         do {
             try draft.write(into: staged, shared: shared, available: available)
         } catch {
-            saveError = "Couldn't write the role: \(error.localizedDescription)"
-            return false
+            return failSave(
+                "Couldn't write the role's files. Check the disk has space, then save again.",
+                detail: error.localizedDescription)
         }
         let spec = staged.appending(path: RoleDraft.Files.agent).path(percentEncoded: false)
         if let out = try? await cli.run(arguments: ["agent", "validate", spec, "--json"]) {
@@ -254,8 +341,9 @@ final class NewRoleStore {
                 var errors: [String]
             }
             if let check = try? JSONDecoder().decode(Check.self, from: Data(out.stdout.utf8)), !check.valid {
-                saveError = "OpenRig refused the role: " + check.errors.joined(separator: "; ")
-                return false
+                return failSave(
+                    "OpenRig found a problem in the role: \(check.errors.joined(separator: "; ")). Fix it above, "
+                        + "then save again.", detail: "rig agent validate \(spec)")
             }
         }
         guard
@@ -263,18 +351,27 @@ final class NewRoleStore {
                 of: .addSpec(folder: staged.path(percentEncoded: false)), key: Self.actionKey,
                 success: "Saved the \(draft.name) role to your library")
         else {
-            saveError = "rig specs add didn't save the role. The command's error is below."
-            return false
+            var detail = "rig specs add"
+            if case .failed(let said)? = actions.status[Self.actionKey] { detail += ": \(said)" }
+            actions.clear(Self.actionKey)
+            return failSave(
+                "Couldn't save the role to your library. Try again; if it fails again, check Settings › Connection.",
+                detail: detail)
         }
         struct Added: Decodable { var path: String? }
         let path = (try? JSONDecoder().decode(Added.self, from: Data(added.stdout.utf8)))?.path
         let saved = URL(filePath: path ?? rig.specsRoot.appending(path: draft.name).path)
         guard let role = await rig.addedRole(at: saved) else {
-            saveError = "The role was saved to \(saved.path), but the library doesn't list it yet."
-            return false
+            return failSave(
+                "\(draft.name) is saved, but the role list doesn't show it yet. Cancel, then open Add Seat again to "
+                    + "find it.", detail: saved.path(percentEncoded: false))
         }
-        rig.addSeat(with: role)
-        discard()
-        return true
+        return role
+    }
+
+    private func failSave(_ message: String, detail: String?) -> Role? {
+        saveError = Failure(message: message, detail: detail)
+        announce(message, urgent: true)
+        return nil
     }
 }

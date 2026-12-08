@@ -502,10 +502,23 @@ final class AppStore {
         newRigWindow = window
         newRig = NewRigStore(
             client: client, actions: actions, openRigHome: locator.openRigHome,
-            existingRigs: Set(rigs.map(\.name)), shellPath: shellPath, folder: folder
+            existingRigs: Set(rigs.map(\.name)), shellPath: shellPath, folder: folder,
+            kernel: { [weak self] in self?.draftingKernel ?? .missing },
+            startKernel: { [weak self] in await self?.startKernel() }
         ) { [weak self] name in
             await self?.rigLaunched(name)
         }
+    }
+
+    /// The kernel rig, whose lead drafts New Rig's new roles.
+    private var kernelRig: RigSummary? { rigs.first { $0.name == "kernel" } }
+
+    var draftingKernel: DraftingKernel {
+        DraftingKernel(kernelRig, starting: kernelRig.map { rigOps[$0.id] == .starting } ?? false)
+    }
+
+    func startKernel() async {
+        if let kernelRig { await startRig(kernelRig) }
     }
 
     /// A main window went away. A New Rig sheet over it goes too, so New Rig isn't blocked app-wide.

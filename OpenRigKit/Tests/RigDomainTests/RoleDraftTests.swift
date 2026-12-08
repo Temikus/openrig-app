@@ -1,9 +1,9 @@
 import Foundation
+import RigModel
 import Testing
 import Yams
 
 @testable import RigDomain
-import RigModel
 
 /// New role (rig builder, slice 4): reading the kernel lead's draft, checking it, and building the agent spec.
 @Suite struct RoleDraftTests {
@@ -205,7 +205,8 @@ import RigModel
         let codex = ModelChoices(
             models: [.init(id: "gpt-5.5", label: "GPT-5.5", efforts: ["low", "high"])], efforts: ["low", "high"])
         let claude = ModelChoices(models: [.init(id: "opus", label: "Opus")], efforts: ["low", "high", "xhigh"])
-        var draft = RoleDraft(name: "r", summary: "s", guidance: "g", runtime: "codex", model: "gpt-5.5", effort: "high")
+        var draft = RoleDraft(
+            name: "r", summary: "s", guidance: "g", runtime: "codex", model: "gpt-5.5", effort: "high")
         draft.setRuntime("claude-code", models: claude)
         #expect(draft.runtime == "claude-code")
         #expect(draft.model == nil)
