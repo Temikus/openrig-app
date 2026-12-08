@@ -9,6 +9,12 @@ struct WindowActions {
     var goTo: () -> Void
     /// Nil when the selected rig has nothing running, or a start or stop is in flight.
     var stopRig: (() -> Void)?
+    /// Nil unless the selected rig is stopped with nothing in flight and the daemon is up. Each opens the window's
+    /// confirmation.
+    var archiveRig: (() -> Void)?
+    var deleteRig: (() -> Void)?
+    /// Opens New Rig over this window.
+    var newRig: () -> Void
 }
 
 struct CanvasZoomActions {
@@ -30,6 +36,11 @@ extension FocusedValues {
     @Entry var windowActions: WindowActions?
     @Entry var canvasZoom: CanvasZoomActions?
     @Entry var terminalActions: TerminalActions?
+}
+
+extension EnvironmentValues {
+    /// The main window a view is in, for actions that open a sheet over it.
+    @Entry var mainWindowID: UUID?
 }
 
 struct OpenRigCommands: Commands {
@@ -60,13 +71,17 @@ struct OpenRigCommands: Commands {
             Button("Needs You…") { window?.needsYou() }
                 .keyboardShortcut("j")
                 .disabled(window == nil)
+            Button("Needs You Queue") { openWindow(id: NeedsYouWindow.id) }
+                .keyboardShortcut("j", modifiers: [.command, .shift])
             Button("Go to…") { window?.goTo() }
                 .keyboardShortcut("k")
                 .disabled(window == nil)
             Divider()
-            Button("New Rig…") { store.showNewRig() }
-                .keyboardShortcut("n", modifiers: [.command, .shift])
-                .disabled(!store.isUp || store.newRig != nil)
+            Button("New Rig…") {
+                if let window { window.newRig() } else { store.showNewRig() }
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+            .disabled(!store.isUp || store.newRig != nil)
             Button("Start Rig") {
                 if let rig = store.selectedRig { Task { await store.startRig(rig) } }
             }
@@ -76,6 +91,10 @@ struct OpenRigCommands: Commands {
             Button("Stop Rig…") { window?.stopRig?() }
                 .keyboardShortcut("d", modifiers: [.command, .shift])
                 .disabled(window?.stopRig == nil)
+            Button("Archive Rig…") { window?.archiveRig?() }
+                .disabled(window?.archiveRig == nil)
+            Button("Delete Rig…", role: .destructive) { window?.deleteRig?() }
+                .disabled(window?.deleteRig == nil)
             Divider()
             Button("Refresh") { Task { await store.refreshNow() } }
                 .keyboardShortcut("r")

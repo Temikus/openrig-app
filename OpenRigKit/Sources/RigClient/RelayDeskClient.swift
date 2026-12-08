@@ -18,8 +18,12 @@ public enum RelayDeskError: Error, Equatable, Sendable {
     /// The daemon no longer accepts this phone's token, e.g. revoked on the Mac. Nothing was done.
     case unpaired
     case notFound(String)
-    /// The Mac doesn't offer this call.
+    /// The Mac doesn't offer this call: it is older than this phone.
     case refused
+    /// The Mac refused the call before doing anything, with words written for the person, e.g. `bearer_required`
+    /// ("Update OpenRig on this phone…") or `cannot_check`. Show them as they are.
+    case refusedSaying(String)
+    /// The Mac couldn't do it, e.g. the seat's `rig send` failed. Empty when the Mac gave no reason.
     case failed(String)
     /// No reply came, and nothing was sent: the Mac couldn't be reached.
     case unreachable(String)
@@ -174,6 +178,8 @@ public actor RelayDeskClient {
         } catch .unpaired where resent {
             // The refusal covers only the resend: the first try may have run.
             throw .lostReply
+        } catch .refusedSaying where resent {
+            throw .lostReply
         }
     }
 
@@ -252,9 +258,13 @@ public actor RelayDeskClient {
             throw .unpaired
         case "no_such_row", "no_such_rig": throw .notFound(message)
         case "failed": throw .failed(message)
+        // A code this phone doesn't know still comes with the Mac's words: `bearer_required`, `cannot_check`, or a
+        // newer Mac's own.
+        case .some where !message.isEmpty: throw .refusedSaying(message)
         default:
+            // A bare 403 is the relay's answer to a call it doesn't offer.
             if response.status == 403 { throw .refused }
-            throw .failed(message.isEmpty ? "HTTP \(response.status)" : message)
+            throw .failed("")
         }
     }
 }

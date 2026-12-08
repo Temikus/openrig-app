@@ -47,6 +47,11 @@ func item(
         #expect(!workStatus(item("z", .blocked, blockedOn: "qitem-1")).needsYou)
         // A person's session is outside, though it has no "external:" prefix.
         #expect(Blocker(ref: "artem@external") == .outside("artem@external"))
+        // Another agent settles a row held on its seat; the person's own addresses still need them.
+        #expect(Blocker(ref: "dev-qa@openrig-app") == .seat("dev-qa@openrig-app"))
+        #expect(Blocker(ref: "human@kernel") == .outside("human@kernel"), "kernel is also a rig's name")
+        #expect(Blocker(ref: "human-sam@host") == .outside("human-sam@host"))
+        #expect(!workStatus(item("x", .blocked, blockedOn: "dev-qa@openrig-app")).needsYou)
     }
 
     @Test func closedAndUnknown() {
@@ -133,7 +138,7 @@ func item(
 @Suite struct SelectionRuleTests {
     let rows = [
         item("owned", .inProgress, from: "lead@r", to: "b1@r", updated: 10),
-        item("asks", .blocked, from: "lead@r", to: "b1@r", updated: 5, blockedOn: "external:human"),
+        item("decision", .blocked, from: "lead@r", to: "b1@r", updated: 5, blockedOn: "external:human"),
         item("deleg", .pending, from: "b1@r", to: "rev@r", updated: 20),
         item("old", .done, from: "lead@r", to: "b1@r", updated: 30, closureReason: "no-follow-on"),
         item("other", .inProgress, from: "lead@r", to: "rev@r", updated: 1),
@@ -141,7 +146,7 @@ func item(
 
     @Test func seatQueueGroups() {
         let q = seatQueue(for: "b1@r", in: rows)
-        #expect(q.needsYou.map(\.id) == ["asks"])
+        #expect(q.needsYou.map(\.id) == ["decision"])
         #expect(q.owned.map(\.id) == ["owned"])
         #expect(q.delegated.map(\.id) == ["deleg"])
     }
@@ -151,10 +156,10 @@ func item(
     }
 
     @Test func otherwisePrefersNeedsYouThenOwnedThenDelegated() {
-        #expect(qitemSelection(afterSelecting: "b1@r", current: "other", in: rows) == "asks")
+        #expect(qitemSelection(afterSelecting: "b1@r", current: "other", in: rows) == "decision")
         #expect(qitemSelection(afterSelecting: "rev@r", current: nil, in: rows) == "deleg")
-        let noAsks = rows.filter { $0.id != "asks" }
-        #expect(qitemSelection(afterSelecting: "b1@r", current: nil, in: noAsks) == "owned")
+        let noDecision = rows.filter { $0.id != "decision" }
+        #expect(qitemSelection(afterSelecting: "b1@r", current: nil, in: noDecision) == "owned")
         #expect(qitemSelection(afterSelecting: "nobody@r", current: "other", in: rows) == nil)
     }
 }

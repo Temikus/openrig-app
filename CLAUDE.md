@@ -2,6 +2,10 @@
 
 Tasks are in the `justfile` (`just build`, `just test`, `just lint`). Decisions and the `OPENRIG_DEBUG_*` launch hooks are recorded in `PLAN.md`.
 
+## Wording
+
+When the app shows a person something an agent wants from them, call it a "decision", as openrig.dev does, not an "ask". The daemon and its docs say "ask"; leave wire values such as the relay's `"ask"` kind and the daemon's own names as they are. "Asks you" as a verb is fine. Apply this where it reads naturally; don't twist a sentence to avoid the word.
+
 ## Checking the UI without disturbing the person
 
 The person uses this laptop while you work. Never take the pointer, the keyboard or focus. The snippets below were run as written on macOS 27 (2026-11-20) with another app in front, and focus did not move.

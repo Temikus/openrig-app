@@ -3,7 +3,8 @@ import RigModel
 
 /// What a banner is about; each kind has its own switch in Settings › Notifications.
 public enum NoticeKind: String, CaseIterable, Sendable {
-    case permission, ask, reply, seatDown, otherRig, daemonDown
+    // Raw values are saved in the bannerKinds setting, so a renamed case keeps its old one.
+    case permission, decision = "ask", reply, seatDown, otherRig, daemonDown
 }
 
 /// Where clicking a banner takes the person.
@@ -62,7 +63,7 @@ public func notices(entries: [NeedsYouEntry], rig: String, me: String) -> [Notic
     }
 }
 
-/// A row for the person: an ask, or a reply (an FYI).
+/// A row for the person: a decision, or a reply (an FYI).
 public func notice(for item: QItem, me: String) -> Notice? {
     guard let kind = forYou(item, me: me) else { return nil }
     let from = seatName(item.source)
@@ -71,7 +72,7 @@ public func notice(for item: QItem, me: String) -> Notice? {
             key: "qitem:\(item.id)", kind: .reply, title: "\(from) replied", body: item.summary,
             target: .qitem(item.id))
         : Notice(
-            key: "qitem:\(item.id)", kind: .ask, title: "\(from) asks you", body: item.summary,
+            key: "qitem:\(item.id)", kind: .decision, title: "\(from) asks you", body: item.summary,
             target: .qitem(item.id))
 }
 

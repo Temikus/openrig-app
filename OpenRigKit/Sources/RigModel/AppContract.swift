@@ -1,6 +1,6 @@
 import Foundation
 
-// The daemon's phone-app contract, `/api/apps/v1` (rig 0.7.21 core-app.md): see a person's structured asks and answer
+// The daemon's phone-app contract, `/api/apps/v1` (rig 0.7.21 core-app.md): see a person's structured decisions and answer
 // them as that person, with a credential the owner issues to the app.
 
 /// `GET /capabilities`.
@@ -49,25 +49,25 @@ public struct AppSource: Decodable, Sendable, Equatable {
     }
 }
 
-/// `GET /needs-me`: the person's current structured asks.
+/// `GET /needs-me`: the person's current structured decisions.
 public struct AppNeedsMe: Decodable, Sendable, Equatable {
     public var requests: [AppRequest]
     public var sources: [AppSource]
 
-    /// False when a source was partial or unavailable: an ask absent from `requests` may still be open.
+    /// False when a source was partial or unavailable: a decision absent from `requests` may still be open.
     public var isComplete: Bool { !sources.isEmpty && sources.allSatisfy { $0.state == "available" } }
 
     private enum CodingKeys: String, CodingKey { case requests, sources }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        // One ask that won't decode (no requestId) drops only itself.
+        // One decision that won't decode (no requestId) drops only itself.
         requests = (c.lenient([Lossy<AppRequest>].self, .requests) ?? []).compactMap(\.value)
         sources = AppSource.each(c, .sources)
     }
 }
 
-/// One ask, from needs-me or `GET /requests/:id`.
+/// One decision, from needs-me or `GET /requests/:id`.
 public struct AppRequest: Decodable, Sendable, Equatable, Identifiable {
     public var id: String
     public var asker: String?
@@ -75,17 +75,17 @@ public struct AppRequest: Decodable, Sendable, Equatable, Identifiable {
     public var state: QItemState?
     /// Opaque. An answer must send back the one it was read with.
     public var decisionRevision: String?
-    /// Null for a direct ask. Sent back as read, null included.
+    /// Null for a direct decision. Sent back as read, null included.
     public var episodeKey: String?
     public var body: String?
     public var humanDetail: String?
     public var questions: [HumanQuestion]
     /// Question id → the answer recorded so far.
     public var humanAnswers: [String: AppHumanAnswer]
-    /// False when the contract can't answer this ask; `unsupportedReason` says why.
+    /// False when the contract can't answer this decision; `unsupportedReason` says why.
     public var isAnswerable: Bool
     public var unsupportedReason: String?
-    /// The asking agent's seat can't be confirmed current. The ask can still be answered; no effect is implied.
+    /// The asking agent's seat can't be confirmed current. The decision can still be answered; no effect is implied.
     public var occupantAuthorityUnknown: Bool
 
     public var unansweredQuestions: [HumanQuestion] { questions.filter { humanAnswers[$0.id] == nil } }
@@ -138,11 +138,11 @@ public enum AppHumanAnswer: Sendable, Equatable {
     }
 }
 
-/// `GET /requests/:id/result`: what actually happened to an ask, read separately from the answer's receipt.
+/// `GET /requests/:id/result`: what actually happened to a decision, read separately from the answer's receipt.
 public struct AppResult: Decodable, Sendable, Equatable {
     public var request: AppRequest?
     public var answerReturn: AnswerReturn?
-    /// `not-applicable` unless the ask was a runner's permission request.
+    /// `not-applicable` unless the decision was a runner's permission request.
     public var permissionStatus: String?
     public var workStatus: String?
     public var sources: [AppSource]
@@ -249,7 +249,7 @@ public struct AppAnswerBinding: Codable, Sendable, Equatable {
             expectedRevision: revision, answer: .option(option))
     }
 
-    /// The person's own words. They answer the whole ask, so the daemon files them under the first question still
+    /// The person's own words. They answer the whole decision, so the daemon files them under the first question still
     /// unanswered. Nil when there is none, or the text is blank, has a NUL or is too long.
     public static func replying(_ text: String, to request: AppRequest, as actor: String) -> AppAnswerBinding? {
         guard request.isAnswerable, let revision = request.decisionRevision,
@@ -270,7 +270,7 @@ public struct AppAnswerBinding: Codable, Sendable, Equatable {
         try c.encode(actor, forKey: .actor)
         try c.encode(requestId, forKey: .requestId)
         try c.encode(questionId, forKey: .questionId)
-        // The daemon requires the key: a direct ask's episode is an explicit null.
+        // The daemon requires the key: a direct decision's episode is an explicit null.
         if let episodeKey {
             try c.encode(episodeKey, forKey: .episodeKey)
         } else {
@@ -307,7 +307,7 @@ public struct AppAnswerReceipt: Decodable, Sendable, Equatable {
         public var unansweredText: [String]
         public var message: String?
         public var replyQitemId: String?
-        /// The ask's revision after this write. The next submission on the same ask sends it.
+        /// The decision's revision after this write. The next submission on the same decision sends it.
         public var revisionAfter: String?
         public var conflictCode: String?
 
@@ -369,9 +369,9 @@ public enum AppAnswerFate: Sendable, Equatable {
     case answeredInPlace(message: String?)
     /// Reserved but not finished: resend the same id and binding.
     case incomplete
-    /// Can't be finished as sent (e.g. the ask changed). Needs the person's new decision.
+    /// Can't be finished as sent (e.g. the decision changed). Needs the person's new decision.
     case conflict(String)
-    /// The ask's content was erased.
+    /// The decision's content was erased.
     case sourceUnavailable
     case unknown(String)
 }

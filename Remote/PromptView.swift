@@ -47,7 +47,7 @@ struct PromptView: View {
                     Text(
                         loadFailure == .promptGone
                             ? "It was answered somewhere else, or \(seat) moved on."
-                            : PromptWords.reason(loadFailure, mac: model.macName))
+                            : RelayErrorWords.promptRead(loadFailure, mac: model.macName))
                 }
             } else {
                 ProgressView("Reading the prompt…")
@@ -519,17 +519,6 @@ enum PromptWords {
             )
         case .unreachable: ("Couldn't reach \(mac)", "Nothing was sent.")
         case .failed(let message): ("That didn't go through", message)
-        }
-    }
-
-    /// Why a read failed, for the screen that has no prompt to show.
-    static func reason(_ error: RelayDeskError, mac: String) -> String {
-        switch error {
-        case .unreachable: "Couldn't reach \(mac). Prompts show only when this phone reaches the Mac through Wi-Fi."
-        case .unpaired: "\(mac) no longer accepts this phone. Pair again from OpenRig on the Mac."
-        case .actorMismatch(let message), .notFound(let message), .failed(let message), .decoding(let message):
-            message
-        default: "\(mac) didn't give this prompt. Look at the seat on the Mac."
         }
     }
 }
