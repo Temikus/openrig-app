@@ -5,8 +5,9 @@ import Yams
 @testable import RigDomain
 
 /// A copy of the shipped layout: a template under daemon/specs/rigs, its roles under daemon/specs/agents importing
-/// the shared skill pool, OpenRig's assets, and a project with its own CLAUDE.md and a skill.
-@Suite struct SeatGuidanceTests {
+/// the shared skill pool, OpenRig's assets, and a project with its own CLAUDE.md and a skill. A class, so each test's
+/// tree is removed when it ends.
+@Suite final class SeatGuidanceTests {
     let root = FileManager.default.temporaryDirectory.appending(path: "seatguidance-\(UUID().uuidString)")
     var specs: URL { root.appending(path: "cli/daemon/specs") }
     var templateFolder: URL { specs.appending(path: "rigs/launch/starter") }
@@ -40,6 +41,8 @@ import Yams
                 cwd: "."
         edges: []
         """
+
+    deinit { try? FileManager.default.removeItem(at: root) }
 
     init() throws {
         func write(_ path: String, _ text: String, in base: URL) throws {
