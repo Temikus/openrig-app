@@ -34,8 +34,13 @@ final class NewRigStore {
     struct Preflight: Equatable {
         var errors: [String] = []
         var warnings: [String] = []
+        /// OpenRig's own words when the check itself failed, for a tooltip.
+        var failure: String?
         var ready: Bool { errors.isEmpty }
     }
+
+    static let noAnswer =
+        "OpenRig couldn't check the spec. Check again, and if it still fails, see Settings › Connection."
 
     var step = Step.start
     /// The project folder. Until the spec is saved, an untyped name follows it; after, the name is fixed.
@@ -161,6 +166,11 @@ final class NewRigStore {
     // MARK: Start
 
     func load() async {
+        await loadTemplates()
+        await loadChoices()
+    }
+
+    func loadTemplates() async {
         loading = true
         defer { loading = false }
         do {
@@ -189,7 +199,6 @@ final class NewRigStore {
         } catch {
             loadError = error.userMessage
         }
-        await loadChoices()
     }
 
     /// The picked template's seats replace the draft's. Picking the template already picked changes nothing.
@@ -297,7 +306,7 @@ final class NewRigStore {
                 staged = try stage(yaml, from: template)
             }
         } catch {
-            preflight = Preflight(errors: ["Couldn't write the spec: \(error.localizedDescription)"])
+            finish(Preflight(errors: ["Couldn't write the spec: \(error.localizedDescription)"]))
             return
         }
         var result = Preflight()
@@ -305,23 +314,45 @@ final class NewRigStore {
             result.errors.append("\(destination.path) already exists. Pick another rig name, or remove that spec.")
         }
         guard let cli = actions.cli, let plan = launchPlan else {
-            result.errors.append("rig not found. Pick it in Settings › Connection.")
-            preflight = result
+            result.errors.append(
+                "OpenRig's rig command wasn't found. Pick it in Settings › Connection, then check again.")
+            finish(result)
             return
         }
         // `rig up --plan` runs the launch's own preflight. The spec carries the project folder as each seat's cwd,
         // so no --cwd: what is checked is what a later `rig up <name>` gets.
         let args = ["up", plan.checked + "/rig.yaml", "--plan", "--json"]
-        if let out = try? await cli.run(arguments: args),
-            let report = try? JSONDecoder().decode(PreflightReport.self, from: Data(out.stdout.utf8))
-        {
-            result.errors += report.errors
-            result.warnings += report.warnings
-        } else {
-            result.errors.append("rig up --plan didn't answer.")
+        do {
+            let out = try await cli.run(arguments: args)
+            if let report = try? JSONDecoder().decode(PreflightReport.self, from: Data(out.stdout.utf8)) {
+                result.errors += report.errors
+                result.warnings += report.warnings
+            } else {
+                result.errors.append(Self.noAnswer)
+                let said = [out.stderr, out.stdout].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                result.failure = "rig up --plan: " + (said.first { !$0.isEmpty } ?? "no output (exit \(out.status))")
+            }
+        } catch {
+            result.errors.append(Self.noAnswer)
+            result.failure = "rig up --plan: \(error.localizedDescription)"
         }
-        preflight = result
+        finish(result)
     }
+
+    /// Shows the result and says it, as it arrives some time after Continue.
+    private func finish(_ result: Preflight) {
+        preflight = result
+        if result.ready {
+            let warnings = notes(result.warnings).count
+            let passed = warnings == 0 ? "Preflight passed" : "Preflight passed with \(Self.warnings(warnings))"
+            announce("\(passed). Launch Rig is available.")
+        } else {
+            announce(Self.toFix(notes(result.errors).count), urgent: true)
+        }
+    }
+
+    static func toFix(_ count: Int) -> String { "\(count) thing\(count == 1 ? "" : "s") to fix before launch" }
+    static func warnings(_ count: Int) -> String { count == 1 ? "1 warning" : "\(count) warnings" }
 
     private var launchPlan: SpecLaunch? {
         guard let staged = staged ?? savedSpec else { return nil }

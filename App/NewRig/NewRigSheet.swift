@@ -82,8 +82,7 @@ struct NewRigSheet: View {
         case .seats: model.seatsProblem
         case .review:
             model.preflight.map { preflight in
-                let count = model.notes(preflight.errors).count
-                return preflight.ready ? nil : "\(count) thing\(count == 1 ? "" : "s") to fix before launch"
+                preflight.ready ? nil : NewRigStore.toFix(model.notes(preflight.errors).count)
             } ?? nil
         }
     }
@@ -176,7 +175,13 @@ struct NewRigStart: View {
             if model.loading {
                 ProgressView("Reading the spec library…").frame(maxWidth: .infinity)
             } else if let error = model.loadError {
-                Text(error).foregroundStyle(.secondary)
+                ContentUnavailableView {
+                    Label("No Templates", systemImage: "square.stack.3d.up.slash")
+                } description: {
+                    Text(error)
+                } actions: {
+                    Button("Try Again") { Task { await model.loadTemplates() } }
+                }
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], spacing: 12) {
                     ForEach(model.templates) { template in
@@ -544,7 +549,10 @@ struct NewRigReview: View {
             let warnings = model.notes(preflight.warnings)
             VStack(alignment: .leading, spacing: 8) {
                 if errors.isEmpty { CheckLine(text: "Preflight passed", tone: .ok) }
-                ForEach(errors) { CheckLine(note: $0, tone: .error) }
+                ForEach(errors) { note in
+                    CheckLine(note: note, tone: .error)
+                        .adding(note.text == NewRigStore.noAnswer ? preflight.failure : nil)
+                }
                 if !warnings.isEmpty {
                     DisclosureGroup(isExpanded: $showsWarnings) {
                         VStack(alignment: .leading, spacing: 8) {
@@ -553,12 +561,17 @@ struct NewRigReview: View {
                         .padding(.top, 4)
                     } label: {
                         Label(
-                            warnings.count == 1 ? "1 warning" : "\(warnings.count) warnings",
+                            NewRigStore.warnings(warnings.count),
                             systemImage: "exclamationmark.triangle.fill"
                         )
                         .symbolRenderingMode(.multicolor)
                         .font(.callout)
                     }
+                }
+                if !preflight.ready {
+                    Button("Check Again") { Task { await model.review() } }
+                        .disabled(model.isLaunching)
+                        .help("Write the spec again and rerun the launch checks")
                 }
             }
             Text(
@@ -590,6 +603,13 @@ struct CheckLine: View {
         seats = note.seats
         detail = note.detail.filter { $0 != note.text }
         self.tone = tone
+    }
+
+    /// The line with `more` added to its tooltip.
+    func adding(_ more: String?) -> CheckLine {
+        var line = self
+        if let more { line.detail.append(more) }
+        return line
     }
 
     var body: some View {
