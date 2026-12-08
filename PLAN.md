@@ -669,7 +669,7 @@ Needs You shows "<rig>'s decisions don't use the format. Teach Rig" under the li
 
 Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with three steps: Start, Seats and Review. Mocks: the person's Rig Builder canvas, boards 1–3.
 - **Templates:** the library's rig specs (`GET /api/specs/library?kind=rig`, then each one's `/review` for its text), built-in first. Managed apps (`hasServices`, such as secrets-manager) and the built-in `kernel` are left out: the first starts services, and the second says it is a preview of the running kernel. Blank rig waits for a later slice.
-- **The spec:** `RigDraft` (RigDomain, tested) parses the template with Yams and changes only `name`, each seat's runtime, model and effort, and the removed seats.
+- **The spec:** `RigDraft` (RigDomain, tested) parses the template with Yams and changes `name`, each seat's runtime, model and effort, and the removed seats. It also rewrites each seat's `cwd` to the project folder and each `local:` agent ref to an absolute `path:` ref (both below), and a seat switched to terminal drops the keys only an agent seat may carry.
   - A removed seat takes its pod edges and its rig edges with it; a pod left empty goes too.
   - Every other key stays, startup files and env included.
   - A saved spec can't use `..` or absolute paths for `culture_file`, docs or startup files (`rig spec validate`). Only an agent ref may be absolute (`path:`). So `local:` refs become `path:<absolute>`, and Launch copies the template's folder beside the new rig.yaml. A template that is a lone file at the top of `~/.openrig/specs` gets only its rig.yaml, as its folder is the whole library.
