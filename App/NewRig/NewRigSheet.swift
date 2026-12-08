@@ -45,8 +45,8 @@ struct NewRigSheet: View {
         } message: {
             Text(
                 model.isSaved
-                    ? "\(model.name) stays in your library, with its seats as last checked. Start it later with "
-                        + "rig up \(model.name)."
+                    ? "\(model.name) stays in your library as it was last launched; changes made since aren't kept. "
+                        + "Start it later with rig up \(model.name)."
                     : "Your choices here won't be kept. Nothing on disk changes, and your project folder isn't touched."
             )
         }
@@ -575,7 +575,7 @@ struct NewRigReview: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(
                     model.isSaved
-                        ? "\(model.name) is in your library. Launch Rig starts it with these seats."
+                        ? "\(model.name) is in your library. Launch Rig updates it with these seats, then starts it."
                         : "Launch Rig saves this rig to your library as \(model.name), then starts it."
                 )
                 .fixedSize(horizontal: false, vertical: true)
