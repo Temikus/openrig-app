@@ -421,8 +421,8 @@ struct SeatRow: View {
                 "Effort for \(seat.id)",
                 selection: Binding(get: { seat.effort }, set: { model.setEffort($0, for: seat.id) })
             ) {
-                Text("Default").tag(String?.none)
-                ForEach(levels(choices), id: \.self) { Text($0.capitalized).tag(Optional($0)) }
+                Text(agentSeat ? "\(Runtime.label(seat.runtime)) default" : "None").tag(String?.none)
+                ForEach(levels(choices), id: \.self) { Text(ModelChoices.effortLabel($0)).tag(Optional($0)) }
             }
             .labelsHidden()
             .disabled(!agentSeat)
@@ -511,6 +511,7 @@ struct NewRigReview: View {
         } action: {
             width = $0
         }
+        .onChange(of: model.preflight, initial: true) { foldWarnings() }
     }
 
     private var summary: some View {
@@ -591,7 +592,7 @@ struct NewRigReview: View {
         }
     }
 
-    /// Errors stay open, above the warnings; warnings fold behind their count.
+    /// Errors stay open, above the warnings. More than three warnings fold behind their count.
     @ViewBuilder private var checks: some View {
         if let preflight = model.preflight {
             let errors = model.notes(preflight.errors)
@@ -631,6 +632,10 @@ struct NewRigReview: View {
         } else {
             ProgressView("Checking the spec…").controlSize(.small)
         }
+    }
+
+    private func foldWarnings() {
+        showsWarnings = model.preflight.map { model.notes($0.warnings).count <= 3 } ?? false
     }
 }
 

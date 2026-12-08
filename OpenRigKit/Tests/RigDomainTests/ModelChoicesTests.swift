@@ -62,6 +62,12 @@ import Testing
         #expect(listed.models(including: "claude-opus-5-5").last?.id == "claude-opus-5-5", "a typed ID stays listed")
     }
 
+    @Test func effortLevelsReadAsWords() {
+        #expect(ModelChoices.effortLabel("xhigh") == "Extra High")
+        #expect(ModelChoices.effortLabel("medium") == "Medium")
+        #expect(ModelChoices.effortLabel("max") == "Max")
+    }
+
     @Test func roleDefaultNamesTheModelFirst() {
         let claude = ModelChoices.claude(help: Self.claudeHelp)
         #expect(claude.roleDefault(model: "opus", runtime: "claude-code") == "Opus (role's model)", "the listed label")

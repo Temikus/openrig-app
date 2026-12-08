@@ -51,6 +51,15 @@ public struct ModelChoices: Sendable, Equatable {
         return "\(Runtime.label(runtime)) default"
     }
 
+    /// An effort level as the pop-up shows it: "xhigh" → "Extra High", "medium" → "Medium".
+    public static func effortLabel(_ level: String) -> String {
+        switch level {
+        case "xhigh": "Extra High"
+        case "xlow": "Extra Low"
+        default: level.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
+        }
+    }
+
     /// `codex debug models`: the models it shows in its own picker (`visibility: list`), in its order.
     public static func codex(catalog data: Data) -> ModelChoices {
         struct Catalog: Decodable {
