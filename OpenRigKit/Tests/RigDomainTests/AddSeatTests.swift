@@ -227,6 +227,86 @@ import Yams
         #expect(!NewRigWork.wouldLose(folder: nil, startFolder: nil, name: "", draft: nil, setAside: .blank()))
     }
 
+    @Test func aTerminalSeatHasNoRoleAndNoLinks() throws {
+        let templates = try Self.templates()
+        let rules = EdgeRules(learningFrom: templates)
+        var draft = templates[1]
+        let shell = RigDraft.Seat.terminal(pod: "dev", member: "shell")
+        #expect(rules.edges(for: shell, in: draft).isEmpty)
+        draft.add(shell)
+        #expect(draft.roleName(shell) == Runtime.terminal)
+        let member = try #require(pod(try parsed(draft), "dev")?["members"]?.sequence?.last)
+        #expect(member["id"]?.string == "shell")
+        #expect(member["agent_ref"]?.string == "builtin:terminal")
+        #expect(member["runtime"]?.string == Runtime.terminal)
+        #expect(member["profile"]?.string == "none")
+    }
+
+    @Test func undoingAReusedNameShowsTheTemplateSeatsRole() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "roles-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["implementer", "reviewer"] {
+            let folder = root.appending(path: "agents/\(name)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try "name: \(name)\nprofiles:\n  default: {}\n".write(
+                to: folder.appending(path: "agent.yaml"), atomically: true, encoding: .utf8)
+        }
+        let yaml = """
+            name: starter
+            pods:
+              - id: dev
+                label: Project
+                members:
+                  - id: build
+                    agent_ref: "local:agents/implementer"
+                    runtime: claude-code
+            """
+        let before = try RigDraft(template: yaml, folder: root.path(percentEncoded: false))
+        var after = before
+        after.remove("dev.build")
+        let reviewer = root.appending(path: "agents/reviewer").path(percentEncoded: false)
+        after.add(.added(pod: "dev", member: "build", role: reviewer, runtime: "claude-code"))
+        #expect(after.roleNames["dev.build"] == "reviewer")
+        // An undo puts `before` back: its names come from its own seats, not from the added one's.
+        #expect(before.roleNames["dev.build"] == "implementer")
+    }
+
+    @Test func pickingARoleKeepsATypedNameAndPod() {
+        let form = AddSeatForm()
+        let implementer = role(Self.implementer, "implementer")
+        form.choose(.role(implementer), suggestion: ("build", "dev"), runtime: "claude-code", models: ModelChoices())
+        #expect((form.member, form.pod) == ("build", "dev"))
+        form.choose(.role(role(Self.qa, "qa")), suggestion: ("review", "dev"), runtime: "codex", models: ModelChoices())
+        #expect(form.member == "review", "still the suggestion, so it follows the pick")
+        form.member = "api-check"
+        form.pod = "qa"
+        form.choose(.role(implementer), suggestion: ("build", "dev"), runtime: "claude-code", models: ModelChoices())
+        #expect((form.member, form.pod) == ("api-check", "qa"))
+        #expect(form.runtime == "claude-code")
+    }
+
+    @Test func theFormMakesTheSeatItShows() throws {
+        let form = AddSeatForm()
+        #expect(form.problem(taken: []) == "Pick the role this seat plays, or Terminal.")
+        #expect(form.seat == nil)
+        form.choose(.terminal, suggestion: ("shell", "dev"), runtime: Runtime.terminal, models: ModelChoices())
+        #expect(!form.runsAgent)
+        #expect(form.seat == .terminal(pod: "dev", member: "shell"))
+        #expect(form.problem(taken: ["shell"]) == "This rig already has a seat named shell. Choose another name.")
+        let codex = ModelChoices(models: [.init(id: "gpt-5", label: "GPT-5", efforts: ["low", "high"])])
+        form.choose(.role(role(Self.qa, "qa")), suggestion: ("review", "dev"), runtime: "codex", models: codex)
+        #expect(form.member == "review")
+        form.setModel("gpt-5", models: codex)
+        form.effort = "high"
+        #expect(try #require(form.seat).model == "gpt-5")
+        form.typesModel = true
+        #expect(form.problem(taken: []) == "Type a model ID, or pick a model.")
+        form.typedModel = " gpt-5.1-codex "
+        #expect(form.seat?.model == "gpt-5.1-codex")
+        form.setRuntime("stub", models: ModelChoices())
+        #expect(form.seat?.model == nil && form.seat?.effort == nil, "a stub seat runs no model")
+    }
+
     @Test func aRoleWithoutUsualNamesIsNamedFromItself() {
         let rules = EdgeRules(learningFrom: [])
         let pick = rules.suggestion(for: role("/x/designer", "Product designer"), taken: [])

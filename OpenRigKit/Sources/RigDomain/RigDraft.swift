@@ -33,6 +33,13 @@ public struct RigDraft: Sendable, Equatable {
                 templateRuntime: "", profile: "default", isAdded: true)
         }
 
+        /// A terminal seat added in New Rig: a plain shell, with no role or agent.
+        public static func terminal(pod: String, member: String) -> Seat {
+            Seat(
+                pod: pod, member: member, agentRef: "builtin:terminal", runtime: Runtime.terminal, model: nil,
+                effort: nil, templateRuntime: Runtime.terminal, profile: "none", isAdded: true)
+        }
+
         /// The logical id, as edges and sessions name it: "dev.build".
         public var id: String { "\(pod).\(member)" }
         public var isTerminal: Bool { templateRuntime == Runtime.terminal }
@@ -269,6 +276,16 @@ public struct RigDraft: Sendable, Equatable {
         if seat.agentRef == "builtin:terminal" { return Runtime.terminal }
         guard let folder = agentFolder(seat) else { return seat.agentRef ?? "" }
         return agentSpec(seat)?["name"]?.string ?? folder.lastPathComponent
+    }
+
+    /// Each seat's role name, read from the seats themselves, so it can't lag behind an undo.
+    public var roleNames: [Seat.ID: String] {
+        Dictionary(seats.map { ($0.id, roleName($0)) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Each seat's `roleDefault`.
+    public var roleDefaults: [Seat.ID: RoleDefault] {
+        Dictionary(seats.map { ($0.id, roleDefault($0)) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// What a seat's role sets when the rig spec names no model: its profile's `preferences`, else the agent spec's
