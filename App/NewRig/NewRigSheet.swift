@@ -427,7 +427,7 @@ struct SeatRow: View {
                         }
                     })
             ) {
-                let role = model.roleDefaults[seat.id]?.model(on: seat.runtime)
+                let role = model.roleDefaults[seat.id]?.model
                 Text(choices.roleDefault(model: role, runtime: seat.runtime)).tag(String?.none)
                 ForEach(choices.models(including: seat.model)) { Text($0.label).tag(Optional($0.id)) }
                 Divider()

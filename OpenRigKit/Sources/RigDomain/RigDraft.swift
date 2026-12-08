@@ -174,7 +174,7 @@ public struct RigDraft: Sendable, Equatable {
             [preferences?[key]?.string, spec["defaults"]?[key]?.string]
                 .compactMap { $0?.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
         }
-        return RoleDefault(model: value("model"), runtime: value("runtime") ?? "claude-code")
+        return RoleDefault(model: value("model"))
     }
 
     private func agentSpec(_ seat: Seat) -> Node? {
@@ -190,19 +190,13 @@ public struct RigDraft: Sendable, Equatable {
     }
 }
 
-/// A role's own model, and the runtime it was chosen for.
+/// A role's own model. OpenRig passes it to the seat on whatever runtime the seat runs.
 public struct RoleDefault: Sendable, Equatable {
     public var model: String?
-    public var runtime: String
 
-    public init(model: String? = nil, runtime: String = "claude-code") {
+    public init(model: String? = nil) {
         self.model = model
-        self.runtime = runtime
     }
-
-    /// The role's model on a seat running `runtime`: a Codex model means nothing to Claude Code, so a seat moved to
-    /// another runtime shows that runtime's default.
-    public func model(on runtime: String) -> String? { runtime == self.runtime ? model : nil }
 }
 
 /// The runtimes a rig spec seat can name (the daemon's adapters).

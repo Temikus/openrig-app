@@ -271,9 +271,9 @@ import Yams
             """
         let draft = try RigDraft(template: yaml, folder: root.path)
         #expect(draft.seats.map { draft.roleDefault($0).model } == ["sonnet", "opus-4-6", nil, nil])
-        // The label follows the seat's runtime (lead, 2026-11-26): a Claude Code role's model isn't Codex's.
-        let role = draft.roleDefault(draft.seats[0])
-        #expect(role.model(on: "claude-code") == "sonnet")
-        #expect(role.model(on: "codex") == nil)
+        // The role's model doesn't depend on the seat's runtime: OpenRig passes it on any runtime.
+        var moved = draft
+        moved.seats[0].runtime = "codex"
+        #expect(moved.roleDefault(moved.seats[0]).model == "sonnet")
     }
 }
