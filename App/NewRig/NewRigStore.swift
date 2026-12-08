@@ -259,6 +259,8 @@ final class NewRigStore {
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             rolesError = nil
         } catch {
+            // The message says only Terminal is offered, so no stale roles either.
+            roleLibrary = []
             rolesError = error.userMessage
         }
     }

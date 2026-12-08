@@ -160,6 +160,13 @@ import Yams
         #expect(SeatName.unique("build", taken: ["build", "build2"]) == "build3")
         #expect(SeatName.unique("r1", taken: ["r1"]) == "r2")
         #expect(SeatName.from("Independent reviewer") == "independent-reviewer")
+        for name in ["Rôle QA", "Révieweur", "Ревьюер", "日本 builder", "--Data · Ops--", "Straße"] {
+            #expect(SeatName.problem(SeatName.from(name), taken: []) == nil, "\(name) → \(SeatName.from(name))")
+        }
+        #expect(SeatName.from("Rôle QA") == "role-qa")
+        #expect(SeatName.from("Ревьюер") == "seat")
+        #expect(SeatName.from("日本 builder") == "builder")
+        #expect(SeatName.from("--Data · Ops--") == "data-ops")
         #expect(
             SeatName.problem("build", taken: ["build"])
                 == "This rig already has a seat named build. Choose another name.")
@@ -305,6 +312,14 @@ import Yams
         #expect(form.seat?.model == "gpt-5.1-codex")
         form.setRuntime("stub", models: ModelChoices())
         #expect(form.seat?.model == nil && form.seat?.effort == nil, "a stub seat runs no model")
+    }
+
+    @Test func edgeRulesWithOtherNamesDiffer() throws {
+        let rules = EdgeRules(learningFrom: try Self.templates())
+        var renamed = rules
+        #expect(renamed == rules)
+        renamed.names[Self.implementer] = ("make", "dev")
+        #expect(renamed != rules, "same edges, another usual name")
     }
 
     @Test func aRoleWithoutUsualNamesIsNamedFromItself() {
