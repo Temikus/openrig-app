@@ -294,6 +294,7 @@ final class AppStore {
         let found = await ShellPath.load()
         guard found != shellPath else { return }
         shellPath = found
+        newRig?.shellPath = found
         actions.use(cli())
         // A RigStore keeps the tmux it was made with; replace it only if the shell found a different one.
         if let id = selectedRigID, let rig, rig.terminals.tmux?.executable != tmux()?.executable {

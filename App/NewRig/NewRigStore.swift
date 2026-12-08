@@ -89,7 +89,11 @@ final class NewRigStore {
     private let actions: ActionStore
     private let openRigHome: URL
     private let existingRigs: Set<String>
-    private let shellPath: [String]
+    /// The shell's PATH folders. AppStore reads them after launch, so they can arrive after the sheet opened: the
+    /// model lists are then read again, for runtimes found only on that PATH.
+    var shellPath: [String] {
+        didSet { if shellPath != oldValue { Task { await loadChoices() } } }
+    }
     /// Called with the rig's name once `rig up` has started it.
     private let launched: (String) async -> Void
 
