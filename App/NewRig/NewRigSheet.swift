@@ -383,15 +383,16 @@ struct SeatRow: View {
             }
             .contentShape(.rect)
             .contextMenu { removeItem }
-            Text(model.roles[seat.id] ?? "").lineLimit(1)
+            role
+                .lineLimit(1)
                 .contentShape(.rect)
                 .contextMenu { removeItem }
             Picker(
                 "Runtime for \(seat.id)",
                 selection: Binding(get: { seat.runtime }, set: { model.setRuntime($0, for: seat.id) })
             ) {
-                ForEach(seat.isTerminal ? [Runtime.terminal] : Runtime.all, id: \.self) {
-                    Text(Runtime.label($0)).tag($0)
+                ForEach(runtimes, id: \.self) {
+                    Text($0 == Runtime.terminal ? "Terminal (no agent)" : Runtime.label($0)).tag($0)
                 }
             }
             .labelsHidden()
@@ -436,9 +437,28 @@ struct SeatRow: View {
             }
             .buttonStyle(.borderless)
             .padding(.leading, 6)
-            .help("Remove \(seat.id) and its edges")
-            .accessibilityLabel("Remove \(seat.id)")
+            .help("Remove the \(seat.member) seat and its links to other seats. ⌘Z puts it back.")
+            .accessibilityLabel("Remove the \(seat.member) seat")
         }
+    }
+
+    /// A terminal seat runs no agent, so the role it had is dropped from the spec.
+    @ViewBuilder private var role: some View {
+        if seat.runtime == Runtime.terminal {
+            Text("None").foregroundStyle(.secondary).help("A terminal seat runs no agent, so it has no role.")
+        } else {
+            Text(model.roles[seat.id] ?? "")
+        }
+    }
+
+    /// Stub is a test adapter: offered in DEBUG builds, else only to a seat that already uses it.
+    private var runtimes: [String] {
+        if seat.isTerminal { return [Runtime.terminal] }
+        #if DEBUG
+            return Runtime.all
+        #else
+            return Runtime.all.filter { $0 != "stub" || seat.runtime == "stub" }
+        #endif
     }
 
     private var removeItem: some View {
