@@ -146,7 +146,7 @@ struct NewRigSheet: View {
                     Task { if await model.launch() { dismiss() } }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(model.preflight?.ready != true || model.isLaunching)
+                .disabled(!model.canLaunch)
             } else {
                 Button("Continue") { model.go(to: NewRigStore.Step(rawValue: model.step.rawValue + 1) ?? .review) }
                     .keyboardShortcut(.defaultAction)
