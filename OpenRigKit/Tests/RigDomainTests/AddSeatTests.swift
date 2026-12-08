@@ -160,6 +160,13 @@ import Yams
         #expect(SeatName.unique("build", taken: ["build", "build2"]) == "build3")
         #expect(SeatName.unique("r1", taken: ["r1"]) == "r2")
         #expect(SeatName.from("Independent reviewer") == "independent-reviewer")
+        for name in ["Rôle QA", "Révieweur", "Ревьюер", "日本 builder", "--Data · Ops--", "Straße"] {
+            #expect(SeatName.problem(SeatName.from(name), taken: []) == nil, "\(name) → \(SeatName.from(name))")
+        }
+        #expect(SeatName.from("Rôle QA") == "role-qa")
+        #expect(SeatName.from("Ревьюер") == "seat")
+        #expect(SeatName.from("日本 builder") == "builder")
+        #expect(SeatName.from("--Data · Ops--") == "data-ops")
         #expect(
             SeatName.problem("build", taken: ["build"])
                 == "This rig already has a seat named build. Choose another name.")

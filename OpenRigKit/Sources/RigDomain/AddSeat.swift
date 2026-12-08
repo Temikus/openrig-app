@@ -182,8 +182,10 @@ public final class AddSeatForm {
 
 public enum SeatName {
     /// "Independent reviewer" → "independent-reviewer": what a member id may hold.
+    /// Accents fold ("Rôle" → "role"); other letters, such as Cyrillic, are dropped, as `problem` allows only ASCII.
     public static func from(_ text: String) -> String {
-        let id = text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
+        let folded = text.folding(options: .diacriticInsensitive, locale: nil).lowercased()
+        let id = folded.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: "-")
         return id.isEmpty ? "seat" : id
     }
 
