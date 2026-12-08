@@ -137,12 +137,16 @@ final class NewRigStore {
     @ObservationIgnored private let kernelState: () -> DraftingKernel
     /// Starts the kernel rig (its sidebar Start), for New role.
     @ObservationIgnored let startKernel: () async -> Void
+    /// Why the last Start Kernel failed, in OpenRig's words; nil otherwise.
+    @ObservationIgnored private let kernelStartFailure: () -> String?
 
     init(
         client: DaemonHTTP, actions: ActionStore, openRigHome: URL, existingRigs: Set<String>, shellPath: [String],
         folder: URL? = nil, kernel: @escaping () -> DraftingKernel = { .missing },
-        startKernel: @escaping () async -> Void = {}, launched: @escaping (String) async -> Void
+        startKernel: @escaping () async -> Void = {}, kernelStartError: @escaping () -> String? = { nil },
+        launched: @escaping (String) async -> Void
     ) {
+        self.kernelStartFailure = kernelStartError
         self.kernelState = kernel
         self.startKernel = startKernel
         self.client = client
@@ -305,6 +309,7 @@ final class NewRigStore {
     }
     /// The kernel rig, whose lead drafts new roles.
     var kernel: DraftingKernel { kernelState() }
+    var kernelStartError: String? { kernelStartFailure() }
 
     /// Why "Make a new role…" is off, for its tooltip; nil when it can open.
     var newRoleUnavailable: String? {

@@ -22,11 +22,18 @@ struct NewRolePanel: View {
             if role.draft != nil {
                 Divider()
                 DraftEditor(rig: rig, role: role)
-                    // A redraft replaces the draft, so edits wait for it; Save reads the draft as it is.
-                    .disabled(role.phase == .drafting || role.phase == .saving)
+                    // A redraft replaces the draft, so edits wait for it; Save reads the draft as it is, and once
+                    // saved, later edits wouldn't reach the library.
+                    .disabled(role.phase == .drafting || role.phase == .saving || role.saved != nil)
             }
         }
         .onAppear { if role.draft == nil { requestFocused = true } }
+        .onChange(of: requestFocused) { _, focused in role.requestFocused = focused }
+        .onDisappear {
+            role.requestFocused = false
+            role.guidanceFocused = false
+            role.filterFocused = false
+        }
         .confirmationDialog("Replace your edits with a new draft?", isPresented: $confirmingRedraft) {
             Button("Draft Again", role: .destructive) { role.draftRole() }
             Button("Keep My Edits", role: .cancel) {}
@@ -39,10 +46,13 @@ struct NewRolePanel: View {
     }
 
     private var subtitle: String {
-        let start = "Say what the role should do. The kernel's lead drafts it, then you check and edit every part. "
-        if case .seat(let id) = role.purpose, let seat = rig.seat(id) {
-            return start + "Saving adds it to your role library and gives it to \(seat.member) in place of "
-                + "\(rig.roles[id] ?? "its role")."
+        let start =
+            "Say what the role should do. The lead agent of your kernel rig (OpenRig's own rig) drafts it, then you "
+            + "check and edit every part. "
+        if let seat = role.seat {
+            return start + "Saving adds it to your role library and gives it to \(seat.member) in place of the "
+                + "\(rig.roles[seat.id] ?? "current") role. \(seat.member) keeps its name, runtime, model and effort "
+                + "choices, notes, the skills you added and its links."
         }
         return start + "Saving adds it to your role library, for this rig and any later one."
     }
@@ -50,21 +60,26 @@ struct NewRolePanel: View {
     private var request: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("What should the new role do?").font(.headline)
-            HStack(spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                // Grows to five lines; ⌥Return starts a new line.
                 TextField(
                     "What should the new role do?", text: $role.line,
-                    prompt: Text("Reviews database migrations for safety before they merge")
+                    prompt: Text("Reviews database migrations for safety before they merge"), axis: .vertical
                 )
+                .lineLimit(1...5)
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
                 .focused($requestFocused)
-                // Only the first draft: Return would otherwise replace a draft without asking.
+                // Return drafts only the first time: later it would replace a draft without asking. It never
+                // reaches Save, whose shortcut is off while this field has focus (`ownsReturn`).
                 .onSubmit { if role.draft == nil { role.draftRole() } }
-                .disabled(role.phase == .drafting || role.phase == .saving)
-                Button(role.draft == nil ? "Draft Role" : "Draft Again") {
+                .disabled(role.phase == .drafting || role.phase == .saving || role.saved != nil)
+                Button(role.draftTitle) {
                     if role.isEdited { confirmingRedraft = true } else { role.draftRole() }
                 }
-                .disabled(role.draftBlocker != nil || role.phase == .drafting || role.phase == .saving)
+                .disabled(
+                    role.draftBlocker != nil || role.phase == .drafting || role.phase == .saving || role.saved != nil
+                )
                 .help(
                     role.draftBlocker
                         ?? (role.draft == nil
@@ -86,10 +101,16 @@ struct NewRolePanel: View {
                 Text(notice)
                 if rig.kernel == .stopped {
                     Button("Start Kernel") { Task { await rig.startKernel() } }
-                        .help("Start the kernel rig, whose lead drafts new roles")
+                        .help("Start the kernel rig, whose lead drafts new roles. It usually takes under a minute.")
                 }
             }
             .font(.callout)
+            if rig.kernel == .stopped, let error = rig.kernelStartError {
+                Text("The kernel rig didn't start. Try Start Kernel again; if it fails again, check it after New Rig.")
+                    .font(.callout).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(error)
+            }
         } else {
             switch role.phase {
             case .drafting:
@@ -133,13 +154,14 @@ private struct DraftEditor: View {
     @State private var width: CGFloat = 0
     /// "Other…": the model ID is typed.
     @State private var typesModel = false
+    @State private var addingSkill = false
 
     /// Guidance beside skills and defaults from this width; below it, they go under.
     private static let sideBySide: CGFloat = 640
     private static let other = "\u{0}other"
     private static let sources: [SkillChoice.Source: String] = [
         .openRig: "OpenRig's shared skill", .project: "From this project, copied into the role",
-        .library: "From your skills, copied into the role",
+        .library: "From your OpenRig skills, copied into the role",
     ]
 
     var body: some View {
@@ -177,7 +199,7 @@ private struct DraftEditor: View {
                     defaults(draft)
                     if let path = role.savedPath {
                         field(
-                            "Saved to", help: "Your role library. Add Seat offers it in every rig from then on.",
+                            "Saves to", help: "Your role library. Add Seat offers it in every rig from then on.",
                             labelsControl: false
                         ) {
                             Text(path)
@@ -218,10 +240,21 @@ private struct DraftEditor: View {
 
     private func skills(_ draft: Binding<RoleDraft>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Skills").font(.headline)
-            Text("Ticked skills are installed for every seat with this role. Untick any it doesn't need.")
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("Skills").font(.headline)
+                Spacer()
+                Button(
+                    addingSkill ? "Close List" : "Add Skill…", systemImage: addingSkill ? "chevron.up" : "plus"
+                ) { addingSkill.toggle() }
+                .controlSize(.small)
+                .help(addingSkill ? "Hide the skills you can add" : "Add a skill to this role")
+            }
+            Text(
+                "Ticked skills are installed for every seat with this role. Untick any it doesn't need, or add one "
+                    + "with Add Skill…."
+            )
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             if draft.wrappedValue.skills.isEmpty {
                 Text("The kernel's lead suggested none.").font(.callout).foregroundStyle(.secondary)
             }
@@ -246,6 +279,13 @@ private struct DraftEditor: View {
                 .accessibilityLabel(skill.id + (unknown ? ", not found, left out" : ""))
                 .accessibilityHint(unknown ? "" : skill.why)
             }
+            if addingSkill {
+                SkillPicker(
+                    offered: role.available, taken: Set(draft.wrappedValue.skills.filter(\.on).map(\.id)),
+                    add: { draft.wrappedValue.addSkill($0.id, why: $0.summary ?? "") },
+                    close: { addingSkill = false },
+                    focused: { if role.filterFocused != $0 { role.filterFocused = $0 } })
+            }
         }
     }
 
@@ -256,7 +296,7 @@ private struct DraftEditor: View {
         let label = Runtime.label(value.runtime)
         return VStack(alignment: .leading, spacing: 6) {
             Text("Defaults").font(.headline)
-            Text("What a seat with this role runs unless its rig picks something else.")
+            Text(role.seatKeeps ?? "What a seat with this role runs unless its rig picks something else.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 8) {

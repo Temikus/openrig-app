@@ -149,15 +149,23 @@ struct NewRigSheet: View {
             .disabled(problem != nil)
     }
 
-    /// While New role shows, the footer is its action row. Cancel (Esc) asks first when there is a draft, and goes
-    /// back to Add Seat or the seat's detail; Save (Return) saves the role.
+    /// While New role shows, the footer is its action row. Cancel (Esc) asks first when there is a draft or one is on
+    /// its way, and goes back to Add Seat or the seat's detail; Save (Return) saves the role.
     @ViewBuilder private func newRoleActions(_ role: NewRoleStore) -> some View {
-        let name = role.draft?.name.isEmpty == false ? role.draft!.name : "the role"
+        let name = role.name
         if role.phase == .saving {
             ProgressView().controlSize(.small)
-            Text("Saving \(name) to your library…").foregroundStyle(.secondary)
+            Text(role.saved == nil ? "Saving \(name) to your library…" : "Looking for \(name) in the role list…")
+                .foregroundStyle(.secondary)
         } else if let error = role.saveError {
             Text(error.message).foregroundStyle(.red).help(error.detail ?? "")
+        } else if role.phase == .drafting {
+            Text(
+                role.draft == nil
+                    ? "Waiting for the draft. You can edit all of it before saving."
+                    : "Wait for the new draft, or Cancel Draft to keep this one."
+            )
+            .foregroundStyle(.secondary)
         } else if let problem = role.problems.first {
             Text(problem).foregroundStyle(.secondary)
         } else if role.draft != nil {
@@ -166,30 +174,38 @@ struct NewRigSheet: View {
             Text("Draft the role first. You can edit all of it before saving.").foregroundStyle(.secondary)
         }
         Spacer(minLength: 8)
-        Button("Cancel") {
+        // After a save, the role is in the library: Close loses nothing, so it doesn't ask.
+        Button(role.saved == nil ? "Cancel" : "Close") {
             if role.hasWork { confirmingRoleDiscard = true } else { model.closeRole() }
         }
-        // Esc in role.md leaves the editor first.
-        .keyboardShortcut(role.guidanceFocused ? nil : .cancelAction)
+        // Esc in role.md or the skill filter is theirs first.
+        .keyboardShortcut(role.ownsEscape ? nil : .cancelAction)
         .disabled(role.phase == .saving)
         .help(
-            role.phase == .drafting
-                ? "Withdraw the request and go back" : "Go back without saving the role"
+            role.saved != nil
+                ? "Go back. \(name) stays in your library."
+                : role.phase == .drafting ? "Withdraw the request and go back" : "Go back without saving the role"
         )
         .confirmationDialog("Discard the new role?", isPresented: $confirmingRoleDiscard) {
             Button("Discard Role", role: .destructive) { model.closeRole() }
             Button("Keep Editing", role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: {
-            Text(
-                "\(name) isn't saved, so \(role.isEdited ? "the draft and your edits go" : "the draft goes")."
-                    + (role.phase == .drafting ? " The request to the kernel's lead is withdrawn." : ""))
+            Text(roleDiscardText(role))
         }
         Button(role.saveTitle) { Task { await model.saveRole() } }
-            // Return in role.md is a new line.
-            .keyboardShortcut(role.guidanceFocused ? nil : .defaultAction)
+            // Return in role.md is a new line, and in the request field never saves.
+            .keyboardShortcut(role.ownsReturn ? nil : .defaultAction)
             .disabled(
-                role.draft == nil || !role.problems.isEmpty || role.phase == .saving || role.phase == .drafting)
+                role.draft == nil || (role.saved == nil && !role.problems.isEmpty) || role.phase == .saving
+                    || role.phase == .drafting)
+    }
+
+    private func roleDiscardText(_ role: NewRoleStore) -> String {
+        let withdrawn = role.phase == .drafting ? " The request to the kernel's lead is withdrawn." : ""
+        guard role.draft != nil else { return "The draft on its way is lost." + withdrawn }
+        let lost = role.isEdited ? "the draft and your edits are lost" : "the draft is lost"
+        return "\(role.name) isn't saved, so \(lost)." + withdrawn
     }
 
     /// While a seat's detail shows, the footer is its own: Done (Return) and the detail's All Seats (Esc) go back to
@@ -201,7 +217,6 @@ struct NewRigSheet: View {
         )
         .foregroundStyle(.secondary)
         Spacer(minLength: 8)
-        NewRoleLink(model: model)
         Button("Done") { model.detailSeat = nil }
             // Return in the notes is a new line; in the skill filter it adds the only match.
             .keyboardShortcut(model.detailTyping ? nil : .defaultAction)
@@ -479,7 +494,11 @@ struct NewRigSeats: View {
             } else if let form = model.adding {
                 AddSeatPanel(model: model, form: form)
             } else if let id = model.detailSeat, let seat = model.seat(id) {
-                SeatDetail(model: model, seat: seat)
+                VStack(alignment: .leading, spacing: 14) {
+                    SeatDetail(model: model, seat: seat)
+                    Divider()
+                    NewRoleLink(model: model)
+                }
             } else {
                 seats
             }
@@ -563,22 +582,33 @@ struct NewRigSeats: View {
     }
 }
 
-/// Opens New role from Add Seat or a seat's detail; off, with the reason as its tooltip, when drafting can't work.
+/// Opens New role from Add Seat or a seat's detail. When drafting can't work, it is off and says why under it.
 struct NewRoleLink: View {
     let model: NewRigStore
 
     var body: some View {
         let unavailable = model.newRoleUnavailable
         let seat = model.adding == nil ? model.detailSeat.flatMap(model.seat) : nil
-        Button(seat.map { "Make a new role for \($0.member)…" } ?? "None of the roles fit? Make a new role…") {
-            model.makeRole()
+        VStack(alignment: .leading, spacing: 3) {
+            Button(seat.map { "Make a new role for \($0.member)…" } ?? "None of the roles fit? Make a new role…") {
+                model.makeRole()
+            }
+            .buttonStyle(.link)
+            .disabled(unavailable != nil)
+            .accessibilityHint(unavailable ?? "")
+            if let note = unavailable ?? seat.map(replaceNote) {
+                Text(note)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(unavailable != nil)
+            }
         }
-        .buttonStyle(.link)
-        .disabled(unavailable != nil)
-        .help(
-            unavailable
-                ?? (seat.map { "Draft a new role with the kernel's lead and give it to \($0.member)" }
-                    ?? "Draft a new role with the kernel's lead, then pick it here"))
+    }
+
+    private func replaceNote(_ seat: RigDraft.Seat) -> String {
+        let role = model.roles[seat.id] ?? "current"
+        return "The kernel's lead drafts a role from your request, and \(seat.member) takes it in place of the \(role) "
+            + "role. The \(role) role itself doesn't change."
     }
 }
 

@@ -52,6 +52,12 @@ final class NewRoleStore {
     private(set) var saveError: Failure?
     /// The role.md editor has focus: Return and Esc are its own.
     var guidanceFocused = false
+    /// The skill filter has focus: Return and Esc are its own.
+    var filterFocused = false
+    /// The request field has focus: Return drafts the first time and never saves.
+    var requestFocused = false
+    /// Where `rig specs add` put the role, once it did: Save only looks for it in the list after that.
+    private(set) var saved: URL?
 
     private let rig: NewRigStore
     private let actions: ActionStore
@@ -79,8 +85,13 @@ final class NewRoleStore {
     /// The person changed the draft since it came back: Draft Again and Cancel ask first.
     var isEdited: Bool { draft != nil && draft != received }
 
-    /// Cancel would lose a draft, edited or not.
-    var hasWork: Bool { draft != nil }
+    /// Cancel would lose a draft not yet saved, or a request still being drafted.
+    var hasWork: Bool { (draft != nil && saved == nil) || phase == .drafting }
+
+    /// The footer's Return goes to a field instead of Save.
+    var ownsReturn: Bool { guidanceFocused || filterFocused || requestFocused }
+    /// The footer's Esc goes to a field instead of Cancel.
+    var ownsEscape: Bool { guidanceFocused || filterFocused }
 
     /// Where the role will be saved, for the panel to say.
     var savedPath: String? {
@@ -92,18 +103,41 @@ final class NewRoleStore {
         if case .seat(let id) = purpose { rig.seat(id) } else { nil }
     }
 
-    /// The primary button's title.
+    /// The draft's name, or "the role" while it has none.
+    var name: String {
+        guard let name = draft?.name, !name.isEmpty else { return "the role" }
+        return name
+    }
+
+    /// The primary button's title. After a save the role is only being looked for again.
     var saveTitle: String {
-        if let seat { return "Save Role and Use for \(seat.member)" }
+        if saved != nil { return "Try Again" }
+        if let seat { return "Save and Give to \(seat.member)" }
         return "Save Role"
     }
 
     /// What Save does, for the footer while nothing else needs saying.
     var saveText: String {
-        let name = draft?.name.isEmpty == false ? draft!.name : "the role"
         if let seat { return "Saves \(name) to your library and gives it to \(seat.member)." }
         if case .seat = purpose { return "Saves \(name) to your library. Its seat is no longer in this rig." }
         return "Saves \(name) to your library and picks it in Add Seat."
+    }
+
+    /// What the seat keeps when it takes the role, for the Defaults caption: they apply to seats added later.
+    var seatKeeps: String? {
+        guard let seat else { return nil }
+        var parts = [Runtime.label(seat.runtime)]
+        if let model = seat.model { parts.append(model) }
+        if let effort = seat.effort { parts.append(ModelChoices.effortLabel(effort)) }
+        return "For seats added later. \(seat.member) keeps \(parts.joined(separator: " · "))"
+            + (seat.model == nil ? " and takes this role's model." : ".")
+    }
+
+    /// "Draft Role" until a draft came back or a try failed; then "Draft Again".
+    var draftTitle: String {
+        if draft != nil { return "Draft Again" }
+        if case .failed = phase { return "Draft Again" }
+        return "Draft Role"
     }
 
     /// A prepared draft stands in for the kernel's lead (DEBUG), so the kernel isn't needed.
@@ -175,7 +209,7 @@ final class NewRoleStore {
             try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
             fail(
-                "Couldn't make a folder for the draft. Check the disk has space, then Draft Role again.",
+                "Couldn't make a folder for the draft. Check the disk has space, then Draft Again.",
                 detail: error.localizedDescription)
             return
         }
@@ -225,8 +259,8 @@ final class NewRoleStore {
             guard let created = RoleAsk.created(from: created.stdout) else {
                 // Without the row's id, Cancel can't withdraw it and a refusal can't show: say so now.
                 fail(
-                    "The request reached the kernel's lead, but this panel can't follow it. Look for the draft in the "
-                        + "kernel's queue, or Draft Role again.",
+                    "The request reached the kernel's lead, but this panel can't follow it. Draft Again to send one it "
+                        + "can follow. The first stays on the kernel rig's Queue board.",
                     detail: "rig queue create didn't return the row's id. The row is in \(Self.drafter)'s queue.")
                 return
             }
@@ -248,7 +282,7 @@ final class NewRoleStore {
                     announce("Draft ready: \(read.name.isEmpty ? "unnamed role" : read.name)")
                 } catch {
                     fail(
-                        "The draft came back incomplete: \(error.message) Draft Role again.",
+                        "The draft came back incomplete: \(error.message) Draft Again.",
                         detail: folder.path(percentEncoded: false))
                 }
                 ask.answered()
@@ -260,9 +294,9 @@ final class NewRoleStore {
             }
             if ContinuousClock.now > deadline {
                 fail(
-                    "No draft came back in \(Int(Self.patience.components.seconds / 60)) minutes. Draft Role again to "
-                        + "send a new request; Cancel withdraws this one.",
-                    detail: "The request is still open in \(Self.drafter)'s queue.")
+                    "No draft came back in \(Int(Self.patience.components.seconds / 60)) minutes. The request is still "
+                        + "in the kernel's lead's queue. Draft Again sends a new one and withdraws the old one.",
+                    detail: "The request is open in \(Self.drafter)'s queue.")
                 return
             }
         }
@@ -270,9 +304,7 @@ final class NewRoleStore {
 
     private func failClosed(_ resolution: String?) {
         ask.answered()
-        fail(
-            "The kernel's lead didn't draft the role" + (resolution.map { ": \($0)" } ?? ".")
-                + " Change the request and Draft Role again.")
+        fail(RoleAsk.refusal(resolution))
     }
 
     /// Reads the row's state for the progress line. Returns its resolution (or nil inside) once it closed without
@@ -315,11 +347,11 @@ final class NewRoleStore {
     // MARK: Saving
 
     /// Checks the role with OpenRig (`rig agent validate`) and saves it to the person's library (`rig specs add`).
-    /// Returns the role once the library lists it.
+    /// Returns the role once the library lists it. Once saved, a second call only looks for it again.
     func save() async -> Role? {
-        guard let draft, problems.isEmpty, let shared = rig.sharedRoleFolder, let cli = actions.cli else {
-            return nil
-        }
+        guard let draft else { return nil }
+        if let saved { return await find(saved, draft.name) }
+        guard problems.isEmpty, let shared = rig.sharedRoleFolder, let cli = actions.cli else { return nil }
         phase = .saving
         saveError = nil
         defer { if phase == .saving { phase = .drafted } }
@@ -361,12 +393,23 @@ final class NewRoleStore {
         struct Added: Decodable { var path: String? }
         let path = (try? JSONDecoder().decode(Added.self, from: Data(added.stdout.utf8)))?.path
         let saved = URL(filePath: path ?? rig.specsRoot.appending(path: draft.name).path)
-        guard let role = await rig.addedRole(at: saved) else {
-            return failSave(
-                "\(draft.name) is saved, but the role list doesn't show it yet. Cancel, then open Add Seat again to "
-                    + "find it.", detail: saved.path(percentEncoded: false))
-        }
-        return role
+        self.saved = saved
+        return await find(saved, draft.name)
+    }
+
+    /// The saved role, once the library lists it. Until then the footer offers Try Again and Close.
+    private func find(_ saved: URL, _ name: String) async -> Role? {
+        phase = .saving
+        saveError = nil
+        defer { if phase == .saving { phase = .drafted } }
+        if let role = await rig.addedRole(at: saved) { return role }
+        let next =
+            if let seat { "Try Again to give it to \(seat.member). Close keeps it in your library only." } else {
+                "Try Again, or Close and pick it in Add Seat later."
+            }
+        return failSave(
+            "\(name) is in your library, but the role list hasn't caught up. " + next,
+            detail: saved.path(percentEncoded: false))
     }
 
     private func failSave(_ message: String, detail: String?) -> Role? {
