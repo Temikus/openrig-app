@@ -807,3 +807,16 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - Errors say what happened and what to do next. OpenRig's words and seat addresses are in the tooltip.
   - Default runtime, model and effort are Add Seat's pop-ups with visible labels; Model has "Other…", and a runtime change drops what it doesn't list (tested). A drafted effort the runtime doesn't offer shows as "(not offered by Pi)".
   - Each field says what it means and what Save does with it; skills say where each comes from and that a project or catalog skill is copied into the role. role.md is a bordered editor with its own undo; Return and Esc are its own while it has focus.
+- **UX review fixes (2026-12-09, round 2):**
+  - From a seat's detail, the subtitle says the seat keeps its name, runtime, model and effort choices, notes, added skills and links. Defaults read "For seats added later. build keeps Claude Code · opus." The button reads "Save and Give to build".
+  - The link sits under the detail with what it does ("build takes it in place of the reviewer role"), not in the footer.
+  - "Saves to" names the library folder before a save.
+  - A save the role list doesn't show yet is remembered: the footer offers Try Again (looks again, then picks the role or gives it to the seat) and Close, with no discard question; the fields lock.
+  - The timeout says the request is still queued and that Draft Again sends a new one and withdraws the old one. The button reads "Draft Again" after any failure.
+  - Add Skill… on the role's skills opens a filtered list of the skills OpenRig can install, grouped by source (`SkillPicker`, `RoleDraft.addSkill`, tested).
+  - With no kernel rig, the reason shows under the disabled link: run `rig` in Terminal, press k (Set up kernel) and start its operator. The link turns on once the kernel is listed.
+  - Esc or Cancel while the first draft is on its way asks first.
+  - Return in the request field never reaches Save: the default button's shortcut is off while the field has focus. The field grows to five lines; ⌥Return starts a new line.
+  - During a redraft the footer reads "Wait for the new draft, or Cancel Draft to keep this one."
+  - The subtitle explains the kernel's lead. A pending request reads "waiting for the kernel's lead to pick it up". A lost request id points to the kernel rig's Queue board. A refusal ends as a sentence (`RoleAsk.refusal`, tested). "role library", "From your OpenRig skills", "the draft is lost".
+  - Start Kernel says it usually takes under a minute, and a failed start shows in the panel with OpenRig's words as the tooltip.
