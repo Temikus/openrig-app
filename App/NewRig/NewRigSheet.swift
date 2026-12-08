@@ -266,7 +266,8 @@ struct NewRigSeats: View {
             }
             Text(
                 "Each runtime lists its own models: Claude Code's from claude --help, Codex's from its catalogue. "
-                    + "\u{201C}Role default\u{201D} leaves the model out, so the runtime or the role decides."
+                    + "The first choice leaves the model out of the spec: the seat's role sets it, else the runtime's "
+                    + "default. Undo works for every change here."
             )
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -316,7 +317,7 @@ struct SeatRow: View {
                     })
             ) {
                 let role = model.roleDefaults[seat.id]?.model(on: seat.runtime)
-                Text(ModelChoices.roleDefault(model: role, runtime: seat.runtime)).tag(String?.none)
+                Text(choices.roleDefault(model: role, runtime: seat.runtime)).tag(String?.none)
                 ForEach(choices.models(including: seat.model)) { Text($0.label).tag(Optional($0.id)) }
                 Divider()
                 Text("Other…").tag(Optional(Self.other))
