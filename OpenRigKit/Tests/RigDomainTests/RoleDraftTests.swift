@@ -201,6 +201,17 @@ import Yams
         for closed in ["done", "handed-off", "canceled"] { #expect(RoleAsk.isClosed(state: closed)) }
     }
 
+    @Test func aPickedSkillIsAddedTickedOnce() {
+        var draft = RoleDraft(
+            name: "r", summary: "s", guidance: "g", skills: [.init(id: "tdd", why: "Tests first", on: false)])
+        draft.addSkill("tdd")
+        draft.addSkill("postgres-locks")
+        draft.addSkill("postgres-locks")
+        #expect(draft.skills.map(\.id) == ["tdd", "postgres-locks"])
+        #expect(draft.skills.allSatisfy { $0.on })
+        #expect(draft.skills[0].why == "Tests first")
+    }
+
     @Test func aRuntimeChangeKeepsOnlyWhatItLists() {
         let codex = ModelChoices(
             models: [.init(id: "gpt-5.5", label: "GPT-5.5", efforts: ["low", "high"])], efforts: ["low", "high"])
@@ -223,9 +234,14 @@ import Yams
 
     @Test func theRequestSaysWhereItIsInPlainWords() {
         #expect(RoleAsk.progress(state: nil) == "sending the request to the kernel's lead")
-        #expect(RoleAsk.progress(state: "pending") == "waiting in the kernel's lead's queue")
+        #expect(RoleAsk.progress(state: "pending") == "waiting for the kernel's lead to pick it up")
         #expect(RoleAsk.progress(state: "in-progress") == "picked up by the kernel's lead")
         #expect(RoleAsk.progress(state: "done") == "the kernel's lead closed the request")
+        #expect(
+            RoleAsk.refusal("Too vague") == "The kernel's lead didn't draft the role: Too vague. Change the request "
+                + "and Draft Again.")
+        #expect(RoleAsk.refusal("Too vague!").contains("Too vague! Change"))
+        #expect(RoleAsk.refusal(" ").hasPrefix("The kernel's lead didn't draft the role. Change"))
         #expect(RoleAsk.elapsed(5) == "0:05")
         #expect(RoleAsk.elapsed(80) == "1:20")
         #expect(RoleAsk.elapsed(600) == "10:00")

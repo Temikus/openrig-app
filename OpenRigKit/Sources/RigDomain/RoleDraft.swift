@@ -122,6 +122,15 @@ public struct RoleDraft: Sendable, Equatable {
         if let level = effort, !models.efforts(for: model).contains(level) { effort = nil }
     }
 
+    /// Adds a skill the person picked, ticked, after the drafter's. One already listed is ticked instead.
+    public mutating func addSkill(_ id: String, why: String = "") {
+        if let i = skills.firstIndex(where: { $0.id == id }) {
+            skills[i].on = true
+        } else {
+            skills.append(Skill(id: id, why: why))
+        }
+    }
+
     /// Drops an effort the new model doesn't accept.
     public mutating func setModel(_ id: String?, models: ModelChoices) {
         model = id
@@ -146,7 +155,7 @@ public struct RoleDraft: Sendable, Equatable {
             return "A role name uses lower-case letters, digits and -, such as migration-reviewer."
         }
         if roles.contains(name) { return "A role named \(name) already exists. Pick another name." }
-        if taken.contains(name) { return "Your spec library already has a folder named \(name). Pick another name." }
+        if taken.contains(name) { return "Your role library already has a folder named \(name). Pick another name." }
         return nil
     }
 
@@ -363,11 +372,19 @@ public struct RoleAsk: Sendable, Equatable {
     public static func progress(state: String?) -> String {
         switch state {
         case nil: "sending the request to the kernel's lead"
-        case "pending": "waiting in the kernel's lead's queue"
+        case "pending": "waiting for the kernel's lead to pick it up"
         case "in-progress": "picked up by the kernel's lead"
         case "blocked": "the kernel's lead is waiting on something"
         default: "the kernel's lead closed the request"
         }
+    }
+
+    /// The panel's words when the lead closed the request without a draft, its resolution quoted as a sentence.
+    public static func refusal(_ resolution: String?) -> String {
+        let said = resolution?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let reason =
+            said.isEmpty ? "." : ": " + said + (said.last.map { ".!?".contains($0) } == true ? "" : ".")
+        return "The kernel's lead didn't draft the role\(reason) Change the request and Draft Again."
     }
 
     /// Elapsed time as a clock reads it: "0:05", "1:20", "10:00".
@@ -390,12 +407,12 @@ public enum DraftingKernel: Sendable, Equatable {
         self = starting ? .starting : isStopped(rig) ? .stopped : .running
     }
 
-    /// Why "Make a new role…" is off, for its tooltip; nil when it can open. A stopped kernel leaves it on: the panel
-    /// offers Start Kernel, and the sheet hides the sidebar's.
+    /// Why "Make a new role…" is off, shown under it; nil when it can open. A stopped kernel leaves it on: the panel
+    /// offers Start Kernel, and the sheet hides the sidebar's. The steps are the CLI's own (`rig`'s startup page).
     public var unavailable: String? {
         self == .missing
-            ? "Drafting a role needs OpenRig's kernel rig, and this Mac doesn't have one. Set up the kernel, then "
-                + "open New Rig again."
+            ? "Drafting a role needs OpenRig's kernel rig, and there isn't one. To set it up, run rig in Terminal, "
+                + "press k (Set up kernel) and start its operator. The link turns on once the kernel is listed."
             : nil
     }
 
@@ -403,7 +420,7 @@ public enum DraftingKernel: Sendable, Equatable {
     public var notice: String? {
         switch self {
         case .running: nil
-        case .starting: "Starting the kernel rig…"
+        case .starting: "Starting the kernel rig… This usually takes under a minute."
         case .stopped: "Drafting needs the kernel rig running."
         case .missing: "Drafting needs OpenRig's kernel rig, and this Mac doesn't have one."
         }
