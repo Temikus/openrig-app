@@ -51,7 +51,7 @@ import Testing
             ])
         let graph = draft.previewGraph
         #expect(graph.pods.last?.id == "checks")
-        #expect(graph.pods.last?.label == "checks", "no template label: its id")
+        #expect(graph.pods.last?.label == "checks")
         #expect(edges(graph).suffix(2) == ["orch.lead delegates_to checks.r2", "checks.r2 can_observe dev.build"])
         draft.remove("checks.r2")
         #expect(!edges(draft.previewGraph).contains { $0.contains("checks.r2") })
@@ -85,6 +85,60 @@ import Testing
         #expect(bounds.contains(layout.bounds))
         #expect(bounds.minX == layout.bounds.minX - 48)
         #expect(bounds.minY == layout.bounds.minY - 38)
+    }
+
+    /// The table names a pod by its id, so the preview does too, not by the template's `label`.
+    @Test func aPodIsNamedByItsIdAsInTheTable() throws {
+        let yaml = RigDraftTests.template.replacingOccurrences(
+            of: "  - id: dev\n", with: "  - id: dev\n    label: Project\n")
+        #expect(yaml.contains("label: Project"))
+        let graph = try RigDraft(template: yaml, folder: RigDraftTests.folder).previewGraph
+        #expect(graph.pods.map(\.label) == ["orch", "dev", "review"])
+    }
+
+    /// The same words as the table's caption and Add Seat's Links.
+    @Test func linksReadInPlainWords() throws {
+        var draft = try factory()
+        #expect(
+            draft.previewLinksText
+                == "build hands work to qa; lead hands work to build; lead hands work to qa; r1 can watch qa")
+        draft.remove("dev.qa")
+        draft.remove("dev.build")
+        #expect(draft.previewLinksText == "No links")
+    }
+
+    /// An added edge the template already has is said once.
+    @Test func aRepeatedEdgeIsSaidOnce() throws {
+        var draft = try factory()
+        let seat = RigDraft.Seat.added(pod: "dev", member: "qa2", role: "/roles/qa", runtime: "codex")
+        draft.add(
+            seat,
+            edges: [
+                .init(kind: "delegates_to", from: "dev.build", to: "dev.qa"),
+                .init(kind: "delegates_to", from: "dev.build", to: "dev.qa2"),
+            ])
+        #expect(draft.previewEdges.filter { $0.from == "dev.build" && $0.to == "dev.qa" }.count == 1)
+        #expect(draft.previewEdges.last == .init(kind: "delegates_to", from: "dev.build", to: "dev.qa2"))
+    }
+
+    /// A card's second line, in the table's words: the model's label, never its bare id.
+    @Test func aCardNamesRuntimeAndModelAsTheTableDoes() {
+        let claude = ModelChoices(models: [.init(id: "opus", label: "Opus"), .init(id: "sonnet", label: "Sonnet")])
+        #expect(claude.seatLine(runtime: "claude-code", model: "opus", roleModel: nil) == "Claude Code · Opus")
+        #expect(
+            claude.seatLine(runtime: "claude-code", model: nil, roleModel: "sonnet")
+                == "Claude Code · Sonnet (role's model)")
+        #expect(claude.seatLine(runtime: "claude-code", model: nil, roleModel: nil) == "Claude Code default")
+        #expect(
+            claude.seatLine(runtime: "claude-code", model: "claude-opus-5-5", roleModel: nil)
+                == "Claude Code · claude-opus-5-5", "a typed ID shows as typed, as in the pop-up")
+        #expect(ModelChoices().seatLine(runtime: "codex", model: nil, roleModel: nil) == "Codex default")
+    }
+
+    @Test func aTerminalOrStubCardNamesOnlyItsRuntime() {
+        let claude = ModelChoices(models: [.init(id: "opus", label: "Opus")])
+        #expect(claude.seatLine(runtime: Runtime.terminal, model: "opus", roleModel: "opus") == "Terminal")
+        #expect(claude.seatLine(runtime: "stub", model: nil, roleModel: nil) == "Stub (test)")
     }
 
     @Test func aBlankDraftIsAnEmptyGraph() {

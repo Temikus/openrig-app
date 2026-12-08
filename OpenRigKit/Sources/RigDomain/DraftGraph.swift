@@ -2,40 +2,52 @@ import CoreGraphics
 import Foundation
 import RigCanvasLayout
 import RigModel
-import Yams
 
 extension RigDraft {
     /// The draft as the rig canvas sees a live rig, for New Rig's Seats preview: one seat per draft seat, the pods
-    /// they are in (with the template's labels), and every edge whose two seats are still in the draft, the
-    /// template's and the added seats'. Feed it to `layoutInput` and `specWireRequests` as the canvas does.
+    /// they are in, and `previewEdges`. Feed it to `layoutInput` and `specWireRequests` as the canvas does.
+    /// A pod's label is its id, as the Seats table shows it, not the template's `label`.
     public var previewGraph: RigGraph {
-        let labels = podLabels
-        let pods = self.pods.map { RigModel.Pod(id: $0, logicalId: $0, label: labels[$0] ?? $0) }
+        let pods = self.pods.map { RigModel.Pod(id: $0, logicalId: $0, label: $0) }
         let seats = self.seats.map { seat in
             RigModel.Seat(
                 id: seat.id, podID: seat.pod, logicalId: seat.id, runtime: seat.runtime,
                 // A terminal seat runs no model, whatever the template said.
                 model: seat.runtime == Runtime.terminal ? nil : seat.model)
         }
-        let ids = Set(seats.map(\.id))
-        var edges: [SpecEdge] = []
-        var seen: Set<String> = []
-        for edge in templateEdges + addedEdges where ids.contains(edge.from) && ids.contains(edge.to) {
-            let id = "\(edge.from)>\(edge.kind)>\(edge.to)"
-            guard seen.insert(id).inserted else { continue }
-            edges.append(SpecEdge(id: id, source: edge.from, target: edge.to, kind: EdgeKind(rawValue: edge.kind)))
+        let edges = previewEdges.map { edge in
+            SpecEdge(
+                id: "\(edge.from)>\(edge.kind)>\(edge.to)", source: edge.from, target: edge.to,
+                kind: EdgeKind(rawValue: edge.kind))
         }
         return RigGraph(pods: pods, seats: seats, edges: edges)
     }
 
-    /// Each template pod's `label`.
-    private var podLabels: [String: String] {
-        guard let root = (try? Yams.compose(yaml: template))?.mapping else { return [:] }
-        var labels: [String: String] = [:]
-        for pod in root["pods"]?.sequence ?? [] {
-            if let id = pod["id"]?.string, let label = pod["label"]?.string { labels[id] = label }
+    /// The template's and the added seats' edges whose two seats are still in the draft, each once.
+    public var previewEdges: [Edge] {
+        let ids = Set(seats.map(\.id))
+        var seen: Set<Edge> = []
+        return (templateEdges + addedEdges).filter {
+            ids.contains($0.from) && ids.contains($0.to) && seen.insert($0).inserted
         }
-        return labels
+    }
+
+    /// The preview's links in plain words, as VoiceOver and its tooltip read them: "lead hands work to build; …".
+    public var previewLinksText: String {
+        let edges = previewEdges
+        return edges.isEmpty ? "No links" : edges.map(\.plainWords).joined(separator: "; ")
+    }
+}
+
+extension ModelChoices {
+    /// A seat's runtime and model as the preview's card shows them, in the Seats table's words: "Claude Code · Opus",
+    /// "Claude Code · Opus (role's model)", "Claude Code default", "Terminal". `roleModel` is the role's own model.
+    public func seatLine(runtime: String, model: String?, roleModel: String?) -> String {
+        let name = Runtime.label(runtime)
+        if ["stub", Runtime.terminal].contains(runtime) { return name }
+        if let model { return "\(name) · \(models(including: model).first { $0.id == model }?.label ?? model)" }
+        if roleModel != nil { return "\(name) · \(roleDefault(model: roleModel, runtime: runtime))" }
+        return roleDefault(model: nil, runtime: runtime)
     }
 }
 
