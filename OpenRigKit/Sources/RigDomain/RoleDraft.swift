@@ -172,7 +172,8 @@ public struct RoleDraft: Sendable, Equatable {
     /// with the role. `shared` is OpenRig's shared agent spec folder, which the built-in roles import.
     public func files(shared: URL, available: [SkillChoice]) -> [String: SeatFile] {
         let byID = Dictionary(available.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let ticked = skills.filter(\.on).compactMap { byID[$0.id] }
+        // Only a safe id names a folder or a profile entry: a drafter's or pool's other ids are never written.
+        let ticked = skills.filter(\.on).compactMap { byID[$0.id] }.filter { RigDraft.isSafeName($0.id) }
         let own = ticked.filter { $0.source != .openRig }
         var files: [String: SeatFile] = [
             Files.agent: .text(agentSpec(shared: shared, skills: ticked.map(\.id), own: own.map(\.id))),
@@ -321,8 +322,10 @@ public struct RoleDraft: Sendable, Equatable {
         var found: [SkillChoice] = []
         if let spec = RigDraft.agentSpec(in: shared) {
             for skill in spec["resources"]?["skills"]?.sequence ?? [] {
+                // The pool's declared id, as the built-in roles' `uses.skills` name it.
                 guard let path = skill["path"]?.string,
-                    let choice = RigDraft.skill(at: shared.appending(path: path).standardizedFileURL, source: .openRig)
+                    let choice = RigDraft.skill(
+                        at: shared.appending(path: path).standardizedFileURL, source: .openRig, id: skill["id"]?.string)
                 else { continue }
                 found.append(choice)
             }
@@ -334,7 +337,8 @@ public struct RoleDraft: Sendable, Equatable {
         }
         if let catalog { found += RigDraft.skills(in: catalog, source: .library) }
         var seen: Set<String> = []
-        return found.filter { seen.insert($0.id).inserted }
+        // An id that isn't one safe folder name can't be copied or named in a profile, so it isn't offered.
+        return found.filter { RigDraft.isSafeName($0.id) && seen.insert($0.id).inserted }
     }
 }
 

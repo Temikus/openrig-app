@@ -85,6 +85,40 @@ import Yams
         #expect(draft.model == nil)
     }
 
+    @Test func aSkillWithAnUnsafeIdIsNeitherOfferedNorWritten() throws {
+        let folder = Folder()
+        try folder.write(
+            "shared/agent.yaml",
+            "name: shared\nresources:\n  skills:\n    - id: tdd\n      path: skills/test-driven\n")
+        try folder.write("shared/skills/test-driven/SKILL.md", "---\ndescription: Tests first\n---\n")
+        try folder.write("project/.claude/skills/my skill/SKILL.md", "---\ndescription: Spaced\n---\n")
+        let shared = folder.url.appending(path: "shared")
+        let available = RoleDraft.availableSkills(
+            shared: shared, project: folder.url.appending(path: "project"), catalog: nil)
+        // The pool's declared id, not its folder's name.
+        #expect(available.map(\.id) == ["tdd"])
+        let draft = RoleDraft(
+            name: "r", summary: "s", guidance: "g", skills: [.init(id: "tdd", why: ""), .init(id: "my skill", why: "")])
+        #expect(draft.unknownSkills(available: available) == ["my skill"])
+        // Even offered, an unsafe id is never a folder or a profile entry.
+        var withUnsafe = draft
+        withUnsafe.addSkill("../escape")
+        let unsafe = SkillChoice(id: "../escape", folder: shared, source: .project)
+        let files = withUnsafe.files(shared: shared, available: available + [unsafe])
+        #expect(files.keys.allSatisfy { !$0.contains("..") && !$0.contains("my skill") })
+        guard case .text(let yaml)? = files[RoleDraft.Files.agent] else { Issue.record("no agent.yaml"); return }
+        #expect(!yaml.contains("escape"))
+    }
+
+    @Test func writingRefusesAPathOutsideTheFolder() throws {
+        let folder = Folder()
+        let inside = folder.url.appending(path: "role")
+        #expect(throws: (any Error).self) {
+            try SeatFile.write(["../outside.md": .text("x")], into: inside)
+        }
+        #expect(!FileManager.default.fileExists(atPath: folder.url.appending(path: "outside.md").path))
+    }
+
     @Test func unknownSkillsAreFlaggedAndNeverWritten() throws {
         let folder = Folder()
         let pool = try Self.pool(folder)
