@@ -44,10 +44,11 @@ public struct ModelChoices: Sendable, Equatable {
     }
 
     /// The label for leaving the model out of the spec: the role's model when it sets one ("Opus (role's model)"),
-    /// else the runtime's own default ("Claude Code default"). A stub or terminal seat runs no model.
+    /// on any runtime, as OpenRig passes it on; else the runtime's own default ("Claude Code default"). A stub or
+    /// terminal seat runs no model.
     public func roleDefault(model: String?, runtime: String) -> String {
-        if let model { return "\(models.first { $0.id == model }?.label ?? model) (role's model)" }
         if ["stub", Runtime.terminal].contains(runtime) { return "No model" }
+        if let model { return "\(models.first { $0.id == model }?.label ?? model) (role's model)" }
         return "\(Runtime.label(runtime)) default"
     }
 

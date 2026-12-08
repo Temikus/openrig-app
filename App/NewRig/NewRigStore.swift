@@ -115,7 +115,11 @@ final class NewRigStore {
     private let actions: ActionStore
     private let openRigHome: URL
     private let existingRigs: Set<String>
-    private let shellPath: [String]
+    /// The shell's PATH folders. AppStore reads them after launch, so they can arrive after the sheet opened: the
+    /// model lists are then read again, for runtimes found only on that PATH.
+    var shellPath: [String] {
+        didSet { if shellPath != oldValue { Task { await loadChoices() } } }
+    }
     /// Called with the rig's name once `rig up` has started it.
     private let launched: (String) async -> Void
 
@@ -455,21 +459,18 @@ final class NewRigStore {
 
     // MARK: Review
 
-    /// Writes the spec and runs preflight on it: what Launch runs is what was checked. Before the first save that is
-    /// a staged folder; after one, the saved folder itself (`SpecLaunch`).
+    /// Writes the spec to a staged folder and runs preflight on it: what Launch runs is what was checked. The
+    /// library changes only at Launch, also after a save (`SpecLaunch`).
     func review() async {
         guard let draft else { return }
         let template = picked
+        let revision = check.begin(draft)
         preflight = nil
         do {
             yaml = try draft.yaml()
-            if let savedSpec {
-                try yaml.write(to: savedSpec.appending(path: "rig.yaml"), atomically: true, encoding: .utf8)
-            } else {
-                staged = try stage(yaml, from: template)
-            }
+            staged = try stage(yaml, from: template)
         } catch {
-            finish(Preflight(errors: ["Couldn't write the spec: \(error.localizedDescription)"]))
+            finish(Preflight(errors: ["Couldn't write the spec: \(error.localizedDescription)"]), revision)
             return
         }
         var result = Preflight()
@@ -480,7 +481,7 @@ final class NewRigStore {
         guard let cli = actions.cli, let plan = launchPlan else {
             result.errors.append(
                 "OpenRig's rig command wasn't found. Pick it in Settings › Connection, then check again.")
-            finish(result)
+            finish(result, revision)
             return
         }
         // `rig up --plan` runs the launch's own preflight. The spec carries the project folder as each seat's cwd,
@@ -500,11 +501,18 @@ final class NewRigStore {
             result.errors.append(Self.noAnswer)
             result.failure = "rig up --plan: \(error.localizedDescription)"
         }
-        finish(result)
+        finish(result, revision)
     }
 
-    /// Shows the result and says it, as it arrives some time after Continue.
-    private func finish(_ result: Preflight) {
+    /// The latest check and the draft it wrote: an older check that finishes late is dropped.
+    private var check = LatestCheck<RigDraft>()
+
+    /// Preflight passed for the draft as it is now.
+    var canLaunch: Bool { preflight?.ready == true && check.covers(draft) && !isLaunching }
+
+    /// Shows the result and says it, as it arrives some time after Continue. Drops a check a newer one replaced.
+    private func finish(_ result: Preflight, _ revision: Int) {
+        guard check.accepts(revision) else { return }
         preflight = result
         if result.ready {
             let warnings = notes(result.warnings).count
@@ -519,7 +527,7 @@ final class NewRigStore {
     static func warnings(_ count: Int) -> String { count == 1 ? "1 warning" : "\(count) warnings" }
 
     private var launchPlan: SpecLaunch? {
-        guard let staged = staged ?? savedSpec else { return nil }
+        guard let staged else { return nil }
         return SpecLaunch(staged: staged.path, saved: savedSpec?.path, library: destination.path)
     }
 
@@ -567,18 +575,16 @@ final class NewRigStore {
 
     /// The commands Launch runs, with full paths: a quoted "~" wouldn't expand if pasted into a shell.
     var commands: [String] {
-        let plan = launchPlan ?? SpecLaunch(staged: destination.path, library: destination.path)
-        return plan.steps().map { step in
-            guard case .addSpec = step, staged != nil else { return step.userCommand }
-            return step.userCommand + "   # a temporary copy"
-        }
+        launchPlan?.userCommands()
+            ?? SpecLaunch(staged: destination.path, library: destination.path).steps().map(\.userCommand)
     }
 
     var isLaunching: Bool { actions.isRunning(Self.actionKey) }
 
-    /// `rig specs add` (first time only), then `rig up` on the saved spec. True once the rig is starting.
+    /// `rig specs add` the first time; after that, the checked rig.yaml over the saved one. Then `rig up` on the saved
+    /// spec. True once the rig is starting. The staged folder stays, so a retry has what was checked.
     func launch() async -> Bool {
-        guard folder != nil, preflight?.ready == true, var plan = launchPlan else { return false }
+        guard folder != nil, canLaunch, var plan = launchPlan else { return false }
         if plan.saved == nil {
             guard
                 let added = await actions.result(
@@ -587,10 +593,17 @@ final class NewRigStore {
             struct Added: Decodable { var path: String? }
             let path = (try? JSONDecoder().decode(Added.self, from: Data(added.stdout.utf8)))?.path
             savedSpec = path.map { URL(filePath: $0) } ?? destination
-            discardStaging()
             // The template is fixed now, so an undo can't go back to another one.
             undoManager?.removeAllActions(withTarget: self)
             plan.saved = savedSpec?.path
+        } else if let update = plan.update {
+            do {
+                try Data(contentsOf: URL(filePath: update.from)).write(to: URL(filePath: update.to), options: .atomic)
+            } catch {
+                actions.fail(
+                    "Couldn't update \(name) in your library: \(error.localizedDescription)", key: Self.actionKey)
+                return false
+            }
         }
         for step in plan.steps() {
             guard await actions.perform(step, key: Self.actionKey, success: "Starting \(name)'s seats") else {

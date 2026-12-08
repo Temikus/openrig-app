@@ -77,4 +77,12 @@ import Testing
         #expect(ModelChoices().roleDefault(model: nil, runtime: "stub") == "No model")
         #expect(ModelChoices().roleDefault(model: nil, runtime: "terminal") == "No model")
     }
+
+    /// OpenRig passes the role's model on whatever runtime the seat runs, so a switched seat still names it.
+    @Test func theRolesModelSurvivesARuntimeSwitch() {
+        let codex = ModelChoices.codex(catalog: Data(Self.codexCatalog.utf8))
+        #expect(codex.roleDefault(model: "opus", runtime: "codex") == "opus (role's model)")
+        #expect(ModelChoices().roleDefault(model: "opus", runtime: "pi") == "opus (role's model)")
+        #expect(ModelChoices().roleDefault(model: "opus", runtime: "stub") == "No model")
+    }
 }
