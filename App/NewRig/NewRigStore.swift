@@ -646,7 +646,14 @@ final class NewRigStore {
 
     private var launchPlan: SpecLaunch? {
         guard let staged else { return nil }
-        return SpecLaunch(staged: staged.path, saved: savedSpec?.path, library: destination.path)
+        // Read from disk, as `RigDraft.replaceSeatFiles` will, so the shown commands match what Launch does.
+        let fm = FileManager.default
+        let has = { (folder: URL?, name: String) in folder.map { fm.fileExists(atPath: $0.appending(path: name).path) }
+        }
+        return SpecLaunch(
+            staged: staged.path, saved: savedSpec?.path, library: destination.path,
+            copiedFolders: RigDraft.seatFolders.filter { has(staged, $0) == true },
+            removedFolders: RigDraft.seatFolders.filter { has(savedSpec, $0) == true && has(staged, $0) != true })
     }
 
     /// After a save, the spec's name and folder are fixed: Start can't change the name or the template.

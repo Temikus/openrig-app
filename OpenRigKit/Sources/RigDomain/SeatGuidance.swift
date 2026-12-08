@@ -173,6 +173,9 @@ public enum SeatFile: Sendable, Equatable {
 }
 
 extension RigDraft {
+    /// The folders beside rig.yaml that hold seat notes and added skills.
+    public static let seatFolders = ["seat-notes", "seat-skills"]
+
     /// Where a seat's notes are written, beside rig.yaml.
     public static func notesPath(_ seat: Seat) -> String { "seat-notes/\(seat.id).md" }
     /// Where an added skill is copied, beside rig.yaml: one folder per seat, so two seats' skills with the same name
@@ -217,7 +220,7 @@ extension RigDraft {
     /// Throws `SeatFileFailure`, naming the seat and skill.
     public func writeSeatFiles(into folder: URL) throws {
         let fm = FileManager.default
-        for dir in ["seat-notes", "seat-skills"] { try? fm.removeItem(at: folder.appending(path: dir)) }
+        for dir in Self.seatFolders { try? fm.removeItem(at: folder.appending(path: dir)) }
         for seat in seats where seat.runtime != Runtime.terminal {
             if seat.hasNotes {
                 do {
@@ -243,7 +246,7 @@ extension RigDraft {
     /// does rig.yaml. One that was removed goes.
     public static func replaceSeatFiles(in saved: URL, from staged: URL) throws {
         let fm = FileManager.default
-        for dir in ["seat-notes", "seat-skills"] {
+        for dir in seatFolders {
             let target = saved.appending(path: dir)
             if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
             let source = staged.appending(path: dir)
