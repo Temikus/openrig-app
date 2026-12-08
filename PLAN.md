@@ -767,3 +767,16 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - Open File's accessibility label starts with its visible words ("Open File, CLAUDE.md").
   - A seat switched to Terminal keeps its notes and skills but the spec leaves them out; its caption says "(unused on Terminal)" (tested).
   - A skill folder that can't be copied fails Review with the seat, the skill and what to do (`SeatFileFailure`, tested).
+- **UX review fixes (2026-12-09, round 2):**
+  - The notes editor reports focus from the responder chain (an `NSTextView` subclass), so Return is always a new line there. Its border takes the accent colour while focused. Esc leaves the detail unless an input method is composing.
+  - Tab and ⇧Tab leave the notes; ⌥Tab types a tab. In the skill filter, Return adds the only match and Esc clears, then closes the list; neither closes the detail. The filter has a clear button.
+  - Files under OpenRig's shipped `daemon/specs` or `daemon/assets` show "Show in Finder" and "Part of OpenRig. An update replaces it.", not Open File (`GuidanceFile.isShipped`, tested). Project and library files keep Open File.
+  - Layer headers are numbered in read order, a few words long, and name their files at the right ("guidance/role.md +1", "none yet"; tested). The rest of each explanation shows when the layer is open.
+  - Skill descriptions show under each id: role skills (from the role's pools, tested), added skills and the picker. The picker is grouped by source.
+  - Notes undo is named "Typing" and a one-second pause starts a new step (`TypingBurst`, tested).
+  - Guidance beside skills is one `AnyLayout`, so open layers, the skill list and focus survive a resize.
+  - The notes layer says they're saved in the rig's spec as `seat-notes/<pod>.<seat>.md`; the footer reads "Changes here are for build only."
+  - A terminal seat's tooltip says its notes and skills are kept for switching back. An undo that makes the shown seat a terminal closes its detail.
+  - A row's caption reads "dev pod · has notes · +1 skill".
+  - The editor uses a text field's background, body size and spell checking. VoiceOver reads each layer's number, name, description and files as its header.
+  - The detail reads its layers and skills when it opens, and again when its seat's role, runtime or the folder change (undo included), or the skill list opens; typing doesn't read the disk.
