@@ -3,7 +3,8 @@ import RigDomain
 import SwiftUI
 
 /// One seat of a new rig: what it reads when it starts, top to bottom, and its skills. Shared layers are read-only and
-/// open in the person's editor; seat notes and added skills go to this seat only, as member startup files.
+/// open in the person's editor; seat notes and added skills go to this seat only, as member startup files. The
+/// sheet's footer is its action row (`NewRigSheet.detailActions`).
 struct SeatDetail: View {
     let model: NewRigStore
     let seat: RigDraft.Seat
@@ -11,9 +12,11 @@ struct SeatDetail: View {
     var body: some View {
         let role = model.roles[seat.id] ?? "role"
         VStack(alignment: .leading, spacing: 14) {
-            Button("‹ All seats") { model.detailSeat = nil }
-                .buttonStyle(.link)
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Button("All Seats", systemImage: "chevron.left") { model.detailSeat = nil }
+                .buttonStyle(.borderless)
+                .keyboardShortcut(.cancelAction)
+                .help("Back to the seat list (Esc). Your notes and skills are kept.")
+            VStack(alignment: .leading, spacing: 2) {
                 Text(seat.member).font(.title2.bold())
                 Text(subtitle(role: role)).foregroundStyle(.secondary)
             }
@@ -29,18 +32,11 @@ struct SeatDetail: View {
                     SeatSkills(model: model, seat: seat, role: role)
                 }
             }
-            Divider()
-            HStack {
-                Text("Changes apply to this rig only. The \(role) role isn't changed.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Spacer()
-                Button("Done") { model.detailSeat = nil }
-            }
         }
     }
 
     private func subtitle(role: String) -> String {
-        var parts = [role, seat.pod, Runtime.label(seat.runtime)]
+        var parts = ["\(role) role", "\(seat.pod) pod", Runtime.label(seat.runtime)]
         if let model = seat.model { parts.append(model) }
         return parts.joined(separator: " · ")
     }
@@ -54,9 +50,12 @@ private struct SeatGuidanceList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("What \(seat.member) reads when it starts, top to bottom. Only seat notes are this seat's own.")
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            Text(
+                "What \(seat.member) reads when it starts, in this order. Seat notes are yours to edit. The other "
+                    + "layers are files other seats share, shown read-only."
+            )
+            .font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             ForEach(model.guidance(for: seat)) { layer in
                 DisclosureGroup(
                     isExpanded: Binding(
@@ -68,10 +67,8 @@ private struct SeatGuidanceList: View {
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(layer.name).fontWeight(.semibold).frame(width: 96, alignment: .leading)
-                        Text(layer.what).foregroundStyle(.secondary).lineLimit(2)
-                        Spacer(minLength: 8)
-                        Text(source(layer)).font(.caption.monospaced()).foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        Text(layer.what).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(10)
@@ -82,12 +79,6 @@ private struct SeatGuidanceList: View {
     }
 }
 
-/// The layer's first file, and how many more.
-private func source(_ layer: GuidanceLayer) -> String {
-    guard let first = layer.files.first else { return "" }
-    return layer.files.count > 1 ? "\(first.path) +\(layer.files.count - 1)" : first.path
-}
-
 private struct LayerBody: View {
     let model: NewRigStore
     let seat: RigDraft.Seat
@@ -95,27 +86,123 @@ private struct LayerBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let about = layer.about {
+                Text(about).font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
             if layer.isEditable {
-                Text("Only \(seat.member) gets this. It's sent when the seat starts.")
+                Text("Only \(seat.member) gets these. They're sent to it when it starts, after the layers above.")
                     .font(.caption).foregroundStyle(.secondary)
-                TextEditor(text: Binding(get: { seat.notes }, set: { model.setNotes($0, for: seat.id) }))
-                    .font(.callout)
-                    .frame(minHeight: 80, maxHeight: 160)
-                    .scrollContentBackground(.hidden)
-                    .padding(4)
-                    .background(.background, in: .rect(cornerRadius: 6))
-                    .accessibilityLabel("Seat notes for \(seat.member)")
+                    .fixedSize(horizontal: false, vertical: true)
+                NotesField(model: model, seat: seat)
             } else if layer.files.isEmpty {
-                Text("Nothing here yet.").font(.caption).foregroundStyle(.secondary)
+                Text(layer.missing ?? "No files in this layer.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if layer.kind == .project, let folder = model.folder {
+                    Button("Show Project in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+                        .controlSize(.small)
+                        .help(folder.path(percentEncoded: false))
+                }
             } else {
                 ForEach(layer.files, id: \.url) { file in
                     SharedFile(file: file)
                 }
-                Text("Shared: Open File opens the source in your editor, so a change reaches every seat that reads it.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(
+                    "Shared with other seats. Open File opens it in your editor, where a change reaches every seat "
+                        + "that reads it."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// The notes editor, bordered, with what notes are for when it's empty.
+private struct NotesField: View {
+    let model: NewRigStore
+    let seat: RigDraft.Seat
+
+    var body: some View {
+        let placeholder =
+            "Anything only \(seat.member) should know, such as \"Ask before changing the public API.\""
+        NotesEditor(
+            text: Binding(get: { seat.notes }, set: { model.setNotes($0, for: seat.id) }),
+            label: "Seat notes for \(seat.member)", placeholder: placeholder,
+            focused: { model.notesFocused = $0 }
+        )
+        .frame(minHeight: 80, maxHeight: 160)
+        .background(.background, in: .rect(cornerRadius: 6))
+        .overlay {
+            RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor))
+        }
+        .overlay(alignment: .topLeading) {
+            if seat.notes.isEmpty {
+                Text(placeholder)
+                    .font(.callout).foregroundStyle(.tertiary)
+                    .padding(.leading, NotesEditor.inset.width + 5)
+                    .padding(.top, NotesEditor.inset.height)
+                    .padding(.trailing, 8)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+/// Plain text with no undo of its own. TextEditor keeps its own typing undo on the window's stack beside the draft's,
+/// so ⌘Z would need pressing twice and could replay into a stale editor. Here ⌘Z is the draft's: one per burst.
+private struct NotesEditor: NSViewRepresentable {
+    @Binding var text: String
+    var label: String
+    var placeholder: String
+    var focused: (Bool) -> Void
+
+    static let inset = NSSize(width: 4, height: 6)
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let scroll = NSTextView.scrollableTextView()
+        scroll.drawsBackground = false
+        scroll.autohidesScrollers = true
+        if let view = scroll.documentView as? NSTextView {
+            view.allowsUndo = false
+            view.isRichText = false
+            view.drawsBackground = false
+            view.font = .preferredFont(forTextStyle: .callout)
+            view.textColor = .labelColor
+            view.textContainerInset = Self.inset
+            // Notes go to an agent as typed.
+            view.isAutomaticQuoteSubstitutionEnabled = false
+            view.isAutomaticDashSubstitutionEnabled = false
+            view.delegate = context.coordinator
+            view.string = text
+        }
+        return scroll
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        context.coordinator.parent = self
+        guard let view = scroll.documentView as? NSTextView else { return }
+        // Only on a change from outside (undo), so the caret stays put while typing.
+        if view.string != text { view.string = text }
+        view.setAccessibilityLabel(label)
+        view.setAccessibilityPlaceholderValue(placeholder)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
+
+    @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: NotesEditor
+
+        init(parent: NotesEditor) { self.parent = parent }
+
+        func textDidChange(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            parent.text = view.string
+        }
+
+        func textDidBeginEditing(_ notification: Notification) { parent.focused(true) }
+        func textDidEndEditing(_ notification: Notification) { parent.focused(false) }
     }
 }
 
@@ -125,6 +212,7 @@ private struct SharedFile: View {
 
     var body: some View {
         let text = Self.preview(file.url)
+        let path = file.url.path(percentEncoded: false)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text(file.path).font(.caption.monospaced())
@@ -133,10 +221,10 @@ private struct SharedFile: View {
                 Button("Open File") { NSWorkspace.shared.open(file.url) }
                     .controlSize(.small)
                     .disabled(text == nil)
-                    .help(file.url.path(percentEncoded: false))
-                    .accessibilityLabel("Open \(file.path)")
+                    .help(text == nil ? "Not found: \(path)" : "Open \(path) in its default app")
+                    .accessibilityLabel("Open File, \(file.path)")
             }
-            Text(text ?? "Not found: \(file.url.path(percentEncoded: false))")
+            Text(text ?? "File not found: \(path)")
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
@@ -155,7 +243,7 @@ private struct SharedFile: View {
     }
 }
 
-/// The role's skills, then this seat's own, and + Add Skill from the skills OpenRig can install.
+/// The role's skills, then this seat's own, and Add Skill… from the skills OpenRig can install.
 private struct SeatSkills: View {
     let model: NewRigStore
     let seat: RigDraft.Seat
@@ -164,35 +252,44 @@ private struct SeatSkills: View {
     @State private var filter = ""
 
     var body: some View {
+        let roleSkills = model.roleSkills(for: seat)
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Skills").font(.headline)
                 Spacer()
-                Button(adding ? "Close" : "+ Add Skill") { adding.toggle() }
-                    .controlSize(.small)
-                    .accessibilityLabel(adding ? "Close skill list" : "Add Skill")
+                Button(adding ? "Close List" : "Add Skill…", systemImage: adding ? "chevron.up" : "plus") {
+                    adding.toggle()
+                }
+                .controlSize(.small)
+                .help(adding ? "Hide the skills you can add" : "Add a skill for \(seat.member) only")
             }
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(model.roleSkills(for: seat), id: \.self) { id in
-                    row(id, from: "From role")
+            group("From the \(role) role") {
+                if roleSkills.isEmpty {
+                    empty("The \(role) role adds no skills.")
+                }
+                ForEach(roleSkills, id: \.self) { id in row(id) }
+            }
+            group("Added for \(seat.member)") {
+                if seat.addedSkills.isEmpty {
+                    empty("None yet. Add Skill… adds one for \(seat.member) only.")
                 }
                 ForEach(seat.addedSkills) { skill in
-                    row(skill.id, from: "Added for \(seat.member)") {
+                    row(skill.id) {
                         Button {
                             model.removeSkill(skill.id, from: seat.id)
                         } label: {
-                            Image(systemName: "xmark")
+                            Image(systemName: "xmark").frame(width: 18, height: 18).contentShape(.rect)
                         }
                         .buttonStyle(.borderless)
+                        .help("Remove \(skill.id) from \(seat.member). ⌘Z puts it back.")
                         .accessibilityLabel("Remove \(skill.id)")
                     }
                     .help(skill.summary ?? skill.folder.path(percentEncoded: false))
                 }
             }
-            .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
             if adding { picker }
             Text(
-                "Skills from the role come with every \(role). Ones you add go only to \(seat.member), installed when "
+                "Role skills come with every \(role) seat. Skills you add go to \(seat.member) only, installed when "
                     + "it starts. OpenRig installs a skill's SKILL.md, not the other files in its folder."
             )
             .font(.caption).foregroundStyle(.secondary)
@@ -200,30 +297,56 @@ private struct SeatSkills: View {
         }
     }
 
+    private func group(_ title: String, @ViewBuilder _ rows: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0) { rows() }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+        }
+    }
+
+    private func empty(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 10).padding(.vertical, 6)
+    }
+
     private var picker: some View {
-        let choices = model.skillChoices(for: seat).filter {
-            filter.isEmpty || $0.id.localizedCaseInsensitiveContains(filter)
+        let all = model.skillChoices(for: seat)
+        let choices = all.filter {
+            filter.isEmpty || $0.id.localizedStandardContains(filter)
+                || ($0.summary?.localizedStandardContains(filter) ?? false)
         }
         return VStack(alignment: .leading, spacing: 6) {
-            TextField("Filter skills", text: $filter)
+            TextField("Filter skills", text: $filter, prompt: Text("Filter by name or description"))
                 .textFieldStyle(.roundedBorder)
-            if choices.isEmpty {
-                Text("No other skills found.").font(.caption).foregroundStyle(.secondary)
+            if all.isEmpty {
+                Text(
+                    "No other skills found. Skills come from the role's skill pools in OpenRig, this project's "
+                        + ".claude/skills and .agents/skills folders, and ~/.openrig/skills. Put a folder holding a "
+                        + "SKILL.md in one of those to offer it here."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            } else if choices.isEmpty {
+                Text("No skills match \"\(filter)\".").font(.caption).foregroundStyle(.secondary)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(choices) { skill in
                         HStack(alignment: .firstTextBaseline) {
                             VStack(alignment: .leading, spacing: 0) {
-                                Text(skill.id)
-                                Text(skill.source.rawValue).font(.caption).foregroundStyle(.secondary)
+                                Text(skill.id).lineLimit(1).truncationMode(.middle)
+                                Text(Self.origin(skill.source)).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
                             Button("Add") { model.addSkill(skill, to: seat.id) }
                                 .controlSize(.small)
                                 .accessibilityLabel("Add \(skill.id)")
                         }
-                        .help(skill.summary ?? "")
+                        .help(skill.summary ?? skill.folder.path(percentEncoded: false))
                         .padding(.vertical, 3)
                     }
                 }
@@ -232,20 +355,25 @@ private struct SeatSkills: View {
         }
     }
 
-    private func row(_ name: String, from: String) -> some View {
-        row(name, from: from) { EmptyView() }
+    /// Where a skill comes from, in the picker.
+    private static func origin(_ source: SkillChoice.Source) -> String {
+        switch source {
+        case .openRig: "OpenRig's shared skills"
+        case .project: "This project"
+        case .library: "Your skills, ~/.openrig/skills"
+        }
     }
 
-    private func row(_ name: String, from: String, @ViewBuilder trailing: () -> some View) -> some View {
+    /// One line; the summary is the tooltip.
+    private func row(_ name: String) -> some View { row(name) { EmptyView() } }
+
+    private func row(_ name: String, @ViewBuilder trailing: () -> some View) -> some View {
         HStack {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(name)
-                Text(from).font(.caption).foregroundStyle(.secondary)
-            }
+            Text(name).lineLimit(1).truncationMode(.middle)
             Spacer()
             trailing()
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
     }
 }
