@@ -314,6 +314,14 @@ import Yams
         #expect(form.seat?.model == nil && form.seat?.effort == nil, "a stub seat runs no model")
     }
 
+    @Test func edgeRulesWithOtherNamesDiffer() throws {
+        let rules = EdgeRules(learningFrom: try Self.templates())
+        var renamed = rules
+        #expect(renamed == rules)
+        renamed.names[Self.implementer] = ("make", "dev")
+        #expect(renamed != rules, "same edges, another usual name")
+    }
+
     @Test func aRoleWithoutUsualNamesIsNamedFromItself() {
         let rules = EdgeRules(learningFrom: [])
         let pick = rules.suggestion(for: role("/x/designer", "Product designer"), taken: [])
