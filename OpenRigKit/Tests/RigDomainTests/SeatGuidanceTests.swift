@@ -176,6 +176,29 @@ import Yams
         #expect(draft.roleSkillSummaries(build)["debugging"] == "Does process/systematic-debugging")
     }
 
+    /// A pool's id becomes a folder name, so only one safe path component is taken; anything else falls back to the
+    /// skill's folder, and a path that would leave `seat-skills/<seat>` is refused.
+    @Test(arguments: ["../x", "a/b", "..", ""])
+    func anUnsafeSkillIDIsNotAPath(_ id: String) throws {
+        let dir = specs.appending(path: "agents/shared/skills/process/test-driven-development")
+        #expect(!RigDraft.isSafeSkillID(id))
+        #expect(RigDraft.skill(at: dir, source: .openRig, id: id)?.id == "test-driven-development")
+        var draft = try draft()
+        #expect(RigDraft.skillPath(id, for: draft.seats[0]) == nil)
+        draft.seats[0].addedSkills = [SkillChoice(id: id, folder: dir, source: .openRig)]
+        #expect(draft.seatFiles.isEmpty)
+        #expect(throws: SeatFileFailure.self) { try draft.writeSeatFiles(into: root.appending(path: "unsafe")) }
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "unsafe/seat-skills/x").path))
+    }
+
+    @Test func aSafeSkillIDIsTheFolderName() throws {
+        let dir = specs.appending(path: "agents/shared/skills/process/test-driven-development")
+        #expect(RigDraft.isSafeSkillID("tdd_2.v-1"))
+        #expect(RigDraft.skill(at: dir, source: .openRig, id: "tdd")?.id == "tdd")
+        let seat = try draft().seats[0]
+        #expect(RigDraft.skillPath("tdd", for: seat) == "seat-skills/dev.build/tdd")
+    }
+
     @Test func notesAndAddedSkillsGoToThatSeatOnly() throws {
         var draft = try draft()
         let tdd = try #require(

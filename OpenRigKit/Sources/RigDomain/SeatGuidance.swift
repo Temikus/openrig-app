@@ -181,7 +181,26 @@ extension RigDraft {
     public static func notesPath(_ seat: Seat) -> String { "seat-notes/\(seat.id).md" }
     /// Where an added skill is copied, beside rig.yaml: one folder per seat, so two seats' skills with the same name
     /// (a project's and the catalog's) don't overwrite each other. OpenRig installs it under the folder's name.
-    public static func skillPath(_ id: String, for seat: Seat) -> String { "seat-skills/\(seat.id)/\(id)" }
+    /// Nil when the name would leave `seat-skills/<seat>`: a skill's id comes from a pool's YAML.
+    public static func skillPath(_ id: String, for seat: Seat) -> String? {
+        guard !id.isEmpty, id != ".", id != "..", !id.contains("/") else { return nil }
+        let path = "seat-skills/\(seat.id)/\(id)"
+        let spec = URL(filePath: "/spec")
+        let base = spec.appending(path: "seat-skills/\(seat.id)").standardizedFileURL.path
+        guard base.hasPrefix("/spec/seat-skills/"),
+            spec.appending(path: path).standardizedFileURL.path == base + "/" + id
+        else { return nil }
+        return path
+    }
+
+    /// A pool's declared skill id, as one safe path component: ASCII letters, digits, ".", "_" and "-", not "." or
+    /// "..". Anything else is ignored, and the skill's folder name is used.
+    public static func isSafeSkillID(_ id: String) -> Bool {
+        !id.isEmpty && id != "." && id != ".."
+            && id.unicodeScalars.allSatisfy {
+                $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0))
+            }
+    }
 
     /// The member startup files a seat's notes and added skills add. Notes are sent, not merged: a merged block
     /// lands in the instruction file every seat in that folder reads, and these are for this seat only.
@@ -193,7 +212,8 @@ extension RigDraft {
             files.append(Self.startupFile(Self.notesPath(seat), hint: "send_text"))
         }
         for skill in seat.addedSkills {
-            files.append(Self.startupFile(Self.skillPath(skill.id, for: seat) + "/SKILL.md", hint: "skill_install"))
+            guard let path = Self.skillPath(skill.id, for: seat) else { continue }
+            files.append(Self.startupFile(path + "/SKILL.md", hint: "skill_install"))
         }
         return files
     }
@@ -212,7 +232,9 @@ extension RigDraft {
         for seat in seats where seat.runtime != Runtime.terminal {
             let notes = seat.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             if seat.hasNotes { files[Self.notesPath(seat)] = .text(notes + "\n") }
-            for skill in seat.addedSkills { files[Self.skillPath(skill.id, for: seat)] = .folder(skill.folder) }
+            for skill in seat.addedSkills {
+                if let path = Self.skillPath(skill.id, for: seat) { files[path] = .folder(skill.folder) }
+            }
         }
         return files
     }
@@ -235,7 +257,12 @@ extension RigDraft {
             }
             for skill in seat.addedSkills {
                 do {
-                    try Self.copySkill(skill.folder, to: folder.appending(path: Self.skillPath(skill.id, for: seat)))
+                    guard let path = Self.skillPath(skill.id, for: seat) else {
+                        throw CocoaError(.fileWriteInvalidFileName)
+                    }
+                    try Self.copySkill(
+                        skill.folder, to: folder.appending(path: path),
+                        inside: folder.appending(path: "seat-skills/\(seat.id)"))
                 } catch {
                     throw SeatFileFailure(seat: seat.member, skill: skill.id, reason: error.localizedDescription)
                 }
@@ -290,8 +317,11 @@ extension RigDraft {
 
     /// A linked skill folder (a project's .claude/skills often links elsewhere) is copied as its target, and a linked
     /// SKILL.md as its text: a relative link would dangle beside rig.yaml.
-    private static func copySkill(_ source: URL, to target: URL) throws {
+    private static func copySkill(_ source: URL, to target: URL, inside base: URL) throws {
         let fm = FileManager.default
+        guard target.standardizedFileURL.path.hasPrefix(base.standardizedFileURL.path + "/") else {
+            throw CocoaError(.fileWriteInvalidFileName)
+        }
         try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         let real = source.resolvingSymlinksInPath()
         try fm.copyItem(at: real, to: target)
@@ -547,7 +577,8 @@ extension RigDraft {
     static func skill(at dir: URL, source: SkillChoice.Source, id: String? = nil) -> SkillChoice? {
         guard let text = try? String(contentsOf: dir.appending(path: "SKILL.md"), encoding: .utf8) else { return nil }
         return SkillChoice(
-            id: id ?? dir.lastPathComponent, folder: dir, source: source, summary: frontmatter(text)["description"])
+            id: id.flatMap { isSafeSkillID($0) ? $0 : nil } ?? dir.lastPathComponent, folder: dir, source: source,
+            summary: frontmatter(text)["description"])
     }
 
     /// A SKILL.md's frontmatter, as strings.
