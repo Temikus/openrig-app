@@ -151,6 +151,31 @@ import Yams
         #expect(choices.first?.summary == "Does process/test-driven-development")
     }
 
+    /// A pool names a skill by its declared id, which can differ from its folder; the role's `uses.skills` uses it.
+    @Test func aPoolSkillIsNamedByItsDeclaredID() throws {
+        try """
+        name: shared
+        resources:
+          skills:
+            - id: test-driven-development
+              path: skills/process/test-driven-development
+            - id: debugging
+              path: skills/process/systematic-debugging
+            - id: development-team
+              path: skills/pods/development-team
+        """.write(to: specs.appending(path: "agents/shared/agent.yaml"), atomically: true, encoding: .utf8)
+        let role = specs.appending(path: "agents/development/implementer/agent.yaml")
+        try String(contentsOf: role, encoding: .utf8)
+            .replacingOccurrences(of: "[systematic-debugging,", with: "[debugging,")
+            .write(to: role, atomically: true, encoding: .utf8)
+        let draft = try draft()
+        let build = try #require(draft.seats.first { $0.member == "build" })
+        #expect(draft.roleSkills(build) == ["debugging", "development-team"])
+        let choices = draft.skillChoices(for: build, project: nil, catalog: nil)
+        #expect(choices.map(\.id) == ["test-driven-development"], "the role's own debugging isn't offered again")
+        #expect(draft.roleSkillSummaries(build)["debugging"] == "Does process/systematic-debugging")
+    }
+
     @Test func notesAndAddedSkillsGoToThatSeatOnly() throws {
         var draft = try draft()
         let tdd = try #require(

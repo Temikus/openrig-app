@@ -89,7 +89,8 @@ public struct SkillChoice: Sendable, Equatable, Hashable, Identifiable {
         case library = "Your skills"
     }
 
-    /// The folder's name, which is the name OpenRig installs it under.
+    /// The pool's declared id, else the folder's name: the name OpenRig installs it under. A copy beside rig.yaml
+    /// goes in a folder of this name.
     public var id: String
     /// The folder holding its SKILL.md.
     public var folder: URL
@@ -476,7 +477,10 @@ extension RigDraft {
                 for skill in spec["resources"]?["skills"]?.sequence ?? [] {
                     guard let path = skill["path"]?.string else { continue }
                     let dir = folder.appending(path: path).standardizedFileURL
-                    if let choice = Self.skill(at: dir, source: .openRig) { found.append(choice) }
+                    // The pool's declared id is the name `uses.skills` and OpenRig install use, not the folder's.
+                    if let choice = Self.skill(at: dir, source: .openRig, id: skill["id"]?.string) {
+                        found.append(choice)
+                    }
                 }
             }
         }
@@ -507,10 +511,10 @@ extension RigDraft {
         return names.sorted().compactMap { skill(at: dir.appending(path: $0), source: source) }
     }
 
-    static func skill(at dir: URL, source: SkillChoice.Source) -> SkillChoice? {
+    static func skill(at dir: URL, source: SkillChoice.Source, id: String? = nil) -> SkillChoice? {
         guard let text = try? String(contentsOf: dir.appending(path: "SKILL.md"), encoding: .utf8) else { return nil }
         return SkillChoice(
-            id: dir.lastPathComponent, folder: dir, source: source, summary: frontmatter(text)["description"])
+            id: id ?? dir.lastPathComponent, folder: dir, source: source, summary: frontmatter(text)["description"])
     }
 
     /// A SKILL.md's frontmatter, as strings.
