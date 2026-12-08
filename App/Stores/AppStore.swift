@@ -507,6 +507,14 @@ final class AppStore {
         }
     }
 
+    /// A main window went away. A New Rig sheet over it goes too, so New Rig isn't blocked app-wide.
+    func windowClosed(_ window: UUID) {
+        if frontWindow == window { frontWindow = nil }
+        guard newRigWindow == window, let newRig else { return }
+        newRig.close()
+        self.newRig = nil
+    }
+
     /// Selects a rig New Rig just started, once the rig list has it.
     private func rigLaunched(_ name: String) async {
         announce("Starting \(name)")

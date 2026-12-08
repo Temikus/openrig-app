@@ -137,7 +137,7 @@ struct ContentView: View {
         }
         .onDisappear {
             store.windowInFront = false
-            if store.frontWindow == windowID { store.frontWindow = nil }
+            store.windowClosed(windowID)
         }
     }
 
@@ -388,6 +388,7 @@ struct RigSidebar: View {
                     Text("Build one from a template.")
                 } actions: {
                     Button("New Rig…") { store.showNewRig(window: windowID) }
+                        .help(newRigHelp)
                 }
             }
         }
@@ -408,7 +409,7 @@ struct RigSidebar: View {
                 }
                 .buttonStyle(.borderless)
                 .disabled(!canAddRig)
-                .help("Build a rig from a template (⇧⌘N)")
+                .help(newRigHelp)
                 .padding(.horizontal, 12)
                 DaemonStatusFooter()
             }
@@ -416,6 +417,15 @@ struct RigSidebar: View {
     }
 
     private var canAddRig: Bool { store.isUp && store.newRig == nil }
+
+    /// Says why New Rig… is disabled, when it is.
+    private var newRigHelp: String {
+        if !store.isUp { return "Start the OpenRig daemon to make a rig" }
+        if store.newRig != nil {
+            return store.newRigWindow == windowID ? "New Rig is already open" : "New Rig is open in another window"
+        }
+        return "Build a rig from a template (⇧⌘N)"
+    }
 
     /// Acts on the row's rig, which need not be the selected one. Items that ask first select the rig, so the
     /// confirmation and the result show on the rig they're about.
