@@ -106,7 +106,8 @@ import Yams
         let byKind = Dictionary(uniqueKeysWithValues: layers.map { ($0.kind, $0) })
         #expect(byKind[.project]?.files.map(\.path) == ["CLAUDE.md"])
         #expect(byKind[.role]?.files.map(\.delivery) == [.sent], "the role file is sent, so pod-mates keep their own")
-        #expect(byKind[.role]?.what == "The implementer role's guidance, shared by every implementer seat in any rig.")
+        #expect(byKind[.role]?.what == "Shared by every implementer seat")
+        #expect(byKind[.role]?.fileSummary == "guidance/role.md")
         #expect(byKind[.role]?.about == "Implementation agent")
         #expect(
             byKind[.culture]?.files.map(\.path) == ["CULTURE-default.md", "CULTURE.md"], "OpenRig's, then the rig's")
@@ -254,10 +255,10 @@ import Yams
         seat.notes = " \n"
         #expect(seat.extras == nil, "blank notes aren't notes")
         seat.notes = "Own the API."
-        #expect(seat.extras == "notes")
+        #expect(seat.extras == "has notes")
         let skill = SkillChoice(id: "a", folder: URL(filePath: "/s/a"), source: .library)
         seat.addedSkills = [skill]
-        #expect(seat.extras == "notes · +1 skill")
+        #expect(seat.extras == "has notes · +1 skill")
         seat.notes = ""
         seat.addedSkills = [skill, SkillChoice(id: "b", folder: URL(filePath: "/s/b"), source: .library)]
         #expect(seat.extras == "+2 skills")
@@ -291,6 +292,66 @@ import Yams
                 && failure.message.hasPrefix("Couldn't copy the gone skill for build: ")
                 && failure.message.hasSuffix("or remove the skill in build's detail, then Check Again.")
         }
+    }
+
+    /// OpenRig's installed files are shown, not opened for editing; the project's and the library's are the person's.
+    @Test func openRigsInstalledFilesAreMarked() throws {
+        let draft = try draft()
+        let build = try #require(draft.seats.first { $0.member == "build" })
+        let layers = draft.guidance(for: build, project: project, assets: assets)
+        let byKind = Dictionary(uniqueKeysWithValues: layers.map { ($0.kind, $0) })
+        #expect(byKind[.project]?.files.map(\.isOpenRigs) == [false])
+        #expect(byKind[.role]?.files.map(\.isOpenRigs) == [true])
+        #expect(byKind[.culture]?.files.map(\.isOpenRigs) == [true, true], "a built-in template's culture too")
+        #expect(byKind[.openRig]?.files.allSatisfy(\.isOpenRigs) == true)
+        let source = URL(filePath: "/code/openrig")
+        #expect(!GuidanceFile.isShipped(source.appending(path: "packages/daemon/specs/a.md"), project: source))
+        #expect(!GuidanceFile.isShipped(URL(filePath: "/Users/a/.openrig/specs/mine/rig.yaml"), project: nil))
+        let cellar = URL(filePath: "/opt/homebrew/Cellar/openrig/1/daemon/assets/x.md")
+        #expect(GuidanceFile.isShipped(cellar, project: nil))
+    }
+
+    @Test func aCollapsedLayerNamesItsFiles() throws {
+        let draft = try draft()
+        let review = try #require(draft.seats.first { $0.member == "review" })
+        let layers = draft.guidance(for: review, project: project, assets: nil)
+        #expect(layers[0].fileSummary == "none yet", "no AGENTS.md in the project")
+        var two = layers[2]
+        two.files = [
+            GuidanceFile(path: "a.md", url: URL(filePath: "/a.md"), delivery: .sent),
+            GuidanceFile(path: "b.md", url: URL(filePath: "/b.md"), delivery: .sent),
+        ]
+        #expect(two.fileSummary == "a.md +1")
+    }
+
+    @Test func roleSkillsSayWhatTheyDo() throws {
+        let draft = try draft()
+        let build = try #require(draft.seats.first { $0.member == "build" })
+        #expect(
+            draft.roleSkillSummaries(build) == [
+                "systematic-debugging": "Does process/systematic-debugging",
+                "development-team": "Does pods/development-team",
+            ])
+    }
+
+    @Test func typingJoinsABurstUntilAOneSecondPause() {
+        var burst = TypingBurst()
+        // Just before midnight, so the burst crosses into the next day.
+        let start = Date(timeIntervalSince1970: 1_796_083_199.5)
+        let steps: [(String, TimeInterval, Bool, String)] = [
+            ("dev.build", 0, false, "the first change starts a burst"),
+            ("dev.build", 0.999, true, "across midnight"),
+            ("dev.build", 1.999, false, "a pause of exactly 1 s starts a new one"),
+            ("dev.review", 2.1, false, "another seat's notes"),
+            ("dev.review", 2.0, false, "a clock that went back"),
+        ]
+        for (key, offset, joins, why) in steps {
+            let joined = burst.joins(key, at: start + offset)
+            #expect(joined == joins, Comment(rawValue: why))
+        }
+        burst.end()
+        let afterEnd = burst.joins("dev.review", at: start + 2.05)
+        #expect(!afterEnd, "after focus left")
     }
 
     private func root(appending path: String) -> URL { root.appending(path: path) }
