@@ -212,7 +212,13 @@ final class NewRigStore {
         if name.isEmpty { return nil }
         if let problem = RigName.problem(name) { return problem }
         if existingRigs.contains(name) { return "A rig named \(name) already exists. Choose another name." }
+        if specExists { return "Your library already has a spec named \(name). Choose another name." }
         return nil
+    }
+
+    /// The library already holds a spec folder by this name, so `rig specs add` would refuse it.
+    var specExists: Bool {
+        !isSaved && !name.isEmpty && FileManager.default.fileExists(atPath: destination.path)
     }
 
     /// What's missing before Continue, said under the button. Nil when Start is complete.
@@ -311,7 +317,8 @@ final class NewRigStore {
         }
         var result = Preflight()
         if savedSpec == nil, FileManager.default.fileExists(atPath: destination.path) {
-            result.errors.append("\(destination.path) already exists. Pick another rig name, or remove that spec.")
+            result.errors.append(
+                "Your library already has a spec named \(name). Go back to Start and choose another name.")
         }
         guard let cli = actions.cli, let plan = launchPlan else {
             result.errors.append(

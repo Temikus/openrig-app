@@ -185,6 +185,7 @@ struct NewRigStart: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(width: 220, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .trailing)
+                        .help(model.specExists ? model.destination.path(percentEncoded: false) : "")
                 }
             }
             if model.isSaved {
