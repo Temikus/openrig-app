@@ -385,7 +385,7 @@ struct RigSidebar: View {
                 ContentUnavailableView {
                     Label("No rigs", systemImage: "square.dashed")
                 } description: {
-                    Text("Build one from a template.")
+                    Text("Start from a template or a blank rig.")
                 } actions: {
                     Button("New Rig…") { store.showNewRig(window: windowID) }
                         .help(newRigHelp)
@@ -424,7 +424,7 @@ struct RigSidebar: View {
         if store.newRig != nil {
             return store.newRigWindow == windowID ? "New Rig is already open" : "New Rig is open in another window"
         }
-        return "Build a rig from a template (⇧⌘N)"
+        return "Build a rig from a template or from scratch (⇧⌘N)"
     }
 
     /// Acts on the row's rig, which need not be the selected one. Items that ask first select the rig, so the

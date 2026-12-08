@@ -128,7 +128,7 @@ struct NewRigSheet: View {
                 Text("\(picked.entry.name) · \(seatCount(picked.draft.seats.count))")
                     .foregroundStyle(.secondary)
             } else if model.step == .start, model.startsBlank {
-                Text("Blank rig · add its seats next").foregroundStyle(.secondary)
+                Text("Blank Rig · add its seats next").foregroundStyle(.secondary)
             } else if model.step == .seats, let draft = model.draft {
                 Text(seatCount(draft.seats.count)).foregroundStyle(.secondary)
             }
@@ -214,32 +214,27 @@ struct NewRigStart: View {
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
-            HStack(spacing: 12) {
-                Picker(
-                    "Start from",
-                    selection: Binding(
-                        get: { model.startsBlank },
-                        set: { blank in
-                            if blank {
-                                model.pickBlank()
-                            } else if let first = model.templates.first {
-                                model.pick(first)
-                            }
-                        })
-                ) {
-                    Text("Template").tag(false)
-                    Text("Blank rig").tag(true)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 12) {
+                    Picker("Start from", selection: Binding(get: { model.startsBlank }, set: { model.startBlank($0) }))
+                    {
+                        Text("Template").tag(false)
+                        Text("Blank Rig").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(model.isSaved)
+                    Text(
+                        model.startsBlank
+                            ? "No seats yet: you add each one, with the role it plays, on the next step."
+                            : "Start from a rig that ships with OpenRig, or one you saved."
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                .disabled(model.isSaved)
-                Text(
-                    model.startsBlank
-                        ? "No seats yet: add each one, with its role, on the next step."
-                        : "Templates are the rig specs OpenRig ships, plus ones you saved."
-                )
-                .font(.caption).foregroundStyle(.secondary)
+                if let note = model.setAsideNote {
+                    Label(note, systemImage: "tray.full").font(.caption).foregroundStyle(.secondary)
+                }
             }
             if model.startsBlank {
                 EmptyView()
@@ -252,6 +247,8 @@ struct NewRigStart: View {
                     Text(error)
                 } actions: {
                     Button("Try Again") { Task { await model.loadTemplates() } }
+                    Button("Start Blank") { model.startBlank(true) }
+                        .disabled(model.isSaved)
                 }
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], spacing: 12) {

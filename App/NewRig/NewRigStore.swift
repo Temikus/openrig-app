@@ -65,8 +65,10 @@ final class NewRigStore {
     private(set) var loadError: String?
     private(set) var loading = true
     private(set) var pickedID: Template.ID?
-    /// "Blank rig": no template, every seat added.
+    /// "Blank Rig": no template, every seat added.
     private(set) var startsBlank = false
+    /// The other side of Template | Blank Rig, kept while the person tries this one, so switching back loses nothing.
+    private(set) var setAside: SetAside?
     /// The roles a seat can take, from the library's agent specs.
     private(set) var roleLibrary: [Role] = []
     /// Edges and names for added seats, learned from the templates.
@@ -122,7 +124,8 @@ final class NewRigStore {
 
     /// Cancel would lose something the person did here.
     var hasWork: Bool {
-        NewRigWork.wouldLose(folder: folder?.path, startFolder: startFolder?.path, name: name, draft: draft)
+        NewRigWork.wouldLose(
+            folder: folder?.path, startFolder: startFolder?.path, name: name, draft: draft, setAside: setAside?.draft)
     }
 
     /// Removes the staged folder and this sheet's undo items, which would otherwise outlive it in the window's menu.
@@ -133,14 +136,23 @@ final class NewRigStore {
 
     // MARK: Undo
 
-    /// What an undo restores: the template (or blank rig) and the seats.
+    /// A template (or blank rig) and its seats.
+    struct SetAside: Equatable {
+        var pickedID: Template.ID?
+        var draft: RigDraft?
+    }
+
+    /// What an undo restores: the template (or blank rig), the seats, and the other side's.
     private struct Choice: Equatable {
         var pickedID: Template.ID?
         var startsBlank: Bool
         var draft: RigDraft?
+        var setAside: SetAside?
     }
 
-    private var choice: Choice { Choice(pickedID: pickedID, startsBlank: startsBlank, draft: draft) }
+    private var choice: Choice {
+        Choice(pickedID: pickedID, startsBlank: startsBlank, draft: draft, setAside: setAside)
+    }
 
     /// Runs `change`, and if it changed the template or a seat, registers its undo under `action` ("Remove Seat").
     private func undoable(_ action: String, _ change: () -> Void) {
@@ -167,6 +179,7 @@ final class NewRigStore {
         let newTemplate = state.pickedID != pickedID || state.startsBlank != startsBlank
         pickedID = state.pickedID
         startsBlank = state.startsBlank
+        setAside = state.setAside
         draft = state.draft
         draft?.name = name
         draft?.cwd = folder?.path
@@ -237,14 +250,30 @@ final class NewRigStore {
     func pick(_ template: Template) {
         guard template.id != pickedID || startsBlank else { return }
         undoable("Choose Template") {
-            apply(Choice(pickedID: template.id, startsBlank: false, draft: template.draft))
+            apply(Choice(pickedID: template.id, startsBlank: false, draft: template.draft, setAside: setAside))
         }
     }
 
-    /// An empty draft replaces the template's.
-    func pickBlank() {
-        guard !startsBlank else { return }
-        undoable("Start Blank Rig") { apply(Choice(pickedID: nil, startsBlank: true, draft: .blank())) }
+    /// Template | Blank Rig. The side left is set aside and the other comes back as it was left; a first blank rig
+    /// starts empty, and a first Template has none picked.
+    func startBlank(_ blank: Bool) {
+        guard blank != startsBlank, !isSaved else { return }
+        let back = setAside ?? SetAside(pickedID: nil, draft: blank ? .blank() : nil)
+        undoable(blank ? "Start Blank Rig" : "Start from Template") {
+            apply(
+                Choice(
+                    pickedID: back.pickedID, startsBlank: blank, draft: back.draft,
+                    setAside: SetAside(pickedID: pickedID, draft: draft)))
+        }
+    }
+
+    /// Says what the other side of Template | Blank Rig keeps, when it holds work.
+    var setAsideNote: String? {
+        guard let kept = setAside?.draft, kept.hasSeatEdits else { return nil }
+        if startsBlank, let template = templates.first(where: { $0.id == setAside?.pickedID }) {
+            return "Template keeps \(template.entry.name) with your seat changes. Switch back to get them."
+        }
+        return startsBlank ? nil : "Blank Rig keeps your \(seatCount(kept.seats.count)). Switch back to get them."
     }
 
     /// What's wrong with a typed name, shown under the field. Nil for an empty one: the footer asks for it.

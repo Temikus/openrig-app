@@ -218,6 +218,15 @@ import Yams
         #expect(NewRigWork.wouldLose(folder: nil, startFolder: nil, name: "", draft: draft))
     }
 
+    @Test func seatsSetAsideByTemplateOrBlankAreWorkToLose() throws {
+        var blank = RigDraft.blank()
+        blank.add(.added(pod: "dev", member: "build", role: Self.implementer, runtime: "stub"))
+        let starter = try Self.templates()[0]
+        #expect(!NewRigWork.wouldLose(folder: nil, startFolder: nil, name: "", draft: starter))
+        #expect(NewRigWork.wouldLose(folder: nil, startFolder: nil, name: "", draft: starter, setAside: blank))
+        #expect(!NewRigWork.wouldLose(folder: nil, startFolder: nil, name: "", draft: nil, setAside: .blank()))
+    }
+
     @Test func aRoleWithoutUsualNamesIsNamedFromItself() {
         let rules = EdgeRules(learningFrom: [])
         let pick = rules.suggestion(for: role("/x/designer", "Product designer"), taken: [])
