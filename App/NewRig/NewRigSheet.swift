@@ -45,7 +45,7 @@ struct NewRigSheet: View {
         } message: {
             Text(
                 model.isSaved
-                    ? "\(model.name) stays in your library as it was last launched; changes made since aren't kept. "
+                    ? "\(model.name) stays in your library as it was last saved; changes made since aren't kept. "
                         + "Start it later with rig up \(model.name)."
                     : "Your choices here won't be kept. Nothing on disk changes, and your project folder isn't touched."
             )
