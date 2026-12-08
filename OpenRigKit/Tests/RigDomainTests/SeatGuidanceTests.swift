@@ -380,8 +380,8 @@ import Yams
     }
 
     /// A post-save launch puts the checked notes and skills over the saved spec's; one removed since goes.
-    @Test func aLaunchAfterTheSaveReplacesTheSeatFiles() throws {
-        let fm = FileManager.default
+    /// A spec saved with "Old." notes and a skill, and a staged copy checked since with "New." notes and none.
+    private func savedAndStaged() throws -> (saved: URL, staged: URL) {
         var draft = try draft()
         let saved = root.appending(path: "saved")
         draft.seats[0].notes = "Old."
@@ -389,13 +389,40 @@ import Yams
             SkillChoice(id: "house", folder: project.appending(path: ".claude/skills/house-style"), source: .project)
         ]
         try draft.writeSeatFiles(into: saved)
+        try "old: true\n".write(to: saved.appending(path: "rig.yaml"), atomically: true, encoding: .utf8)
         draft.seats[0].notes = "New."
         draft.seats[0].addedSkills = []
         let staged = root.appending(path: "staged")
         try draft.writeSeatFiles(into: staged)
-        try RigDraft.replaceSeatFiles(in: saved, from: staged)
+        try "new: true\n".write(to: staged.appending(path: "rig.yaml"), atomically: true, encoding: .utf8)
+        return (saved, staged)
+    }
+
+    /// A post-save launch puts the checked rig.yaml, notes and skills over the saved spec's; one removed since goes.
+    @Test func aLaunchAfterTheSaveReplacesTheSpecAndItsSeatFiles() throws {
+        let fm = FileManager.default
+        let (saved, staged) = try savedAndStaged()
+        try RigDraft.replaceSavedSpec(saved, from: staged)
+        #expect(try String(contentsOf: saved.appending(path: "rig.yaml"), encoding: .utf8) == "new: true\n")
         #expect(try String(contentsOf: saved.appending(path: "seat-notes/dev.build.md"), encoding: .utf8) == "New.\n")
         #expect(!fm.fileExists(atPath: saved.appending(path: "seat-skills").path))
+        #expect(try fm.contentsOfDirectory(atPath: saved.path).sorted() == ["rig.yaml", "seat-notes"], "no leftovers")
+    }
+
+    /// A copy that fails leaves the saved spec as it was: rig.yaml and seat files together.
+    @Test func aFailedReplaceLeavesTheSavedSpecWhole() throws {
+        let fm = FileManager.default
+        let (saved, staged) = try savedAndStaged()
+        let unreadable = staged.appending(path: "seat-notes/dev.build.md")
+        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadable.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path) }
+        #expect(throws: (any Error).self) { try RigDraft.replaceSavedSpec(saved, from: staged) }
+        #expect(try String(contentsOf: saved.appending(path: "rig.yaml"), encoding: .utf8) == "old: true\n")
+        #expect(try String(contentsOf: saved.appending(path: "seat-notes/dev.build.md"), encoding: .utf8) == "Old.\n")
+        #expect(fm.fileExists(atPath: saved.appending(path: "seat-skills/dev.build/house/SKILL.md").path))
+        #expect(
+            try fm.contentsOfDirectory(atPath: saved.path).sorted() == ["rig.yaml", "seat-notes", "seat-skills"],
+            "no leftovers")
     }
 
     private func root(appending path: String) -> URL { root.appending(path: path) }

@@ -243,16 +243,49 @@ extension RigDraft {
         }
     }
 
-    /// After a save, Launch puts the checked seat notes and skills from the staged folder over the saved spec's, as it
-    /// does rig.yaml. One that was removed goes.
-    public static func replaceSeatFiles(in saved: URL, from staged: URL) throws {
+    /// After a save, Launch puts the checked rig.yaml, seat notes and skills from the staged folder over the saved
+    /// spec's; a seat folder the staged copy lacks goes. All or nothing: each is copied beside the saved one first,
+    /// then all are swapped in, and a failed swap puts the old ones back.
+    public static func replaceSavedSpec(_ saved: URL, from staged: URL) throws {
         let fm = FileManager.default
-        for dir in seatFolders {
-            let target = saved.appending(path: dir)
-            if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
-            let source = staged.appending(path: dir)
-            if fm.fileExists(atPath: source.path) { try fm.copyItem(at: source, to: target) }
+        let tag = UUID().uuidString
+        let items = ["rig.yaml"] + seatFolders
+        guard fm.fileExists(atPath: staged.appending(path: "rig.yaml").path) else {
+            throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: staged.appending(path: "rig.yaml").path])
         }
+        var fresh: [String: URL] = [:]
+        defer { for copy in fresh.values { try? fm.removeItem(at: copy) } }
+        for item in items {
+            let source = staged.appending(path: item)
+            guard fm.fileExists(atPath: source.path) else { continue }
+            let copy = saved.appending(path: ".\(item).new-\(tag)")
+            fresh[item] = copy
+            try fm.copyItem(at: source, to: copy)
+        }
+        var swapped: [(item: String, old: URL?)] = []
+        do {
+            for item in items {
+                let target = saved.appending(path: item)
+                var old: URL?
+                if fm.fileExists(atPath: target.path) {
+                    old = saved.appending(path: ".\(item).old-\(tag)")
+                    try fm.moveItem(at: target, to: old!)
+                }
+                swapped.append((item, old))
+                if let copy = fresh[item] {
+                    try fm.moveItem(at: copy, to: target)
+                    fresh[item] = nil
+                }
+            }
+        } catch {
+            for (item, old) in swapped.reversed() {
+                let target = saved.appending(path: item)
+                try? fm.removeItem(at: target)
+                if let old { try? fm.moveItem(at: old, to: target) }
+            }
+            throw error
+        }
+        for case (_, let old?) in swapped { try? fm.removeItem(at: old) }
     }
 
     /// A linked skill folder (a project's .claude/skills often links elsewhere) is copied as its target, and a linked
