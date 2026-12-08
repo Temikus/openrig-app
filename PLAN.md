@@ -772,9 +772,6 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - Open File's accessibility label starts with its visible words ("Open File, CLAUDE.md").
   - A seat switched to Terminal keeps its notes and skills but the spec leaves them out; its caption says "(unused on Terminal)" (tested).
   - A skill folder that can't be copied fails Review with the seat, the skill and what to do (`SeatFileFailure`, tested).
-- **Bot review fixes (2026-12-09):**
-  - A spec New Rig saved, picked as a template, brings its seat notes and skills back as the draft's, and its rig.yaml lists each once (`RigDraft.seatExtras`, tested). Their paths are untrusted: only the seat's own notes file and `seat-skills/<seat>` folders, links resolved, are read; anything else stays an ordinary startup file (tested). A pool's skill id is used as a folder name only when it is one safe name (tested).
-  - Shared-file previews read at most 16 KB and 12 lines, with the detail's other reads, not in `body`. Open File and Show in Finder follow whether the file exists; one that isn't text says so (`FilePreview`, tested).
 - **UX review fixes (2026-12-09, round 2):**
   - The notes editor reports focus from the responder chain (an `NSTextView` subclass), so Return is always a new line there. Its border takes the accent colour while focused. Esc leaves the detail unless an input method is composing.
   - Tab and ⇧Tab leave the notes; ⌥Tab types a tab. In the skill filter, Return adds the only match and Esc clears, then closes the list; neither closes the detail. The filter has a clear button.
@@ -788,3 +785,6 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - A row's caption reads "dev pod · has notes · +1 skill".
   - The editor uses a text field's background, body size and spell checking. VoiceOver reads each layer's number, name, description and files as its header.
   - The detail reads its layers and skills when it opens, and again when its seat's role, runtime or the folder change (undo included), or the skill list opens; typing doesn't read the disk.
+- **Bot review fixes (2026-12-09):**
+  - A spec New Rig saved, picked as a template, brings its seat notes and skills back as the draft's, and its rig.yaml lists each once (`RigDraft.seatExtras`, tested). Their paths are untrusted: only the seat's own notes file and `seat-skills/<seat>` folders, links resolved, are read; anything else stays an ordinary startup file (tested). A pool's skill id is used as a folder name only when it is one safe name (tested).
+  - Shared-file previews read at most 16 KB and 12 lines, with the detail's other reads, not in `body`. Open File and Show in Finder follow whether the file exists; one that isn't text says so (`FilePreview`, tested).
