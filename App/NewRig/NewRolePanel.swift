@@ -282,6 +282,10 @@ private struct DraftEditor: View {
             if addingSkill {
                 SkillPicker(
                     offered: role.available, taken: Set(draft.wrappedValue.skills.filter(\.on).map(\.id)),
+                    empty:
+                        "No other skills found. Skills come from OpenRig's shared skills, this project's "
+                        + ".claude/skills and .agents/skills folders, and ~/.openrig/skills. Put a folder holding a "
+                        + "SKILL.md in one of those to offer it here.",
                     add: { draft.wrappedValue.addSkill($0.id, why: $0.summary ?? "") },
                     close: { addingSkill = false },
                     focused: { if role.filterFocused != $0 { role.filterFocused = $0 } })

@@ -1,12 +1,14 @@
 import RigDomain
 import SwiftUI
 
-/// A filtered list of the skills OpenRig can install, grouped by where each comes from, each with Add. New role's
-/// skills use it; it matches the seat detail's Add Skill list.
+/// A filtered list of the skills OpenRig can install, grouped by where each comes from, each with Add: Add Skill… in
+/// a seat's detail and in New role.
 struct SkillPicker: View {
     let offered: [SkillChoice]
     /// Ids already in, left out of the list.
     let taken: Set<String>
+    /// Said when nothing is left to add: where skills come from.
+    let empty: String
     let add: (SkillChoice) -> Void
     let close: () -> Void
     /// The filter has focus: Return and Esc are its own.
@@ -16,6 +18,7 @@ struct SkillPicker: View {
 
     static let sources: [(SkillChoice.Source, String)] = [
         (.openRig, "OpenRig's shared skills"), (.project, "This project"), (.library, "Your skills, ~/.openrig/skills"),
+        (.rigSpec, "This rig's spec"),
     ]
 
     var body: some View {
@@ -27,13 +30,9 @@ struct SkillPicker: View {
         VStack(alignment: .leading, spacing: 6) {
             filterField(choices)
             if all.isEmpty {
-                Text(
-                    "No other skills found. Skills come from OpenRig's shared skills, this project's .claude/skills "
-                        + "and .agents/skills folders, and ~/.openrig/skills. Put a folder holding a SKILL.md in one "
-                        + "of those to offer it here."
-                )
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                Text(empty)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if choices.isEmpty {
                 Text("No skills match \"\(filter)\".").font(.caption).foregroundStyle(.secondary)
             }
