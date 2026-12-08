@@ -62,6 +62,10 @@ final class NewRigStore {
     private(set) var roles: [RigDraft.Seat.ID: String] = [:]
     /// What each seat's role sets when the spec names no model, from its agent spec.
     private(set) var roleDefaults: [RigDraft.Seat.ID: RoleDefault] = [:]
+    /// The sheet's undo manager, set by the sheet: draft edits become Edit › Undo items.
+    @ObservationIgnored weak var undoManager: UndoManager?
+    /// The folder New Rig opened with (the DEBUG hook's), so it doesn't count as the person's work.
+    private let startFolder: URL?
 
     private(set) var yaml = ""
     private(set) var preflight: Preflight?
@@ -82,7 +86,7 @@ final class NewRigStore {
 
     init(
         client: DaemonHTTP, actions: ActionStore, openRigHome: URL, existingRigs: Set<String>, shellPath: [String],
-        launched: @escaping (String) async -> Void
+        folder: URL? = nil, launched: @escaping (String) async -> Void
     ) {
         self.client = client
         self.actions = actions
@@ -90,6 +94,9 @@ final class NewRigStore {
         self.existingRigs = existingRigs
         self.shellPath = shellPath
         self.launched = launched
+        startFolder = folder
+        self.folder = folder
+        name = folder.map { RigName.suggested($0.lastPathComponent) } ?? ""
         actions.clear(Self.actionKey)
     }
 
@@ -97,6 +104,59 @@ final class NewRigStore {
     var specsRoot: URL { openRigHome.appending(path: "specs") }
     /// Where `rig specs add` puts the folder.
     var destination: URL { specsRoot.appending(path: name) }
+
+    /// Cancel would lose something the person did here.
+    var hasWork: Bool {
+        NewRigWork.wouldLose(folder: folder?.path, startFolder: startFolder?.path, name: name, draft: draft)
+    }
+
+    /// Removes the staged folder and this sheet's undo items, which would otherwise outlive it in the window's menu.
+    func close() {
+        discardStaging()
+        undoManager?.removeAllActions(withTarget: self)
+    }
+
+    // MARK: Undo
+
+    /// What an undo restores: the template and the seats.
+    private struct Choice: Equatable {
+        var pickedID: Template.ID?
+        var draft: RigDraft?
+    }
+
+    private var choice: Choice { Choice(pickedID: pickedID, draft: draft) }
+
+    /// Runs `change`, and if it changed the template or a seat, registers its undo under `action` ("Remove Seat").
+    private func undoable(_ action: String, _ change: () -> Void) {
+        let before = choice
+        change()
+        if before != choice { register(before, action) }
+    }
+
+    private func register(_ state: Choice, _ action: String) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { $0.restore(state, action) }
+        undoManager.setActionName(action)
+    }
+
+    /// Puts `state` back, registers the redo, and shows the step where the change is.
+    private func restore(_ state: Choice, _ action: String) {
+        let current = choice
+        apply(state)
+        register(current, action)
+        step = state.pickedID == current.pickedID ? .seats : .start
+    }
+
+    private func apply(_ state: Choice) {
+        let newTemplate = state.pickedID != pickedID
+        pickedID = state.pickedID
+        draft = state.draft
+        draft?.name = name
+        draft?.cwd = folder?.path
+        guard newTemplate, let draft else { return }
+        roles = Dictionary(uniqueKeysWithValues: draft.seats.map { ($0.id, draft.roleName($0)) })
+        roleDefaults = draft.seats.reduce(into: [:]) { $0[$1.id] = draft.roleDefault($1) }
+    }
 
     // MARK: Start
 
@@ -132,21 +192,25 @@ final class NewRigStore {
         await loadChoices()
     }
 
+    /// The picked template's seats replace the draft's. Picking the template already picked changes nothing.
     func pick(_ template: Template) {
-        pickedID = template.id
-        var draft = template.draft
-        draft.name = name
-        draft.cwd = folder?.path
-        self.draft = draft
-        roles = Dictionary(uniqueKeysWithValues: draft.seats.map { ($0.id, draft.roleName($0)) })
-        roleDefaults = draft.seats.reduce(into: [:]) { $0[$1.id] = draft.roleDefault($1) }
+        guard template.id != pickedID else { return }
+        undoable("Choose Template") { apply(Choice(pickedID: template.id, draft: template.draft)) }
+    }
+
+    /// What's wrong with a typed name, shown under the field. Nil for an empty one: the footer asks for it.
+    var nameProblem: String? {
+        if name.isEmpty { return nil }
+        if let problem = RigName.problem(name) { return problem }
+        if existingRigs.contains(name) { return "A rig named \(name) already exists. Choose another name." }
+        return nil
     }
 
     /// What's missing before Continue, said under the button. Nil when Start is complete.
     var startProblem: String? {
         if folder == nil { return "Choose the project folder." }
-        if let problem = RigName.problem(name) { return problem }
-        if existingRigs.contains(name) { return "A rig named \(name) already exists." }
+        if name.isEmpty { return "Name the rig." }
+        if nameProblem != nil { return "Fix the rig name to continue." }
         if picked == nil { return "Pick a template." }
         return nil
     }
@@ -184,6 +248,10 @@ final class NewRigStore {
     /// Runtime changes keep a model only when the new runtime lists it.
     func setRuntime(_ runtime: String, for id: RigDraft.Seat.ID) {
         guard let i = draft?.seats.firstIndex(where: { $0.id == id }) else { return }
+        undoable("Change Runtime") { changeRuntime(runtime, at: i) }
+    }
+
+    private func changeRuntime(_ runtime: String, at i: Int) {
         draft?.seats[i].runtime = runtime
         let listed = choices(for: runtime)
         if let model = draft?.seats[i].model, !listed.models.contains(where: { $0.id == model }) {
@@ -197,18 +265,20 @@ final class NewRigStore {
     /// A model change drops an effort the new model doesn't accept.
     func setModel(_ model: String?, for id: RigDraft.Seat.ID) {
         guard let i = draft?.seats.firstIndex(where: { $0.id == id }), let seat = draft?.seats[i] else { return }
-        draft?.seats[i].model = model
-        if let effort = seat.effort, !choices(for: seat.runtime).efforts(for: model).contains(effort) {
-            draft?.seats[i].effort = nil
+        undoable("Change Model") {
+            draft?.seats[i].model = model
+            if let effort = seat.effort, !choices(for: seat.runtime).efforts(for: model).contains(effort) {
+                draft?.seats[i].effort = nil
+            }
         }
     }
 
     func setEffort(_ effort: String?, for id: RigDraft.Seat.ID) {
         guard let i = draft?.seats.firstIndex(where: { $0.id == id }) else { return }
-        draft?.seats[i].effort = effort
+        undoable("Change Effort") { draft?.seats[i].effort = effort }
     }
 
-    func remove(_ id: RigDraft.Seat.ID) { draft?.remove(id) }
+    func remove(_ id: RigDraft.Seat.ID) { undoable("Remove Seat") { draft?.remove(id) } }
 
     var seatsProblem: String? { draft?.seats.isEmpty == false ? nil : "A rig needs at least one seat." }
 
@@ -320,6 +390,8 @@ final class NewRigStore {
             let path = (try? JSONDecoder().decode(Added.self, from: Data(added.stdout.utf8)))?.path
             savedSpec = path.map { URL(filePath: $0) } ?? destination
             discardStaging()
+            // The template is fixed now, so an undo can't go back to another one.
+            undoManager?.removeAllActions(withTarget: self)
             plan.saved = savedSpec?.path
         }
         for step in plan.steps() {

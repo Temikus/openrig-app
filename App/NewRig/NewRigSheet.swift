@@ -7,6 +7,8 @@ struct NewRigSheet: View {
     @State var model: NewRigStore
     @Environment(ActionStore.self) private var actions
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.undoManager) private var undoManager
+    @State private var confirmingDiscard = false
 
     /// The parent window's content size: the sheet never grows past it, so the footer stays on screen.
     @State private var room: CGSize?
@@ -31,7 +33,21 @@ struct NewRigSheet: View {
         .frame(width: Self.side(960, room?.width, floor: 600), height: Self.side(640, room?.height, floor: 380))
         .background(ParentWindowSize(size: $room))
         .task { await model.load() }
-        .onDisappear { model.discardStaging() }
+        .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
+        .onDisappear { model.close() }
+        .confirmationDialog(
+            model.name.isEmpty ? "Discard this rig?" : "Discard the \(model.name) rig?",
+            isPresented: $confirmingDiscard
+        ) {
+            Button("Discard", role: .destructive) { dismiss() }
+            Button("Keep Editing", role: .cancel) {}
+                .keyboardShortcut(.defaultAction)
+        } message: {
+            Text(
+                model.isSaved
+                    ? "\(model.name) stays in your library. The seat changes made here will be lost."
+                    : "The folder, name and seat changes made here will be lost.")
+        }
     }
 
     /// `ideal`, shrunk to fit `room` with a margin, but not below `floor`.
@@ -88,8 +104,12 @@ struct NewRigSheet: View {
                 Text(seatCount(draft.seats.count)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
-            Button("Cancel", role: .cancel) { dismiss() }
-                .keyboardShortcut(.cancelAction)
+            Button("Cancel", role: .cancel) {
+                if model.hasWork { confirmingDiscard = true } else { dismiss() }
+            }
+            .keyboardShortcut(.cancelAction)
+            // Launch keeps going without the sheet, and closing it would delete the folder it is adding.
+            .disabled(model.isLaunching)
             if model.step != .start {
                 Button("Back") { model.step = NewRigStore.Step(rawValue: model.step.rawValue - 1) ?? .start }
                     .disabled(model.isLaunching)
@@ -124,6 +144,8 @@ func seatCount(_ n: Int) -> String { n == 1 ? "1 seat" : "\(n) seats" }
 
 struct NewRigStart: View {
     @Bindable var model: NewRigStore
+    /// A different template, picked while the seats have edits: waits for "Start Over".
+    @State private var replacing: NewRigStore.Template?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -132,38 +154,16 @@ struct NewRigStart: View {
                 Text("Pick the project folder, then a template. You can change every seat on the next step.")
                     .foregroundStyle(.secondary)
             }
-            HStack(alignment: .bottom, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Project folder").font(.caption).foregroundStyle(.secondary)
-                    Text(model.folder?.path(percentEncoded: false) ?? "None")
-                        .font(.callout.monospaced())
-                        .foregroundStyle(model.folder == nil ? .secondary : .primary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
-                        .accessibilityLabel("Project folder")
-                        .accessibilityValue(model.folder?.path(percentEncoded: false) ?? "None")
+            VStack(alignment: .leading, spacing: 4) {
+                folderAndName
+                if let problem = model.nameProblem {
+                    Text(problem)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 220, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                Button("Choose…") { model.chooseFolder() }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Rig name").font(.caption).foregroundStyle(.secondary)
-                    TextField(
-                        "Rig name",
-                        text: Binding(
-                            get: { model.name },
-                            set: {
-                                model.name = $0; model.nameEdited = true
-                            })
-                    )
-                    .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Rig name")
-                    .disabled(model.isSaved)
-                }
-                .frame(width: 220)
             }
             if model.isSaved {
                 Text(
@@ -180,14 +180,69 @@ struct NewRigStart: View {
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], spacing: 12) {
                     ForEach(model.templates) { template in
-                        TemplateCard(template: template, picked: template.id == model.pickedID) {
-                            model.pick(template)
-                        }
-                        .disabled(model.isSaved && template.id != model.pickedID)
+                        TemplateCard(template: template, picked: template.id == model.pickedID) { choose(template) }
+                            .disabled(model.isSaved && template.id != model.pickedID)
                     }
                 }
             }
         }
+        .confirmationDialog(
+            "Start over from \(replacing?.entry.name ?? "")?",
+            isPresented: Binding {
+                replacing != nil
+            } set: {
+                if !$0 { replacing = nil }
+            },
+            presenting: replacing
+        ) { template in
+            Button("Start Over", role: .destructive) { model.pick(template) }
+            Button("Keep Seats", role: .cancel) {}
+                .keyboardShortcut(.defaultAction)
+        } message: { template in
+            Text("The seat changes you made to \(model.picked?.entry.name ?? "the template") will be lost.")
+        }
+    }
+
+    private var folderAndName: some View {
+        HStack(alignment: .bottom, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Project folder").font(.caption).foregroundStyle(.secondary)
+                Text(model.folder?.path(percentEncoded: false) ?? "None")
+                    .font(.callout.monospaced())
+                    .foregroundStyle(model.folder == nil ? .secondary : .primary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
+                    .accessibilityLabel("Project folder")
+                    .accessibilityValue(model.folder?.path(percentEncoded: false) ?? "None")
+            }
+            Button("Choose…") { model.chooseFolder() }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Rig name").font(.caption).foregroundStyle(.secondary)
+                TextField(
+                    "Rig name",
+                    text: Binding(
+                        get: { model.name },
+                        set: {
+                            model.name = $0; model.nameEdited = true
+                        })
+                )
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Rig name")
+                .disabled(model.isSaved)
+            }
+            .frame(width: 220)
+        }
+    }
+
+    /// The picked card does nothing; another one asks first when the seats have edits.
+    private func choose(_ template: NewRigStore.Template) {
+        guard template.id != model.pickedID else { return }
+        if model.draft?.hasSeatEdits == true { replacing = template } else { model.pick(template) }
     }
 }
 
@@ -292,7 +347,11 @@ struct SeatRow: View {
                 Text(seat.member).fontWeight(.semibold)
                 Text(seat.pod).font(.caption).foregroundStyle(.secondary)
             }
+            .contentShape(.rect)
+            .contextMenu { removeItem }
             Text(model.roles[seat.id] ?? "").lineLimit(1)
+                .contentShape(.rect)
+                .contextMenu { removeItem }
             Picker(
                 "Runtime for \(seat.id)",
                 selection: Binding(get: { seat.runtime }, set: { model.setRuntime($0, for: seat.id) })
@@ -338,11 +397,18 @@ struct SeatRow: View {
                 model.remove(seat.id)
             } label: {
                 Image(systemName: "xmark")
+                    .frame(width: 22, height: 22)
+                    .contentShape(.rect)
             }
             .buttonStyle(.borderless)
+            .padding(.leading, 6)
             .help("Remove \(seat.id) and its edges")
             .accessibilityLabel("Remove \(seat.id)")
         }
+    }
+
+    private var removeItem: some View {
+        Button("Remove Seat") { model.remove(seat.id) }
     }
 
     private var otherModel: some View {
