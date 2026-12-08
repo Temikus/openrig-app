@@ -248,7 +248,7 @@ struct NewRigStart: View {
                     Text(error)
                 } actions: {
                     Button("Try Again") { Task { await model.loadTemplates() } }
-                    Button("Start Blank") { model.startBlank(true) }
+                    Button("Use Blank Rig") { model.startBlank(true) }
                         .disabled(model.isSaved)
                 }
             } else {

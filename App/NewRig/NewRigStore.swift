@@ -276,9 +276,13 @@ final class NewRigStore {
     var setAsideNote: String? {
         guard let kept = setAside?.draft, kept.hasSeatEdits else { return nil }
         if startsBlank, let template = templates.first(where: { $0.id == setAside?.pickedID }) {
-            return "Template keeps \(template.entry.name) with your seat changes. Switch back to get them."
+            return "Your changes to \(template.entry.name) are kept. Choose Template to use them."
         }
-        return startsBlank ? nil : "Blank Rig keeps your \(seatCount(kept.seats.count)). Switch back to get them."
+        let count = kept.seats.count
+        guard !startsBlank else { return nil }
+        return count == 1
+            ? "Your blank rig's seat is kept. Choose Blank Rig to use it."
+            : "Your blank rig's \(count) seats are kept. Choose Blank Rig to use them."
     }
 
     /// What's wrong with a typed name, shown under the field. Nil for an empty one: the footer asks for it.
