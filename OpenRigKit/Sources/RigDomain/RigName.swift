@@ -11,10 +11,13 @@ public enum RigName {
         return nil
     }
 
-    /// A folder name as a rig name: "Payments Service" → "payments-service".
+    /// A folder name as a rig name: "Payments Service" → "payments-service", "Ünïcode" → "unicode". Accents fold
+    /// away, and leading or trailing "-" and "_" go, so a non-empty suggestion always passes `problem`.
     public static func suggested(_ folder: String) -> String {
-        let words = folder.lowercased().split { !($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
-        return words.joined(separator: "-").filter(\.isASCII)
+        let folded = folder.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).lowercased()
+        let words = folded.split { !($0.isLetter || $0.isNumber || $0 == "-" || $0 == "_") }
+        return words.joined(separator: "-").filter { $0.isASCII }.trimmingCharacters(
+            in: CharacterSet(charactersIn: "-_"))
     }
 
     /// The name once the person picks `folder`. An untyped name follows the folder, until the spec is saved: after

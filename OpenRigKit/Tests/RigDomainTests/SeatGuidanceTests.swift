@@ -354,5 +354,24 @@ import Yams
         #expect(!afterEnd, "after focus left")
     }
 
+    /// A post-save launch puts the checked notes and skills over the saved spec's; one removed since goes.
+    @Test func aLaunchAfterTheSaveReplacesTheSeatFiles() throws {
+        let fm = FileManager.default
+        var draft = try draft()
+        let saved = root.appending(path: "saved")
+        draft.seats[0].notes = "Old."
+        draft.seats[0].addedSkills = [
+            SkillChoice(id: "house", folder: project.appending(path: ".claude/skills/house-style"), source: .project)
+        ]
+        try draft.writeSeatFiles(into: saved)
+        draft.seats[0].notes = "New."
+        draft.seats[0].addedSkills = []
+        let staged = root.appending(path: "staged")
+        try draft.writeSeatFiles(into: staged)
+        try RigDraft.replaceSeatFiles(in: saved, from: staged)
+        #expect(try String(contentsOf: saved.appending(path: "seat-notes/dev.build.md"), encoding: .utf8) == "New.\n")
+        #expect(!fm.fileExists(atPath: saved.appending(path: "seat-skills").path))
+    }
+
     private func root(appending path: String) -> URL { root.appending(path: path) }
 }

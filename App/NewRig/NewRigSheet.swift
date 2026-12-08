@@ -45,8 +45,8 @@ struct NewRigSheet: View {
         } message: {
             Text(
                 model.isSaved
-                    ? "\(model.name) stays in your library, with its seats as last checked. Start it later with "
-                        + "rig up \(model.name)."
+                    ? "\(model.name) stays in your library as it was last saved; changes made since aren't kept. "
+                        + "Start it later with rig up \(model.name)."
                     : "Your choices here won't be kept. Nothing on disk changes, and your project folder isn't touched."
             )
         }
@@ -192,7 +192,7 @@ struct NewRigSheet: View {
                 Task { if await model.launch() { dismiss() } }
             }
             .keyboardShortcut(.defaultAction)
-            .disabled(model.preflight?.ready != true || model.isLaunching)
+            .disabled(!model.canLaunch)
         } else {
             Button("Continue") { model.go(to: NewRigStore.Step(rawValue: model.step.rawValue + 1) ?? .review) }
                 .keyboardShortcut(.defaultAction)
@@ -546,6 +546,8 @@ struct AddSeatPanel: View {
     let model: NewRigStore
     @Bindable var form: AddSeatForm
     @State private var newPod = false
+    /// The pod chosen before "New Pod…", for Use Existing to put back.
+    @State private var podBeforeNew = ""
     @FocusState private var focus: Focus?
 
     private enum Focus { case search, list }
@@ -742,7 +744,7 @@ struct AddSeatPanel: View {
                                 }
                             })
                     ) {
-                        Text(choices.roleDefault(model: roleDefault?.model(on: form.runtime), runtime: form.runtime))
+                        Text(choices.roleDefault(model: roleDefault?.model, runtime: form.runtime))
                             .tag(String?.none)
                         ForEach(choices.models) { Text($0.label).tag(Optional($0.id)) }
                         Divider()
@@ -803,9 +805,9 @@ struct AddSeatPanel: View {
                 if !pods.isEmpty {
                     Button("Use Existing") {
                         newPod = false
-                        form.pod = pods.first ?? ""
+                        form.pod = podBeforeNew
                     }
-                    .help("Pick one of the rig's pods instead")
+                    .help("Back to the pod pop-up, to pick one of the rig's pods")
                 }
             }
         } else {
@@ -815,6 +817,7 @@ struct AddSeatPanel: View {
                     get: { form.pod },
                     set: {
                         if $0 == Self.other {
+                            podBeforeNew = form.pod
                             newPod = true
                             form.pod = ""
                         } else {
@@ -822,7 +825,7 @@ struct AddSeatPanel: View {
                         }
                     })
             ) {
-                if form.pod.isEmpty { Text("None yet").tag("") }
+                if form.pod.isEmpty { Text(pods.isEmpty ? "None yet" : "Choose a Pod").tag("") }
                 ForEach(pods, id: \.self) { Text($0).tag($0) }
                 if !form.pod.isEmpty, !pods.contains(form.pod) { Text("\(form.pod) (new)").tag(form.pod) }
                 Divider()
@@ -909,7 +912,7 @@ struct SeatRow: View {
                         }
                     })
             ) {
-                let role = model.roleDefaults[seat.id]?.model(on: seat.runtime)
+                let role = model.roleDefaults[seat.id]?.model
                 Text(choices.roleDefault(model: role, runtime: seat.runtime)).tag(String?.none)
                 ForEach(choices.models(including: seat.model)) { Text($0.label).tag(Optional($0.id)) }
                 Divider()
@@ -1053,7 +1056,7 @@ struct NewRigReview: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(
                     model.isSaved
-                        ? "\(model.name) is in your library. Launch Rig starts it with these seats."
+                        ? "\(model.name) is in your library. Launch Rig updates it with these seats, then starts it."
                         : "Launch Rig saves this rig to your library as \(model.name), then starts it."
                 )
                 .fixedSize(horizontal: false, vertical: true)

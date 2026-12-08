@@ -388,6 +388,7 @@ struct RigSidebar: View {
                     Text("Start from a template or a blank rig.")
                 } actions: {
                     Button("New Rig…") { store.showNewRig(window: windowID) }
+                        .disabled(!canAddRig)
                         .help(newRigHelp)
                 }
             }

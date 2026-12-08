@@ -55,8 +55,11 @@ public struct DaemonHTTP: Sendable {
         try await get("/api/specs/library", query: ["kind": "agent"])
     }
 
+    /// `id` is one path component: a "/" or "?" in it is escaped, not read as part of the path. Errors name the
+    /// escaped path, as sent.
     public func specReview(id: String) async throws(DaemonError) -> SpecReview {
-        try await get("/api/specs/library/\(id)/review")
+        let url = baseURL.appending(path: "/api/specs/library").appending(component: id).appending(path: "review")
+        return try await get(url: url, path: url.path(percentEncoded: true))
     }
 
     public func graph(rigID: String) async throws(DaemonError) -> RigGraph {
@@ -193,7 +196,12 @@ public struct DaemonHTTP: Sendable {
     }
 
     func get<T: Decodable>(_ path: String, query: [String: String] = [:]) async throws(DaemonError) -> T {
-        var url = baseURL.appending(path: path)
+        try await get(url: baseURL.appending(path: path), path: path, query: query)
+    }
+
+    /// `path` names the request in errors.
+    func get<T: Decodable>(url: URL, path: String, query: [String: String] = [:]) async throws(DaemonError) -> T {
+        var url = url
         if !query.isEmpty {
             url.append(queryItems: query.keys.sorted().map { URLQueryItem(name: $0, value: query[$0]) })
         }

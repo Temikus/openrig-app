@@ -239,6 +239,18 @@ extension RigDraft {
         }
     }
 
+    /// After a save, Launch puts the checked seat notes and skills from the staged folder over the saved spec's, as it
+    /// does rig.yaml. One that was removed goes.
+    public static func replaceSeatFiles(in saved: URL, from staged: URL) throws {
+        let fm = FileManager.default
+        for dir in ["seat-notes", "seat-skills"] {
+            let target = saved.appending(path: dir)
+            if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
+            let source = staged.appending(path: dir)
+            if fm.fileExists(atPath: source.path) { try fm.copyItem(at: source, to: target) }
+        }
+    }
+
     /// A linked skill folder (a project's .claude/skills often links elsewhere) is copied as its target, and a linked
     /// SKILL.md as its text: a relative link would dangle beside rig.yaml.
     private static func copySkill(_ source: URL, to target: URL) throws {

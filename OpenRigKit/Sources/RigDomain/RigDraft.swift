@@ -323,7 +323,8 @@ public struct RigDraft: Sendable, Equatable {
     }
 }
 
-/// A role's own model, and the runtime it was chosen for.
+/// A role's own model, which OpenRig passes to the seat on whatever runtime it runs, and the runtime the role
+/// usually runs on (Add Seat's suggestion).
 public struct RoleDefault: Sendable, Equatable {
     public var model: String?
     public var runtime: String
@@ -332,10 +333,6 @@ public struct RoleDefault: Sendable, Equatable {
         self.model = model
         self.runtime = runtime
     }
-
-    /// The role's model on a seat running `runtime`: a Codex model means nothing to Claude Code, so a seat moved to
-    /// another runtime shows that runtime's default.
-    public func model(on runtime: String) -> String? { runtime == self.runtime ? model : nil }
 }
 
 /// The runtimes a rig spec seat can name (the daemon's adapters).

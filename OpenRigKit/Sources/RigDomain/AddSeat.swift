@@ -48,7 +48,11 @@ public struct EdgeRules: Sendable, Equatable {
     /// Each role's usual member id and pod in the templates ("build" in "dev"), most common first.
     public var names: [String: (member: String, pod: String)]
 
-    public static func == (a: EdgeRules, b: EdgeRules) -> Bool { a.rules == b.rules }
+    public static func == (a: EdgeRules, b: EdgeRules) -> Bool {
+        // Tuples aren't Equatable: compare names as pairs.
+        let pairs = { (rules: EdgeRules) in rules.names.mapValues { [$0.member, $0.pod] } }
+        return a.rules == b.rules && pairs(a) == pairs(b)
+    }
 
     public init(learningFrom templates: [RigDraft]) {
         var rules: [Rule] = []
@@ -182,8 +186,10 @@ public final class AddSeatForm {
 
 public enum SeatName {
     /// "Independent reviewer" → "independent-reviewer": what a member id may hold.
+    /// Accents fold ("Rôle" → "role"); other letters, such as Cyrillic, are dropped, as `problem` allows only ASCII.
     public static func from(_ text: String) -> String {
-        let id = text.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
+        let folded = text.folding(options: .diacriticInsensitive, locale: nil).lowercased()
+        let id = folded.split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }.joined(separator: "-")
         return id.isEmpty ? "seat" : id
     }
 
