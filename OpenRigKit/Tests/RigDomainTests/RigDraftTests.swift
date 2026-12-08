@@ -120,6 +120,33 @@ import Yams
         #expect(edges == ["orch.lead>dev.build"])
     }
 
+    @Test func seatEditsAreTheSeatsAgainstTheTemplates() throws {
+        var draft = try draft()
+        draft.name = "payments"
+        draft.cwd = "/tmp/payments"
+        #expect(!draft.hasSeatEdits, "the name and folder aren't seat edits")
+        draft.seats[1].model = "sonnet"
+        #expect(draft.hasSeatEdits)
+        draft.seats[1].model = "opus"
+        #expect(!draft.hasSeatEdits, "changed back")
+        draft.remove("dev.qa")
+        #expect(draft.hasSeatEdits)
+    }
+
+    @Test func closingLosesAChosenFolderATypedNameOrASeatEdit() throws {
+        let lose = NewRigWork.wouldLose
+        #expect(!lose(nil, nil, "", nil), "a fresh sheet")
+        #expect(!lose(nil, nil, "", try draft()), "only a template picked")
+        #expect(lose("/Users/a/Payments Service", nil, "payments-service", nil), "a folder chosen")
+        #expect(lose(nil, nil, "payments", nil), "a name typed")
+        let start = "/Users/a/Payments Service"
+        #expect(!lose(start, start, "payments-service", try draft()), "opened with a folder, name as suggested")
+        #expect(lose(start, start, "payments", nil), "the suggested name changed")
+        var edited = try draft()
+        edited.seats[0].effort = "low"
+        #expect(lose(start, start, "payments-service", edited), "a seat changed")
+    }
+
     @Test func removingAPodsLastSeatRemovesThePod() throws {
         var draft = try draft()
         draft.remove("review.r1")

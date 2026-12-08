@@ -64,6 +64,9 @@ public struct RigDraft: Sendable, Equatable {
     /// The template's seats in order; one removed from `seats` is gone from the YAML, with its edges.
     public var templateSeats: [Seat] { (try? RigDraft(template: template, folder: folder).seats) ?? [] }
 
+    /// The seats differ from the template's: one removed, or a runtime, model or effort changed.
+    public var hasSeatEdits: Bool { seats != templateSeats }
+
     public mutating func remove(_ id: Seat.ID) {
         seats.removeAll { $0.id == id }
     }
