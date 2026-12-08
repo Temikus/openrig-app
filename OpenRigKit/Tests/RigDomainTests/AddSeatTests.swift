@@ -160,7 +160,9 @@ import Yams
         #expect(SeatName.unique("build", taken: ["build", "build2"]) == "build3")
         #expect(SeatName.unique("r1", taken: ["r1"]) == "r2")
         #expect(SeatName.from("Independent reviewer") == "independent-reviewer")
-        #expect(SeatName.problem("build", taken: ["build"]) == "This rig already has a seat named build.")
+        #expect(
+            SeatName.problem("build", taken: ["build"])
+                == "This rig already has a seat named build. Choose another name.")
         #expect(SeatName.problem("Build 2", taken: []) != nil)
         #expect(SeatName.problem("", taken: []) == "Name the seat.")
         #expect(SeatName.problem("build-2", taken: ["build"]) == nil)
@@ -169,10 +171,43 @@ import Yams
         #expect(SeatName.podProblem("review") == nil)
     }
 
-    @Test func aRemovedTemplateSeatsNameStaysTaken() throws {
-        var draft = try Self.templates()[0]
+    @Test func aRemovedTemplateSeatsNameIsFreeAgain() throws {
+        let templates = try Self.templates()
+        let rules = EdgeRules(learningFrom: templates)
+        var draft = templates[0]
         draft.remove("dev.build")
-        #expect(draft.takenMembers.contains("build"), "the template's text still has it")
+        #expect(!draft.takenMembers.contains("build"))
+        #expect(
+            rules.suggestion(for: role(Self.implementer, "implementer"), taken: draft.takenMembers).member == "build")
+        // Added back on another runtime: one new member, not the template's edited, and only the learned edge.
+        let seat = RigDraft.Seat.added(pod: "dev", member: "build", role: Self.implementer, runtime: "stub")
+        draft.add(seat, edges: rules.edges(for: seat, in: draft))
+        let dev = try #require(pod(try parsed(draft), "dev"))
+        let members = try #require(dev["members"]?.sequence)
+        #expect(members.map { $0["id"]?.string } == ["review", "build"])
+        #expect(members.last?["agent_ref"]?.string == "path:" + Self.implementer)
+        #expect(members.last?["runtime"]?.string == "stub")
+        #expect(dev["edges"]?.sequence?.map { [$0["from"]?.string, $0["to"]?.string] } == [["build", "review"]])
+    }
+
+    @Test func aRemovedTemplateSeatsRigEdgesStayGoneWhenItsNameIsReused() throws {
+        var draft = try Self.templates()[1]
+        draft.remove("dev.build")
+        draft.add(.added(pod: "dev", member: "build", role: Self.qa, runtime: "stub"))
+        let edges = try #require(try parsed(draft)["edges"]?.sequence)
+        #expect(edges.map { $0["to"]?.string } == ["dev.qa"], "lead → build was the removed seat's")
+    }
+
+    @Test func edgesReadInPlainWords() {
+        func words(_ kind: String, _ from: String = "orch.lead", _ to: String = "dev.build") -> String {
+            RigDraft.Edge(kind: kind, from: from, to: to).plainWords
+        }
+        #expect(words("delegates_to") == "lead hands work to build")
+        #expect(words("escalates_to", "dev.build", "orch.lead") == "build takes problems to lead")
+        #expect(words("can_observe") == "lead can watch build")
+        #expect(words("collaborates_with") == "lead works with build")
+        #expect(words("reviews_for") == "lead reviews for build")
+        #expect(words("delegates_to", "orch", "dev") == "orch hands work to dev", "a whole pod keeps its name")
     }
 
     @Test func aBlankRigWithASeatIsWorkToLose() {

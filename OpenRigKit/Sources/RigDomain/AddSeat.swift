@@ -122,18 +122,36 @@ public enum SeatName {
     public static func problem(_ id: String, taken: Set<String>) -> String? {
         if id.isEmpty { return "Name the seat." }
         if id.wholeMatch(of: /[a-z0-9][a-z0-9_-]*/) == nil {
-            return "A seat name uses lower-case letters, digits, - and _."
+            return "Use lower-case letters, digits, - and _ in a seat name, starting with a letter or digit."
         }
-        if taken.contains(id) { return "This rig already has a seat named \(id)." }
+        if taken.contains(id) { return "This rig already has a seat named \(id). Choose another name." }
         return nil
     }
 
     public static func podProblem(_ pod: String) -> String? {
         if pod.isEmpty { return "Name the pod." }
         if pod.wholeMatch(of: /[a-z0-9][a-z0-9_-]*/) == nil {
-            return "A pod name uses lower-case letters, digits, - and _."
+            return "Use lower-case letters, digits, - and _ in a pod name, starting with a letter or digit."
         }
         return nil
+    }
+}
+
+extension RigDraft.Edge {
+    /// The edge in plain words, by seat name: "lead hands work to build".
+    public var plainWords: String {
+        let from = String(from.drop { $0 != "." }.dropFirst())
+        let to = String(to.drop { $0 != "." }.dropFirst())
+        let verb =
+            switch kind {
+            case "delegates_to": "hands work to"
+            case "escalates_to": "takes problems to"
+            case "can_observe": "can watch"
+            case "collaborates_with": "works with"
+            case "spawned_by": "is started by"
+            default: kind.replacingOccurrences(of: "_", with: " ")
+            }
+        return "\(from.isEmpty ? self.from : from) \(verb) \(to.isEmpty ? self.to : to)"
     }
 }
 

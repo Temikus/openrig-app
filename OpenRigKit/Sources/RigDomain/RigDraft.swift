@@ -133,15 +133,16 @@ public struct RigDraft: Sendable, Equatable {
         addedEdges.removeAll { $0.from == id || $0.to == id }
     }
 
-    /// Member ids in use, the template's included, so an added seat never takes a removed seat's place in the
-    /// template's text.
-    public var takenMembers: Set<String> { Set((seats + templateSeats).map(\.member)) }
+    /// Member ids in use. A removed seat's id is free again: an added seat with it is written as a new member.
+    public var takenMembers: Set<String> { Set(seats.map(\.member)) }
 
     /// The rig.yaml these edits make.
     public func yaml() throws -> String {
         guard var root = try Yams.compose(yaml: template)?.mapping else { throw Failure.notARigSpec }
         root["name"] = Node(name)
-        let kept = Dictionary(seats.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        // The template's seats still in the rig. An added seat may reuse a removed one's id; it isn't one of these.
+        let kept = Dictionary(
+            seats.filter { !$0.isAdded }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var keptPods: Set<String> = []
         var pods: [Node] = []
         for case .mapping(var pod) in root["pods"]?.sequence ?? [] {
