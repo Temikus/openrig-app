@@ -43,8 +43,13 @@ final class NewRigStore {
         "OpenRig couldn't check the spec. Check again, and if it still fails, see Settings › Connection."
 
     var step = Step.start {
-        didSet { if step.rawValue > furthest.rawValue { furthest = step } }
+        didSet {
+            if step.rawValue > furthest.rawValue { furthest = step }
+            if step != .seats { adding = nil }
+        }
     }
+    /// Add Seat's fields while its panel shows in place of the Seats table. The footer becomes its action row.
+    var adding: AddSeatForm?
     /// The furthest step reached: the rail keeps earlier steps ticked when the person goes back.
     private(set) var furthest = Step.start
     /// The project folder. Until the spec is saved, an untyped name follows it; after, the name is fixed.
@@ -65,7 +70,28 @@ final class NewRigStore {
     private(set) var loadError: String?
     private(set) var loading = true
     private(set) var pickedID: Template.ID?
-    var draft: RigDraft?
+    /// "Blank Rig": no template, every seat added.
+    private(set) var startsBlank = false
+    /// The other side of Template | Blank Rig, kept while the person tries this one, so switching back loses nothing.
+    private(set) var setAside: SetAside?
+    /// The roles a seat can take, from the library's agent specs.
+    private(set) var roleLibrary: [Role] = []
+    private(set) var rolesLoading = true
+    /// Why the roles couldn't be read, for Try Again.
+    private(set) var rolesError: String?
+    /// Edges and names for added seats, learned from the templates.
+    private(set) var edgeRules = EdgeRules(learningFrom: [])
+    var draft: RigDraft? {
+        didSet {
+            // Read from the seats on every change, undo included, so a reused name never keeps another seat's role.
+            let seats = { (draft: RigDraft?) in
+                draft?.seats.map { "\($0.id) \($0.agentRef ?? "") \($0.profile ?? "")" }
+            }
+            guard seats(draft) != seats(oldValue) else { return }
+            roles = draft?.roleNames ?? [:]
+            roleDefaults = draft?.roleDefaults ?? [:]
+        }
+    }
     /// Each runtime's models and effort levels, read from its own CLI.
     private(set) var choices: [String: ModelChoices] = [:]
     private(set) var roles: [RigDraft.Seat.ID: String] = [:]
@@ -120,7 +146,8 @@ final class NewRigStore {
 
     /// Cancel would lose something the person did here.
     var hasWork: Bool {
-        NewRigWork.wouldLose(folder: folder?.path, startFolder: startFolder?.path, name: name, draft: draft)
+        NewRigWork.wouldLose(
+            folder: folder?.path, startFolder: startFolder?.path, name: name, draft: draft, setAside: setAside?.draft)
     }
 
     /// Removes the staged folder and this sheet's undo items, which would otherwise outlive it in the window's menu.
@@ -131,13 +158,23 @@ final class NewRigStore {
 
     // MARK: Undo
 
-    /// What an undo restores: the template and the seats.
-    private struct Choice: Equatable {
+    /// A template (or blank rig) and its seats.
+    struct SetAside: Equatable {
         var pickedID: Template.ID?
         var draft: RigDraft?
     }
 
-    private var choice: Choice { Choice(pickedID: pickedID, draft: draft) }
+    /// What an undo restores: the template (or blank rig), the seats, and the other side's.
+    private struct Choice: Equatable {
+        var pickedID: Template.ID?
+        var startsBlank: Bool
+        var draft: RigDraft?
+        var setAside: SetAside?
+    }
+
+    private var choice: Choice {
+        Choice(pickedID: pickedID, startsBlank: startsBlank, draft: draft, setAside: setAside)
+    }
 
     /// Runs `change`, and if it changed the template or a seat, registers its undo under `action` ("Remove Seat").
     private func undoable(_ action: String, _ change: () -> Void) {
@@ -157,20 +194,19 @@ final class NewRigStore {
         let current = choice
         apply(state)
         register(current, action)
-        step = state.pickedID == current.pickedID ? .seats : .start
+        step = state.pickedID == current.pickedID && state.startsBlank == current.startsBlank ? .seats : .start
     }
 
     private func apply(_ state: Choice) {
-        let newTemplate = state.pickedID != pickedID
+        let newTemplate = state.pickedID != pickedID || state.startsBlank != startsBlank
         pickedID = state.pickedID
+        startsBlank = state.startsBlank
+        setAside = state.setAside
         draft = state.draft
         draft?.name = name
         draft?.cwd = folder?.path
-        guard newTemplate, let draft else { return }
         // New seats haven't been seen yet, so Seats and Review are no longer finished.
-        furthest = step
-        roles = Dictionary(uniqueKeysWithValues: draft.seats.map { ($0.id, draft.roleName($0)) })
-        roleDefaults = draft.seats.reduce(into: [:]) { $0[$1.id] = draft.roleDefault($1) }
+        if newTemplate, draft != nil { furthest = step }
     }
 
     // MARK: Start
@@ -205,9 +241,27 @@ final class NewRigStore {
             }
             // The suggested first rig, then built-in in the library's order, then the person's own.
             .sorted { Self.rank($0) < Self.rank($1) }
+            edgeRules = EdgeRules(learningFrom: templates.map(\.draft))
             loadError = templates.isEmpty ? "No rig specs in the library." : nil
         } catch {
             loadError = error.userMessage
+        }
+        await loadRoles()
+    }
+
+    /// Agent specs with a default profile, by name.
+    func loadRoles() async {
+        rolesLoading = true
+        defer { rolesLoading = false }
+        do {
+            roleLibrary = try await client.agentSpecs()
+                .compactMap { Role.load(agentSpec: URL(filePath: $0.sourcePath), summary: $0.summary) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            rolesError = nil
+        } catch {
+            // The message says only Terminal is offered, so no stale roles either.
+            roleLibrary = []
+            rolesError = error.userMessage
         }
     }
 
@@ -222,8 +276,36 @@ final class NewRigStore {
 
     /// The picked template's seats replace the draft's. Picking the template already picked changes nothing.
     func pick(_ template: Template) {
-        guard template.id != pickedID else { return }
-        undoable("Choose Template") { apply(Choice(pickedID: template.id, draft: template.draft)) }
+        guard template.id != pickedID || startsBlank else { return }
+        undoable("Choose Template") {
+            apply(Choice(pickedID: template.id, startsBlank: false, draft: template.draft, setAside: setAside))
+        }
+    }
+
+    /// Template | Blank Rig. The side left is set aside and the other comes back as it was left; a first blank rig
+    /// starts empty, and a first Template has none picked.
+    func startBlank(_ blank: Bool) {
+        guard blank != startsBlank, !isSaved else { return }
+        let back = setAside ?? SetAside(pickedID: nil, draft: blank ? .blank() : nil)
+        undoable(blank ? "Start Blank Rig" : "Start from Template") {
+            apply(
+                Choice(
+                    pickedID: back.pickedID, startsBlank: blank, draft: back.draft,
+                    setAside: SetAside(pickedID: pickedID, draft: draft)))
+        }
+    }
+
+    /// Says what the other side of Template | Blank Rig keeps, when it holds work.
+    var setAsideNote: String? {
+        guard let kept = setAside?.draft, kept.hasSeatEdits else { return nil }
+        if startsBlank, let template = templates.first(where: { $0.id == setAside?.pickedID }) {
+            return "Your changes to \(template.entry.name) are kept. Choose Template to use them."
+        }
+        let count = kept.seats.count
+        guard !startsBlank else { return nil }
+        return count == 1
+            ? "Your blank rig's seat is kept. Choose Blank Rig to use it."
+            : "Your blank rig's \(count) seats are kept. Choose Blank Rig to use them."
     }
 
     /// What's wrong with a typed name, shown under the field. Nil for an empty one: the footer asks for it.
@@ -245,7 +327,7 @@ final class NewRigStore {
         if folder == nil { return "Choose the project folder." }
         if name.isEmpty { return "Name the rig." }
         if nameProblem != nil { return "Fix the rig name to continue." }
-        if picked == nil { return "Pick a template." }
+        if picked == nil, !startsBlank { return "Pick a template or a blank rig." }
         return nil
     }
 
@@ -314,7 +396,46 @@ final class NewRigStore {
 
     func remove(_ id: RigDraft.Seat.ID) { undoable("Remove Seat") { draft?.remove(id) } }
 
-    var seatsProblem: String? { draft?.seats.isEmpty == false ? nil : "A rig needs at least one seat." }
+    /// Picks a row of Add Seat's role list: the usual name and pod, and the role's own runtime.
+    func choose(_ pick: AddSeatForm.Pick, in form: AddSeatForm) {
+        let taken = draft?.takenMembers ?? []
+        switch pick {
+        case .terminal:
+            let pod = draft?.pods.first ?? "dev"
+            form.choose(
+                pick, suggestion: (SeatName.unique("shell", taken: taken), pod), runtime: Runtime.terminal,
+                models: ModelChoices())
+        case .role(let role):
+            let suggestion = edgeRules.suggestion(for: role, taken: taken)
+            let seat = RigDraft.Seat.added(
+                pod: suggestion.pod, member: suggestion.member, role: role.folder, runtime: "")
+            let usual = draft?.roleDefault(seat).runtime ?? "claude-code"
+            let runtime = Runtime.offered.contains(usual) && usual != Runtime.terminal ? usual : "claude-code"
+            form.choose(pick, suggestion: suggestion, runtime: runtime, models: choices(for: runtime))
+        }
+    }
+
+    /// What stops Add Seat, for the footer.
+    func problem(adding form: AddSeatForm) -> String? { form.problem(taken: draft?.takenMembers ?? []) }
+
+    /// The links the form's seat would get, by its name ("this seat" while it has none); nil before a pick.
+    func links(adding form: AddSeatForm) -> [RigDraft.Edge]? {
+        guard form.pick != nil, let draft else { return nil }
+        guard let role = form.role else { return [] }
+        let member = form.member.isEmpty ? "this seat" : form.member
+        let seat = RigDraft.Seat.added(pod: form.pod, member: member, role: role.folder, runtime: form.runtime)
+        return edgeRules.edges(for: seat, in: draft)
+    }
+
+    /// Adds the form's seat with the edges its role has in the templates, and closes the panel.
+    func add(_ form: AddSeatForm) {
+        guard problem(adding: form) == nil, let seat = form.seat, let current = draft else { return }
+        undoable("Add Seat") { draft?.add(seat, edges: edgeRules.edges(for: seat, in: current)) }
+        adding = nil
+        announce("Added the \(seat.member) seat")
+    }
+
+    var seatsProblem: String? { draft?.seats.isEmpty == false ? nil : "Add at least one seat to continue." }
 
     /// What stops `step` from moving on; nil for Review, which Launch Rig checks.
     func problem(at step: Step) -> String? {
@@ -327,7 +448,7 @@ final class NewRigStore {
 
     /// Back to any step, or forward to one reached before when every step on the way is complete.
     func canGo(to target: Step) -> Bool {
-        guard target != step, !isLaunching, target.rawValue <= furthest.rawValue else { return false }
+        guard target != step, !isLaunching, adding == nil, target.rawValue <= furthest.rawValue else { return false }
         return target.rawValue < step.rawValue
             || Step.allCases[step.rawValue..<target.rawValue].allSatisfy { problem(at: $0) == nil }
     }
@@ -343,7 +464,8 @@ final class NewRigStore {
     /// Writes the spec to a staged folder and runs preflight on it: what Launch runs is what was checked. The
     /// library changes only at Launch, also after a save (`SpecLaunch`).
     func review() async {
-        guard let draft, let template = picked else { return }
+        guard let draft else { return }
+        let template = picked
         let revision = check.begin(draft)
         preflight = nil
         do {
@@ -433,13 +555,13 @@ final class NewRigStore {
     /// A fresh folder named after the rig, holding the template folder's files (its culture and guidance, which
     /// relative paths name) and the new rig.yaml. A template that is a lone file at the top of the person's library
     /// gets only its rig.yaml: its folder is the whole library.
-    private func stage(_ yaml: String, from template: Template) throws -> URL {
+    private func stage(_ yaml: String, from template: Template?) throws -> URL {
         let fm = FileManager.default
         let parent = fm.temporaryDirectory.appending(path: "OpenRig-NewRig-\(UUID().uuidString)")
         let folder = parent.appending(path: name)
-        let source = template.path.deletingLastPathComponent()
+        let source = template?.path.deletingLastPathComponent()
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-        if source.standardizedFileURL != specsRoot.standardizedFileURL {
+        if let source, source.standardizedFileURL != specsRoot.standardizedFileURL {
             try fm.copyItem(at: source, to: folder)
             for file in try fm.contentsOfDirectory(atPath: folder.path)
             where file.hasSuffix(".yaml") || file.hasSuffix(".yml") {

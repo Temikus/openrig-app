@@ -711,3 +711,33 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - Effort reads "Extra High" and "<runtime> default" ("None" on stub and terminal). "Other…" suggests an ID in the seat's runtime's style.
   - Review says what Launch Rig does before the commands, and marks the staged folder as a temporary copy.
   - The sidebar's New Rig… says why it is disabled. Closing a window that shows New Rig closes the sheet and frees New Rig.
+
+### Blank rig and Add Seat, 2026-11-26
+
+- **Blank rig** is "Start from: Template | Blank rig" on Start. A blank draft starts from OpenRig's empty shape (`version`, `name`, `pods: []`, `edges: []`) and Continue on Seats waits for a seat.
+- **Roles** are the library's agent specs (`/api/specs/library?kind=agent`) that have a `default` profile, the one an added seat uses (`profile: default`). That leaves out `shared`, which only holds resources. An added seat names its role as `path:<agent spec folder>`.
+- **Edges come from the roles.** OpenRig doesn't derive edges: a spec lists each one, per pod by member id or at rig level by `pod.member`. So New Rig learns them from the library's rig templates (`EdgeRules`). When a template has an edge from a seat of role A to a seat of role B, an added seat of role A gets that edge to every seat of role B in the rig, and the reverse. A role is its agent spec folder, so a template's `local:` ref and an added seat's `path:` ref match. Edges between seats in one pod go in the pod, and the rest at rig level, as the templates write them. Removing an added seat takes its edges with it. Edges aren't edited by hand.
+- **Names:** a new seat's id and pod are the ones its role most often has in the templates (implementer gives `build` in `dev`, orchestrator `lead` in `orch`). A taken id is numbered (`build2`, `r1` → `r2`): names must be unique among the rig's current seats, so a removed seat's name is free again. A role no template uses is named from itself, in `dev`. A new pod gets a label (OpenRig requires one), its id capitalized.
+- Seen (2026-11-26): a blank draft with four seats added from the shipped roles and templates passed `rig spec validate` and `rig up --plan`. They were orchestrator, two implementers and an independent reviewer, on stub and terminal. Lead, build, build2 and r1 landed in orch, dev, dev and review, with factory's edges. The first run found the role folder's trailing "/" kept a role from matching its templates, so every suggestion fell back. That is fixed and tested.
+- **Review fixes (2026-12-09):**
+  - Merged #31's fixes: Blank Rig, Template and Add Seat are on Edit › Undo, and a blank rig with seats counts as work to lose. Add Seat's pop-ups match the table ("Terminal (no agent)", "Extra High", Stub in DEBUG only).
+  - Template | Blank Rig keeps the side left and brings the other back as it was left, so switching never drops seats; Start says which side keeps changes, and Cancel counts them (`NewRigWork`, tested).
+  - A removed seat's name is free again; an added seat with it is a new member, and the removed seat's edges stay gone (tested).
+  - Add Seat is a panel in place of the Seats table, not a sheet on the sheet. "‹ All Seats" and its Cancel go back, its Cancel and Add Seat take Esc and Return, and the footer's Continue, Back and the rail wait for it, saying why.
+  - Its fields are a label-and-control grid, capped at 260 pt, so it fits the 600 pt sheet. Each says what it means. "Works with" shows the links the seat would get, in plain words ("lead hands work to build"; tested).
+  - Role rows are one line, the summary in a tooltip and in full under the list; VoiceOver reads the name as the label and the summary as the value. No search match shows "No Results".
+  - The segment reads "Blank Rig". The sidebar's tooltip and empty state mention a blank rig. A failed template load also offers Use Blank Rig. A blank rig with no seats shows "No Seats Yet" with Add Seat…
+- **UX review fixes (2026-12-09, round 2):**
+  - While Add Seat shows, the footer is its action row: its problem, Cancel (Esc, closes the panel only) and Add Seat (Return). The panel's own buttons and "All Seats" are gone. Its fields live in `AddSeatForm` on the store (tested).
+  - Terminal is the role list's pinned first row ("A plain shell, no agent"): name `shell`, no role, no links, Runtime, Model and Effort fixed. The panel's Runtime pop-up no longer offers Terminal.
+  - The links row is "Links", shown once a row is picked, says they come from the templates and can't be chosen here, and is right for a first seat, a terminal and a rig with no matching roles. The table's caption matches.
+  - Role names and defaults are read from the draft's seats on every change, undo included, so a reused name never shows another seat's role (`RigDraft.roleNames`, tested).
+  - Picking or arrowing through roles keeps a name or pod the person typed (tested). Down goes from search to the list, Return picks the first match, Esc clears the search before it closes the panel, and focus goes back to Add Seat… after.
+  - Seat name and Pod wait for a pick; the Pod pop-up is never blank and marks a pod the rig doesn't have yet "(new)".
+  - The set-aside note reads "Your changes to starter are kept. Choose Template to use them."
+  - Shorter copy: "Add the seats this rig needs.", and No Seats Yet says what a seat is. Roles show "Reading roles…" while loading and "OpenRig couldn't read its roles" with Try Again; Add Seat… stays on, since Terminal needs no role.
+- **Bot review fixes (2026-12-09):**
+  - Use Existing (after New Pod…) puts back the pod chosen before, not the rig's first.
+  - A seat name suggested from a role's name folds accents and drops other non-ASCII letters, so it always passes the name check (tested).
+  - A failed role reload clears the role list, matching "only Terminal is offered".
+  - `EdgeRules` equality counts the usual names too (tested).

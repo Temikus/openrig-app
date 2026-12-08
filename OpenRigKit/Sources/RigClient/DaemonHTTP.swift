@@ -50,6 +50,11 @@ public struct DaemonHTTP: Sendable {
         try await get("/api/specs/library", query: ["kind": "rig"])
     }
 
+    /// The agent specs in the library: the roles a seat can take.
+    public func agentSpecs() async throws(DaemonError) -> [SpecEntry] {
+        try await get("/api/specs/library", query: ["kind": "agent"])
+    }
+
     /// `id` is one path component: a "/" or "?" in it is escaped, not read as part of the path. Errors name the
     /// escaped path, as sent.
     public func specReview(id: String) async throws(DaemonError) -> SpecReview {

@@ -117,40 +117,10 @@ struct NewRigSheet: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            if model.step == .review, case .failed(let message)? = actions.status[NewRigStore.actionKey] {
-                Text(message).foregroundStyle(.red).lineLimit(2).textSelection(.enabled)
-            } else if model.isLaunching {
-                ProgressView().controlSize(.small)
-                Text("Launching \(model.name)…").foregroundStyle(.secondary)
-            } else if let problem {
-                Text(problem).foregroundStyle(model.step == .review ? .red : .secondary)
-            } else if model.step == .start, let picked = model.picked {
-                Text("\(picked.entry.name) · \(seatCount(picked.draft.seats.count))")
-                    .foregroundStyle(.secondary)
-            } else if model.step == .seats, let draft = model.draft {
-                Text(seatCount(draft.seats.count)).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            Button("Cancel", role: .cancel) {
-                if model.hasWork { confirmingDiscard = true } else { dismiss() }
-            }
-            .keyboardShortcut(.cancelAction)
-            // Launch keeps going without the sheet, and closing it would delete the folder it is adding.
-            .disabled(model.isLaunching)
-            if model.step != .start {
-                Button("Back") { model.step = NewRigStore.Step(rawValue: model.step.rawValue - 1) ?? .start }
-                    .disabled(model.isLaunching)
-            }
-            if model.step == .review {
-                Button("Launch Rig") {
-                    Task { if await model.launch() { dismiss() } }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(!model.canLaunch)
+            if let form = model.adding {
+                addSeatActions(form)
             } else {
-                Button("Continue") { model.go(to: NewRigStore.Step(rawValue: model.step.rawValue + 1) ?? .review) }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(problem != nil)
+                stepActions
             }
         }
         .font(.callout)
@@ -160,9 +130,78 @@ struct NewRigSheet: View {
         .background(.bar)
         .overlay(alignment: .top) { Divider() }
     }
+
+    /// While Add Seat shows, the footer is its action row: Cancel (Esc) closes the panel, not the sheet.
+    @ViewBuilder private func addSeatActions(_ form: AddSeatForm) -> some View {
+        let problem = model.problem(adding: form)
+        Text(problem ?? "").foregroundStyle(.secondary)
+        Spacer(minLength: 8)
+        Button("Cancel") { model.adding = nil }
+            // Esc with a search typed clears it first (AddSeatPanel).
+            .keyboardShortcut(form.search.isEmpty ? .cancelAction : nil)
+        Button("Add Seat") { model.add(form) }
+            .keyboardShortcut(.defaultAction)
+            .disabled(problem != nil)
+    }
+
+    @ViewBuilder private var stepActions: some View {
+        if model.step == .review, case .failed(let message)? = actions.status[NewRigStore.actionKey] {
+            Text(message).foregroundStyle(.red).lineLimit(2).textSelection(.enabled)
+        } else if model.isLaunching {
+            ProgressView().controlSize(.small)
+            Text("Launching \(model.name)…").foregroundStyle(.secondary)
+        } else if let problem {
+            Text(problem).foregroundStyle(model.step == .review ? .red : .secondary)
+        } else if model.step == .start, let picked = model.picked {
+            Text("\(picked.entry.name) · \(seatCount(picked.draft.seats.count))")
+                .foregroundStyle(.secondary)
+        } else if model.step == .start, model.startsBlank {
+            Text("Blank Rig · add its seats next").foregroundStyle(.secondary)
+        } else if model.step == .seats, let draft = model.draft {
+            Text(seatCount(draft.seats.count)).foregroundStyle(.secondary)
+        }
+        Spacer(minLength: 8)
+        Button("Cancel", role: .cancel) {
+            if model.hasWork { confirmingDiscard = true } else { dismiss() }
+        }
+        .keyboardShortcut(.cancelAction)
+        // Launch keeps going without the sheet, and closing it would delete the folder it is adding.
+        .disabled(model.isLaunching)
+        if model.step != .start {
+            Button("Back") { model.step = NewRigStore.Step(rawValue: model.step.rawValue - 1) ?? .start }
+                .disabled(model.isLaunching)
+        }
+        if model.step == .review {
+            Button("Launch Rig") {
+                Task { if await model.launch() { dismiss() } }
+            }
+            .keyboardShortcut(.defaultAction)
+            .disabled(!model.canLaunch)
+        } else {
+            Button("Continue") { model.go(to: NewRigStore.Step(rawValue: model.step.rawValue + 1) ?? .review) }
+                .keyboardShortcut(.defaultAction)
+                .disabled(problem != nil)
+        }
+    }
 }
 
 func seatCount(_ n: Int) -> String { n == 1 ? "1 seat" : "\(n) seats" }
+
+extension Runtime {
+    /// The runtimes a seat's pop-up offers. Stub is a test adapter: DEBUG builds only.
+    static var offered: [String] {
+        #if DEBUG
+            all
+        #else
+            all.filter { $0 != "stub" }
+        #endif
+    }
+
+    /// A runtime as the pop-ups name it.
+    static func choiceLabel(_ runtime: String) -> String {
+        runtime == terminal ? "Terminal (no agent)" : label(runtime)
+    }
+}
 
 // MARK: - Start
 
@@ -175,7 +214,7 @@ struct NewRigStart: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("What will this rig work on?").font(.title2.bold())
-                Text("Pick the project folder, a name and a template.")
+                Text("Pick the project folder and a name, then a template or a blank rig.")
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -196,7 +235,31 @@ struct NewRigStart: View {
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
-            if model.loading {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 12) {
+                    Picker("Start from", selection: Binding(get: { model.startsBlank }, set: { model.startBlank($0) }))
+                    {
+                        Text("Template").tag(false)
+                        Text("Blank Rig").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(model.isSaved)
+                    Text(
+                        model.startsBlank
+                            ? "No seats yet: you add each one, with the role it plays, on the next step."
+                            : "Start from a rig that ships with OpenRig, or one you saved."
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
+                }
+                if let note = model.setAsideNote {
+                    Label(note, systemImage: "tray.full").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if model.startsBlank {
+                EmptyView()
+            } else if model.loading {
                 ProgressView("Reading the spec library…").frame(maxWidth: .infinity)
             } else if let error = model.loadError {
                 ContentUnavailableView {
@@ -205,6 +268,8 @@ struct NewRigStart: View {
                     Text(error)
                 } actions: {
                     Button("Try Again") { Task { await model.loadTemplates() } }
+                    Button("Use Blank Rig") { model.startBlank(true) }
+                        .disabled(model.isSaved)
                 }
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], spacing: 12) {
@@ -341,17 +406,48 @@ struct TemplateCard: View {
 
 struct NewRigSeats: View {
     @Bindable var model: NewRigStore
+    /// Back on "Add Seat…" when the panel closes.
+    @FocusState private var addFocused: Bool
 
     var body: some View {
+        Group {
+            if let form = model.adding {
+                AddSeatPanel(model: model, form: form)
+            } else {
+                seats
+            }
+        }
+        .onChange(of: model.adding == nil) { _, closed in
+            if closed { addFocused = true }
+        }
+    }
+
+    private var seats: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Seats").font(.title2.bold())
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Seats").font(.title2.bold())
+                    Spacer()
+                    if model.draft?.seats.isEmpty == false { addButton }
+                }
                 Text(
-                    "From \(model.picked?.entry.name ?? "the template"). Change a runtime, model or effort, or remove a seat."
+                    model.startsBlank
+                        ? "Add the seats this rig needs."
+                        : "From \(model.picked?.entry.name ?? "the template"). Change a runtime, model or effort, "
+                            + "or add and remove seats."
                 )
                 .foregroundStyle(.secondary)
             }
-            if let draft = model.draft {
+            if let draft = model.draft, draft.seats.isEmpty {
+                ContentUnavailableView {
+                    Label("No Seats Yet", systemImage: "person.2")
+                } description: {
+                    Text("Each seat is an agent playing a role, such as orchestrator or reviewer, or a plain terminal.")
+                    RolesStatus(model: model)
+                } actions: {
+                    addButton
+                }
+            } else if let draft = model.draft {
                 ScrollView(.horizontal) {
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                         GridRow {
@@ -370,15 +466,372 @@ struct NewRigSeats: View {
                         }
                     }
                 }
+                Text(
+                    "The first model choice follows the seat's role, or the runtime's default if the role names none. "
+                        + "Pick a model to set it for this rig. ⌘Z undoes any change."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            Text(
-                "The first model choice follows the seat's role, or the runtime's default if the role names none. "
-                    + "Pick a model to set it for this rig. ⌘Z undoes any change."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            if let draft = model.draft, !draft.addedEdges.isEmpty {
+                Text(
+                    "Links for the seats you added, from how the templates use their roles: "
+                        + draft.addedEdges.map(\.plainWords).joined(separator: "; ") + "."
+                )
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
         }
+    }
+
+    /// Always on: Terminal needs no role, so a missing role library doesn't block it.
+    private var addButton: some View {
+        Button("Add Seat…", systemImage: "plus") { model.adding = AddSeatForm() }
+            .focused($addFocused)
+            .help("Add a seat and pick the role it plays")
+    }
+}
+
+/// Roles still loading, or why they failed with Try Again. Terminal works either way.
+struct RolesStatus: View {
+    let model: NewRigStore
+
+    var body: some View {
+        if model.rolesLoading {
+            Label {
+                Text("Reading roles…")
+            } icon: {
+                ProgressView().controlSize(.small)
+            }
+            .foregroundStyle(.secondary)
+        } else if let error = model.rolesError {
+            HStack(alignment: .firstTextBaseline) {
+                Label(
+                    "OpenRig couldn't read its roles, so only Terminal is offered.",
+                    systemImage: "exclamationmark.triangle"
+                )
+                .foregroundStyle(.orange)
+                .help(error)
+                Button("Try Again") { Task { await model.loadRoles() } }
+            }
+        }
+    }
+}
+
+/// Add Seat, in place of the Seats table: a role from the library (or Terminal), then the seat's name, pod, runtime,
+/// model and effort. The sheet's footer is its action row.
+struct AddSeatPanel: View {
+    let model: NewRigStore
+    @Bindable var form: AddSeatForm
+    @State private var newPod = false
+    /// The pod chosen before "New Pod…", for Use Existing to put back.
+    @State private var podBeforeNew = ""
+    @FocusState private var focus: Focus?
+
+    private enum Focus { case search, list }
+    private static let other = "\u{0}other"
+    private static let terminalID = "\u{0}terminal"
+
+    private var shown: [Role] {
+        form.search.isEmpty
+            ? model.roleLibrary
+            : model.roleLibrary.filter {
+                $0.name.localizedStandardContains(form.search) || $0.summary.localizedStandardContains(form.search)
+            }
+    }
+
+    private var showsTerminal: Bool {
+        form.search.isEmpty || "Terminal: a plain shell, no agent".localizedStandardContains(form.search)
+    }
+
+    private var firstRow: String? { showsTerminal ? Self.terminalID : shown.first?.id }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Add a Seat").font(.title2.bold())
+                Text("Pick a role. OpenRig suggests a name, pod and runtime you can change.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            roles
+            Divider()
+            fields
+        }
+        .onAppear { focus = .search }
+        // Esc clears the search first; the footer's Cancel waits until it is empty.
+        .onKeyPress(.escape) {
+            guard !form.search.isEmpty else { return .ignored }
+            form.search = ""
+            return .handled
+        }
+    }
+
+    private var roles: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("Role").font(.headline)
+                Spacer()
+                searchField
+            }
+            List(selection: Binding(get: { selection }, set: { choose($0) })) {
+                if showsTerminal {
+                    row("Terminal", "A plain shell, no agent").tag(Self.terminalID)
+                }
+                ForEach(shown) { role in row(role.name, role.summary).tag(role.id) }
+            }
+            .frame(height: 168)
+            .focused($focus, equals: .list)
+            .overlay {
+                if shown.isEmpty, !showsTerminal { ContentUnavailableView.search(text: form.search) }
+            }
+            .accessibilityLabel("Roles")
+            RolesStatus(model: model).font(.callout)
+            Text(roleText)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// A field with a search field's look. `.searchable` needs a toolbar, which the sheet has none of.
+    private var searchField: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search roles", text: $form.search, prompt: Text("Search by name or what it does"))
+                .textFieldStyle(.plain)
+                .focused($focus, equals: .search)
+                .onSubmit { if form.pick == nil { choose(firstRow) } }
+                .onKeyPress(.downArrow) {
+                    focus = .list
+                    if form.pick == nil { choose(firstRow) }
+                    return .handled
+                }
+            if !form.search.isEmpty {
+                Button {
+                    form.search = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
+        .frame(maxWidth: 240)
+    }
+
+    /// One line: the whole summary is in the tooltip, VoiceOver's value and under the list.
+    private func row(_ name: String, _ summary: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(name).fontWeight(.semibold).frame(width: 140, alignment: .leading)
+            Text(summary).foregroundStyle(.secondary)
+        }
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .help(summary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(summary)
+    }
+
+    private var selection: String? {
+        switch form.pick {
+        case nil: nil
+        case .terminal: Self.terminalID
+        case .role(let role): role.id
+        }
+    }
+
+    private func choose(_ id: String?) {
+        guard let id else { return }
+        let pod = form.pod
+        if id == Self.terminalID {
+            model.choose(.terminal, in: form)
+        } else if let role = model.roleLibrary.first(where: { $0.id == id }) {
+            model.choose(.role(role), in: form)
+        }
+        // A suggested pod shows in the pop-up; one the person is typing stays in the field.
+        if form.pod != pod { newPod = false }
+    }
+
+    /// The picked row's whole summary: the rows cut it to one line.
+    private var roleText: String {
+        switch form.pick {
+        case nil: "Pick a role to see what it does."
+        case .terminal: "Terminal: a plain shell in the project folder, with no agent and no role."
+        case .role(let role):
+            role.summary.isEmpty ? "\(role.name) has no description." : "\(role.name): \(role.summary)"
+        }
+    }
+
+    private var fields: some View {
+        let choices = model.choices(for: form.runtime)
+        let picked = form.pick != nil
+        return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 12) {
+            field(
+                "Seat name",
+                help: "A short name for this seat, unique in the rig, such as build. Lower-case letters, digits, "
+                    + "- and _."
+            ) {
+                TextField("Seat name", text: $form.member, prompt: Text("build")).labelsHidden().disabled(!picked)
+            }
+            field("Pod", help: "The group the seat joins, such as dev. A pod's seats show together on the canvas.") {
+                pod.disabled(!picked)
+            }
+            field(
+                "Runtime",
+                help: form.isTerminal
+                    ? "A terminal seat runs no agent."
+                    : "The program that runs the seat's agent."
+            ) {
+                Picker(
+                    "Runtime",
+                    selection: Binding(
+                        get: { form.runtime }, set: { form.setRuntime($0, models: model.choices(for: $0)) })
+                ) {
+                    ForEach(
+                        form.isTerminal ? [Runtime.terminal] : Runtime.offered.filter { $0 != Runtime.terminal },
+                        id: \.self
+                    ) {
+                        Text(Runtime.choiceLabel($0)).tag($0)
+                    }
+                }
+                .labelsHidden()
+                .disabled(!picked || form.isTerminal)
+            }
+            field(
+                "Model",
+                help: form.runsAgent
+                    ? "The model the agent uses. The first choice leaves it to the role, or to the runtime if the "
+                        + "role names none."
+                    : "Only an agent seat has a model."
+            ) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Picker(
+                        "Model",
+                        selection: Binding(
+                            get: { form.typesModel ? Self.other : form.model },
+                            set: {
+                                if $0 == Self.other {
+                                    form.typesModel = true
+                                } else {
+                                    form.setModel($0, models: choices)
+                                }
+                            })
+                    ) {
+                        Text(choices.roleDefault(model: roleDefault?.model, runtime: form.runtime))
+                            .tag(String?.none)
+                        ForEach(choices.models) { Text($0.label).tag(Optional($0.id)) }
+                        Divider()
+                        Text("Other…").tag(Optional(Self.other))
+                    }
+                    .labelsHidden()
+                    .disabled(!form.runsAgent)
+                    if form.typesModel, form.runsAgent {
+                        TextField(
+                            "Model ID", text: $form.typedModel,
+                            prompt: Text(
+                                form.runtime == "claude-code" ? "claude-opus-5-5" : choices.models.first?.id ?? "")
+                        )
+                        .labelsHidden()
+                        .accessibilityLabel("Model ID")
+                    }
+                }
+            }
+            field(
+                "Effort",
+                help: form.runsAgent
+                    ? "How long the model thinks before it acts. Higher is slower and more careful."
+                    : "Only an agent seat has an effort level."
+            ) {
+                Picker("Effort", selection: $form.effort) {
+                    Text(form.runsAgent ? "\(Runtime.label(form.runtime)) default" : "None").tag(String?.none)
+                    ForEach(choices.efforts(for: form.model), id: \.self) {
+                        Text(ModelChoices.effortLabel($0)).tag(Optional($0))
+                    }
+                }
+                .labelsHidden()
+                .disabled(!form.runsAgent)
+            }
+            if let links = model.links(adding: form) {
+                field(
+                    "Links",
+                    help: "Set from how OpenRig's templates use this role. Links can't be chosen here."
+                ) {
+                    Text(linksText(links)).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func linksText(_ links: [RigDraft.Edge]) -> String {
+        if !links.isEmpty { return links.map(\.plainWords).joined(separator: "; ") + "." }
+        guard let role = form.role else { return "None: a terminal seat has no role, so it has no links." }
+        if model.draft?.seats.isEmpty ?? true { return "None yet: this is the rig's first seat." }
+        return "None. No template links the \(role.name) role to a role in this rig."
+    }
+
+    /// The rig's pods, and the suggested or typed one marked "(new)" when the rig doesn't have it yet.
+    @ViewBuilder private var pod: some View {
+        let pods = model.draft?.pods ?? []
+        if newPod {
+            HStack {
+                TextField("Pod", text: $form.pod, prompt: Text("review")).labelsHidden()
+                if !pods.isEmpty {
+                    Button("Use Existing") {
+                        newPod = false
+                        form.pod = podBeforeNew
+                    }
+                    .help("Back to the pod pop-up, to pick one of the rig's pods")
+                }
+            }
+        } else {
+            Picker(
+                "Pod",
+                selection: Binding(
+                    get: { form.pod },
+                    set: {
+                        if $0 == Self.other {
+                            podBeforeNew = form.pod
+                            newPod = true
+                            form.pod = ""
+                        } else {
+                            form.pod = $0
+                        }
+                    })
+            ) {
+                if form.pod.isEmpty { Text(pods.isEmpty ? "None yet" : "Choose a Pod").tag("") }
+                ForEach(pods, id: \.self) { Text($0).tag($0) }
+                if !form.pod.isEmpty, !pods.contains(form.pod) { Text("\(form.pod) (new)").tag(form.pod) }
+                Divider()
+                Text("New Pod…").tag(Self.other)
+            }
+            .labelsHidden()
+        }
+    }
+
+    /// A labelled row: the control, capped so wide panes don't stretch it, with what the field means under it.
+    private func field(_ title: String, help: String, @ViewBuilder _ control: () -> some View) -> some View {
+        GridRow {
+            Text(title).gridColumnAlignment(.trailing)
+            VStack(alignment: .leading, spacing: 3) {
+                control().frame(maxWidth: 260, alignment: .leading).accessibilityHint(help)
+                Text(help)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var roleDefault: RoleDefault? {
+        guard let seat = form.seat, let draft = model.draft else { return nil }
+        return draft.roleDefault(seat)
     }
 }
 
@@ -408,9 +861,7 @@ struct SeatRow: View {
                 "Runtime for \(seat.id)",
                 selection: Binding(get: { seat.runtime }, set: { model.setRuntime($0, for: seat.id) })
             ) {
-                ForEach(runtimes, id: \.self) {
-                    Text($0 == Runtime.terminal ? "Terminal (no agent)" : Runtime.label($0)).tag($0)
-                }
+                ForEach(runtimes, id: \.self) { Text(Runtime.choiceLabel($0)).tag($0) }
             }
             .labelsHidden()
             .disabled(seat.isTerminal)
@@ -468,14 +919,10 @@ struct SeatRow: View {
         }
     }
 
-    /// Stub is a test adapter: offered in DEBUG builds, else only to a seat that already uses it.
+    /// Stub only on a seat that already uses it, outside DEBUG builds.
     private var runtimes: [String] {
         if seat.isTerminal { return [Runtime.terminal] }
-        #if DEBUG
-            return Runtime.all
-        #else
-            return Runtime.all.filter { $0 != "stub" || seat.runtime == "stub" }
-        #endif
+        return Runtime.all.filter { Runtime.offered.contains($0) || $0 == seat.runtime }
     }
 
     private var removeItem: some View {

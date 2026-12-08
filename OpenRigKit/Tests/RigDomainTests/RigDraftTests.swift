@@ -134,7 +134,7 @@ import Yams
     }
 
     @Test func closingLosesAChosenFolderATypedNameOrASeatEdit() throws {
-        let lose = NewRigWork.wouldLose
+        let lose = { NewRigWork.wouldLose(folder: $0, startFolder: $1, name: $2, draft: $3) }
         #expect(!lose(nil, nil, "", nil), "a fresh sheet")
         #expect(!lose(nil, nil, "", try draft()), "only a template picked")
         #expect(lose("/Users/a/Payments Service", nil, "payments-service", nil), "a folder chosen")
