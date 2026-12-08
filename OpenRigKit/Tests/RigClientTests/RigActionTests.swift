@@ -117,9 +117,12 @@ import Testing
         #expect(launch.checked == "/tmp/x/pay")
         #expect(
             launch.steps() == [.addSpec(folder: "/tmp/x/pay"), .launchSpec(path: "/h/.openrig/specs/pay/rig.yaml")])
-        launch.saved = "/h/.openrig/specs/pay"
-        #expect(launch.checked == "/h/.openrig/specs/pay")
-        #expect(launch.steps() == [.launchSpec(path: "/h/.openrig/specs/pay/rig.yaml")])
+        // Saved somewhere other than `library`, so launching `library` instead of what was checked would show.
+        launch.saved = "/h/.openrig/specs/pay-2"
+        #expect(launch.checked == "/h/.openrig/specs/pay-2")
+        let steps = launch.steps()
+        #expect(steps == [.launchSpec(path: "/h/.openrig/specs/pay-2/rig.yaml")])
+        #expect(steps.map(\.userCommand) == ["rig up /h/.openrig/specs/pay-2/rig.yaml"])
     }
 
     @Test func newRigFromASpec() {
