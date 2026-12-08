@@ -37,6 +37,10 @@ public enum RigAction: Sendable, Equatable {
     /// Brings a stopped rig back, resuming each seat's conversation where its harness allows. `--yes` because the
     /// app has already asked; without a terminal the CLI would otherwise exit without acting.
     case rigUp(rig: String)
+    /// Copies a spec folder into the person's library (`~/.openrig/specs/<folder name>`). Fails if that folder exists.
+    case addSpec(folder: String)
+    /// Launches a new rig from a spec file. Its seats' cwd is in the spec, so a later `rig up <name>` matches.
+    case launchSpec(path: String)
     /// Stops every seat. The CLI snapshots first anyway; `--snapshot` makes that explicit.
     case rigDown(rig: String)
     /// Hides a stopped rig from the rig list and keeps all its data; `rig unarchive` brings it back. No `--force`:
@@ -85,6 +89,10 @@ public enum RigAction: Sendable, Equatable {
             return ["daemon", "start"]
         case .rigUp(let rig):
             args = ["up", rig, "--existing", "--yes"]
+        case .addSpec(let folder):
+            args = ["specs", "add", folder]
+        case .launchSpec(let path):
+            args = ["up", path, "--yes"]
         case .rigDown(let rig):
             args = ["down", rig, "--snapshot", "--yes"]
         case .rigArchive(let rig):
@@ -238,3 +246,42 @@ func shellQuote(_ s: String) -> String {
         }
     }
 #endif
+
+/// Where New Rig checks the spec, and the commands that launch it. Every check runs on a staged folder, so the
+/// library changes only at Launch. The first launch adds that folder with `rig specs add`. After a save (when `rig up`
+/// then failed), Launch writes the checked rig.yaml over the saved one before `rig up`, so a retry launches what was
+/// just checked, and closing without launching leaves the saved spec as it was.
+public struct SpecLaunch: Sendable, Equatable {
+    public var staged: String
+    /// The library folder `rig specs add` made, once it has.
+    public var saved: String?
+    /// Where `rig specs add` will put it: `~/.openrig/specs/<name>`.
+    public var library: String
+
+    public init(staged: String, saved: String? = nil, library: String) {
+        self.staged = staged
+        self.saved = saved
+        self.library = library
+    }
+
+    /// The folder whose rig.yaml preflight checks.
+    public var checked: String { staged }
+
+    /// After a save: the checked rig.yaml, and the saved one Launch replaces with it before `rig up`.
+    public var update: (from: String, to: String)? { saved.map { (staged + "/rig.yaml", $0 + "/rig.yaml") } }
+
+    public func steps() -> [RigAction] {
+        let up = RigAction.launchSpec(path: (saved ?? library) + "/rig.yaml")
+        return saved == nil ? [.addSpec(folder: staged), up] : [up]
+    }
+
+    /// The launch as shell commands, for showing. The staged folder is temporary, so its line says so.
+    public func userCommands() -> [String] {
+        let update = update.map { "cp \(shellQuote($0.from)) \(shellQuote($0.to))   # the checked copy" }
+        return [update].compactMap { $0 }
+            + steps().map { step in
+                if case .addSpec = step { return step.userCommand + "   # a temporary copy" }
+                return step.userCommand
+            }
+    }
+}

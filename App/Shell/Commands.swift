@@ -13,6 +13,8 @@ struct WindowActions {
     /// confirmation.
     var archiveRig: (() -> Void)?
     var deleteRig: (() -> Void)?
+    /// Opens New Rig over this window.
+    var newRig: () -> Void
 }
 
 struct CanvasZoomActions {
@@ -34,6 +36,11 @@ extension FocusedValues {
     @Entry var windowActions: WindowActions?
     @Entry var canvasZoom: CanvasZoomActions?
     @Entry var terminalActions: TerminalActions?
+}
+
+extension EnvironmentValues {
+    /// The main window a view is in, for actions that open a sheet over it.
+    @Entry var mainWindowID: UUID?
 }
 
 struct OpenRigCommands: Commands {
@@ -70,6 +77,12 @@ struct OpenRigCommands: Commands {
                 .keyboardShortcut("k")
                 .disabled(window == nil)
             Divider()
+            Button("New Rig…") {
+                if let window { window.newRig() } else { store.showNewRig() }
+            }
+            .keyboardShortcut("n", modifiers: [.command, .shift])
+            // With no main window there is nothing to show the sheet over.
+            .disabled(!store.isUp || store.newRig != nil || (window == nil && store.frontWindow == nil))
             Button("Start Rig") {
                 if let rig = store.selectedRig { Task { await store.startRig(rig) } }
             }

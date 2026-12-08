@@ -25,9 +25,10 @@ struct ContentView: View {
     /// Grows while the inspector shows, so the window can't shrink until the panes overflow it and cut off the sidebar.
     @State private var minimumWidth: CGFloat = 820
     @State private var inspectorMax = InspectorRoom.max
+    /// Names this window to AppStore, so New Rig's sheet opens only over the window that asked for it.
+    @State private var windowID = UUID()
 
     var body: some View {
-        @Bindable var store = store
         NavigationSplitView {
             RigSidebar(removing: $removing) { summary in
                 store.selectedRigID = summary.id
@@ -127,8 +128,17 @@ struct ContentView: View {
                 if !Task.isCancelled { showsGoTo = true }
             }
         #endif
-        .onChange(of: appearsActive, initial: true) { store.windowInFront = appearsActive }
-        .onDisappear { store.windowInFront = false }
+        .sheet(item: newRigBinding) { NewRigSheet(model: $0).environment(store.actions) }
+        .environment(\.mainWindowID, windowID)
+        .onAppear { if store.frontWindow == nil { store.frontWindow = windowID } }
+        .onChange(of: appearsActive, initial: true) {
+            store.windowInFront = appearsActive
+            if appearsActive { store.frontWindow = windowID }
+        }
+        .onDisappear {
+            store.windowInFront = false
+            store.windowClosed(windowID)
+        }
     }
 
     private var removingBinding: Binding<Bool> {
@@ -148,7 +158,16 @@ struct ContentView: View {
             stopRig: store.selectedRig.map { !isStopped($0) && store.isUp && store.rigOps[$0.id] == nil } == true
                 ? { showsStopConfirmation = true } : nil,
             archiveRig: removable.map { rig in { removing = Removal(kind: .archive, rig: rig) } },
-            deleteRig: removable.map { rig in { removing = Removal(kind: .delete, rig: rig) } })
+            deleteRig: removable.map { rig in { removing = Removal(kind: .delete, rig: rig) } },
+            newRig: { [windowID] in store.showNewRig(window: windowID) })
+    }
+
+    private var newRigBinding: Binding<NewRigStore?> {
+        Binding {
+            store.newRigWindow == windowID ? store.newRig : nil
+        } set: {
+            if $0 == nil, store.newRigWindow == windowID { store.newRig = nil }
+        }
     }
 
     @ToolbarContentBuilder private var detailToolbar: some ToolbarContent {
@@ -350,6 +369,7 @@ struct RigSidebar: View {
     /// toolbar's does.
     let stopRig: (RigSummary) -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.mainWindowID) private var windowID
 
     var body: some View {
         @Bindable var store = store
@@ -357,17 +377,55 @@ struct RigSidebar: View {
             Section("Rigs") {
                 ForEach(store.rigs) { rig in
                     RigRow(rig: rig).tag(rig.id)
-                        .contextMenu { menu(for: rig) }
                 }
             }
         }
         .overlay {
             if store.rigs.isEmpty, store.isUp {
-                ContentUnavailableView(
-                    "No rigs", systemImage: "square.dashed", description: Text("Start one with rig up."))
+                ContentUnavailableView {
+                    Label("No rigs", systemImage: "square.dashed")
+                } description: {
+                    Text("Build one from a template.")
+                } actions: {
+                    Button("New Rig…") { store.showNewRig(window: windowID) }
+                        .disabled(!canAddRig)
+                        .help(newRigHelp)
+                }
             }
         }
-        .safeAreaInset(edge: .bottom) { DaemonStatusFooter() }
+        // Right-click: a row's actions, or New Rig… in the list's empty space.
+        .contextMenu(forSelectionType: RigSummary.ID.self) { ids in
+            if ids.isEmpty {
+                if canAddRig { Button("New Rig…") { store.showNewRig(window: windowID) } }
+            } else if ids.count == 1, let rig = store.rigs.first(where: { ids.contains($0.id) }) {
+                menu(for: rig)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    store.showNewRig(window: windowID)
+                } label: {
+                    Label("New Rig…", systemImage: "plus")
+                }
+                .buttonStyle(.borderless)
+                .disabled(!canAddRig)
+                .help(newRigHelp)
+                .padding(.horizontal, 12)
+                DaemonStatusFooter()
+            }
+        }
+    }
+
+    private var canAddRig: Bool { store.isUp && store.newRig == nil }
+
+    /// Says why New Rig… is disabled, when it is.
+    private var newRigHelp: String {
+        if !store.isUp { return "Start the OpenRig daemon to make a rig" }
+        if store.newRig != nil {
+            return store.newRigWindow == windowID ? "New Rig is already open" : "New Rig is open in another window"
+        }
+        return "Build a rig from a template (⇧⌘N)"
     }
 
     /// Acts on the row's rig, which need not be the selected one. Items that ask first select the rig, so the

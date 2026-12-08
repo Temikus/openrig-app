@@ -46,7 +46,7 @@ extension RigAction {
             .newDeadline(let id, _), .resolve(let id, _):
             id
         case .send, .create, .answerPrompt, .clearAttention, .startDaemon, .rigUp, .rigDown, .rigArchive,
-            .rigDelete, .launchSeat, .freshSeat:
+            .rigDelete, .addSpec, .launchSpec, .launchSeat, .freshSeat:
             nil
         }
     }

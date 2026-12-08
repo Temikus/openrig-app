@@ -294,6 +294,7 @@ final class AppStore {
         let found = await ShellPath.load()
         guard found != shellPath else { return }
         shellPath = found
+        newRig?.shellPath = found
         actions.use(cli())
         // A RigStore keeps the tmux it was made with; replace it only if the shell found a different one.
         if let id = selectedRigID, let rig, rig.terminals.tmux?.executable != tmux()?.executable {
@@ -485,6 +486,47 @@ final class AppStore {
         if ok && op == .starting { awaitingUp.insert(summary.id) }
         setOp(nil, for: summary.id)
         await refreshNow()
+    }
+
+    /// The New Rig sheet's state while it is open (Rig › New Rig…). One at a time, app-wide.
+    var newRig: NewRigStore?
+    /// The main window showing the New Rig sheet; only that window presents it.
+    private(set) var newRigWindow: UUID?
+    /// The main window last in front, set by ContentView: New Rig opens there when no window asked.
+    var frontWindow: UUID?
+
+    /// Opens New Rig over `window`, else the front main window. `folder` fills the project folder (the DEBUG hook
+    /// does, as the folder panel can't be scripted).
+    func showNewRig(folder: URL? = nil, window: UUID? = nil) {
+        guard newRig == nil, let window = window ?? frontWindow else { return }
+        newRigWindow = window
+        newRig = NewRigStore(
+            client: client, actions: actions, openRigHome: locator.openRigHome,
+            existingRigs: Set(rigs.map(\.name)), shellPath: shellPath, folder: folder
+        ) { [weak self] name in
+            await self?.rigLaunched(name)
+        }
+    }
+
+    /// A main window went away. A New Rig sheet over it goes too, so New Rig isn't blocked app-wide.
+    func windowClosed(_ window: UUID) {
+        if frontWindow == window { frontWindow = nil }
+        guard newRigWindow == window, let newRig else { return }
+        newRig.close()
+        self.newRig = nil
+    }
+
+    /// Selects a rig New Rig just started, once the rig list has it.
+    private func rigLaunched(_ name: String) async {
+        announce("Starting \(name)")
+        for _ in 0..<10 {
+            await refreshNow()
+            if let rig = rigs.first(where: { $0.name == name }) {
+                selectedRigID = rig.id
+                return
+            }
+            try? await Task.sleep(for: .seconds(1))
+        }
     }
 
     /// Retries the start or stop that failed. An archive or delete is never retried without asking again.
@@ -752,6 +794,10 @@ final class AppStore {
             }
             if ProcessInfo.processInfo.environment["OPENRIG_DEBUG_SETTINGS"] != nil {
                 NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            }
+            // OPENRIG_DEBUG_NEWRIG=<folder> opens New Rig with that project folder.
+            if let folder = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_NEWRIG"] {
+                showNewRig(folder: URL(filePath: folder))
             }
             guard let spec = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_OPEN"] else { return }
             let parts = spec.split(separator: "/").map(String.init)

@@ -111,6 +111,40 @@ import Testing
         #expect(RigAction.rigUp(rig: "kernel").userCommand == "rig up kernel --existing")
     }
 
+    /// A retry after the save launches the rig.yaml preflight just checked (review of 049607d). Checks stay on the
+    /// staged copy; only Launch writes it over the saved spec.
+    @Test func aRetryAfterTheSaveLaunchesWhatWasChecked() {
+        var launch = SpecLaunch(staged: "/tmp/x/pay", library: "/h/.openrig/specs/pay")
+        #expect(launch.checked == "/tmp/x/pay")
+        #expect(launch.update == nil)
+        #expect(
+            launch.steps() == [.addSpec(folder: "/tmp/x/pay"), .launchSpec(path: "/h/.openrig/specs/pay/rig.yaml")])
+        #expect(
+            launch.userCommands() == [
+                "rig specs add /tmp/x/pay   # a temporary copy", "rig up /h/.openrig/specs/pay/rig.yaml",
+            ])
+        // Saved somewhere other than `library`, so launching `library` instead of what was checked would show.
+        launch.saved = "/h/.openrig/specs/pay-2"
+        #expect(launch.checked == "/tmp/x/pay", "later edits are checked in the staged copy, not the library")
+        #expect(launch.update?.from == "/tmp/x/pay/rig.yaml")
+        #expect(launch.update?.to == "/h/.openrig/specs/pay-2/rig.yaml")
+        let steps = launch.steps()
+        #expect(steps == [.launchSpec(path: "/h/.openrig/specs/pay-2/rig.yaml")])
+        #expect(
+            launch.userCommands() == [
+                "cp /tmp/x/pay/rig.yaml /h/.openrig/specs/pay-2/rig.yaml   # the checked copy",
+                "rig up /h/.openrig/specs/pay-2/rig.yaml",
+            ])
+    }
+
+    @Test func newRigFromASpec() {
+        #expect(RigAction.addSpec(folder: "/tmp/x/pay").arguments == ["specs", "add", "/tmp/x/pay", "--json"])
+        // No --cwd: the spec names the project folder, so this and a later `rig up pay` start the same seats.
+        let up = RigAction.launchSpec(path: "/h/.openrig/specs/pay/rig.yaml")
+        #expect(up.arguments == ["up", "/h/.openrig/specs/pay/rig.yaml", "--yes", "--json"])
+        #expect(up.userCommand == "rig up /h/.openrig/specs/pay/rig.yaml")
+    }
+
     @Test func rigArchiveAndDelete() {
         #expect(RigAction.rigArchive(rig: "kernel").arguments == ["archive", "kernel", "--json"])
         #expect(RigAction.rigArchive(rig: "kernel").displayCommand == "rig archive kernel --json")
