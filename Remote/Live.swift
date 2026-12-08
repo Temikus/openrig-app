@@ -57,8 +57,8 @@ enum PairingStep: Hashable {
         /// Handles a link as `onOpenURL` does: it waits for the person's confirmation.
         static var openedLink: String? { environment["OPENRIG_DEBUG_OPEN_LINK"] }
 
-        /// Opens this ask's question screen once the list has it.
-        static var openAsk: String? { environment["OPENRIG_DEBUG_OPEN_ASK"] }
+        /// Opens this decision's question screen once the list has it.
+        static var openDecision: String? { environment["OPENRIG_DEBUG_OPEN_DECISION"] }
 
         /// Sends every `lan` reach to this host instead, still through the relay: `127.0.0.1` reaches a relay a
         /// seat runs on loopback, so nothing listens on the Wi-Fi and macOS never asks about the firewall.
@@ -83,7 +83,7 @@ enum PairingStep: Hashable {
         /// Opens this seat's prompt screen, by session.
         static var openPrompt: String? { environment["OPENRIG_DEBUG_OPEN_PROMPT"] }
 
-        /// Opens this row's screen (an FYI, an ask without options, a held row), by row id.
+        /// Opens this row's screen (an FYI, a decision without options, a held row), by row id.
         static var openRow: String? { environment["OPENRIG_DEBUG_OPEN_ROW"] }
 
         /// On the opened prompt: `decline` opens the Decline sheet; `allow` presses Allow once, and `decline:<text>`
@@ -112,7 +112,7 @@ enum PairingStep: Hashable {
         /// On the opened row: `reply` opens the Reply sheet.
         static var rowAction: String? { environment["OPENRIG_DEBUG_ROW_ACTION"] }
 
-        /// A draft for the opened ask: `reply:<text>`, or `picks:<question>=<option>,…`.
+        /// A draft for the opened decision: `reply:<text>`, or `picks:<question>=<option>,…`.
         static var draft: AppAnswerDraft? {
             guard let raw = environment["OPENRIG_DEBUG_DRAFT"] else { return nil }
             if raw.hasPrefix("reply:") { return AppAnswerDraft(reply: String(raw.dropFirst("reply:".count))) }
@@ -124,7 +124,7 @@ enum PairingStep: Hashable {
                     uniquingKeysWith: { a, _ in a }))
         }
 
-        /// `1` sends the opened ask's draft as soon as it can. Only against a fake daemon.
+        /// `1` sends the opened decision's draft as soon as it can. Only against a fake daemon.
         static var send: Bool { environment["OPENRIG_DEBUG_SEND"] == "1" }
 
         /// Replaces the status after each real check, keeping what was read: `unreachable`, `local-network-denied`,

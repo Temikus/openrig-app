@@ -39,25 +39,23 @@ struct StopRigConfirmation: View {
 
     private var risk: StopRisk { graph.map(stopRisk) ?? StopRisk(working: [], idle: summary.runningCount) }
     private var action: RigAction { .rigDown(rig: summary.name) }
+    /// Seats not read yet. A failed read ends the wait, so the stop isn't held back by it.
+    private var checking: Bool { graph == nil && store.rig?.error == nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Stop \(summary.name)?").font(.headline)
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(risk.working) { seat in
+                if checking {
+                    // The rig was just selected (from its sidebar row) and its seats haven't loaded yet.
                     HStack(spacing: 6) {
-                        StatusDot(phase: .working)
-                        Text(seat.displayName)
-                        Text(workText(seat)).foregroundStyle(.secondary)
+                        ProgressView().controlSize(.small)
+                        Text("Checking who is mid-turn…").foregroundStyle(.secondary)
                     }
-                }
-                if risk.working.isEmpty {
-                    Text("No seat is mid-turn.").foregroundStyle(.secondary)
+                } else if graph == nil {
+                    Text("Couldn't read the seats, so who is mid-turn is unknown.").foregroundStyle(.secondary)
                 } else {
-                    Text("A seat mid-turn stops mid-task.").foregroundStyle(.secondary)
-                }
-                if risk.idle > 0 {
-                    Text("\(risk.idle) \(risk.idle == 1 ? "seat" : "seats") idle.").foregroundStyle(.secondary)
+                    seatLines
                 }
             }
             .font(.callout)
@@ -77,11 +75,31 @@ struct StopRigConfirmation: View {
                     Task { await store.stopRig(summary) }
                 }
                 .keyboardShortcut(.return, modifiers: .command)
+                // Stopping before the list shows would skip the warning this popover is for.
+                .disabled(checking)
                 .help("\(action.userCommand) (⌘↩)")
             }
         }
         .padding(16)
         .frame(width: 320)
+    }
+
+    @ViewBuilder private var seatLines: some View {
+        ForEach(risk.working) { seat in
+            HStack(spacing: 6) {
+                StatusDot(phase: .working)
+                Text(seat.displayName)
+                Text(workText(seat)).foregroundStyle(.secondary)
+            }
+        }
+        if risk.working.isEmpty {
+            Text("No seat is mid-turn.").foregroundStyle(.secondary)
+        } else {
+            Text("A seat mid-turn stops mid-task.").foregroundStyle(.secondary)
+        }
+        if risk.idle > 0 {
+            Text("\(risk.idle) \(risk.idle == 1 ? "seat" : "seats") idle.").foregroundStyle(.secondary)
+        }
     }
 
     private var stopTitle: String {

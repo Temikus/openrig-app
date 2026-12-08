@@ -43,11 +43,21 @@ public struct ModelChoices: Sendable, Equatable {
         return id.isEmpty ? nil : id
     }
 
-    /// What "Role default" means for a seat: the role's model, else the runtime's own default. A stub or terminal
-    /// seat runs no model, so there's nothing to name.
-    public static func roleDefault(model: String?, runtime: String) -> String {
-        if model == nil, ["stub", Runtime.terminal].contains(runtime) { return "Role default" }
-        return "Role default (\(model ?? "\(Runtime.label(runtime))'s default"))"
+    /// The label for leaving the model out of the spec: the role's model when it sets one ("Opus (role's model)"),
+    /// else the runtime's own default ("Claude Code default"). A stub or terminal seat runs no model.
+    public func roleDefault(model: String?, runtime: String) -> String {
+        if let model { return "\(models.first { $0.id == model }?.label ?? model) (role's model)" }
+        if ["stub", Runtime.terminal].contains(runtime) { return "No model" }
+        return "\(Runtime.label(runtime)) default"
+    }
+
+    /// An effort level as the pop-up shows it: "xhigh" → "Extra High", "medium" → "Medium".
+    public static func effortLabel(_ level: String) -> String {
+        switch level {
+        case "xhigh": "Extra High"
+        case "xlow": "Extra Low"
+        default: level.split(separator: "_").map { $0.capitalized }.joined(separator: " ")
+        }
     }
 
     /// `codex debug models`: the models it shows in its own picker (`visibility: list`), in its order.

@@ -334,7 +334,7 @@ struct QItemActions: View {
         var list: [ActionPanel] = [.handOff, .block, .close, .nudge, .note]
         // A row addressed to the person: nudging would message themselves, and Close would skip telling the asker.
         if isForYou { list.removeAll { $0 == .nudge || $0 == .close } }
-        if case .blocked(on: .outside) = workStatus(item) { list.insert(.resolve, at: 0) }
+        if workStatus(item, me: rig.me).needsYou { list.insert(.resolve, at: 0) }
         if isOverdue(item, now: .now) { list.append(.deadline) }
         return list
     }

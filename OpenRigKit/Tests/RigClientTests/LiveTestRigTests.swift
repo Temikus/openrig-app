@@ -88,7 +88,7 @@ struct LiveTestRigTests {
     }
 
     /// Questions with options: the seat asks two, the person picks through the HTTP `answer` verb, and the daemon
-    /// records both, returns them to the seat as one reply row, and closes the ask.
+    /// records both, returns them to the seat as one reply row, and closes the decision.
     @Test(.timeLimit(.minutes(1))) func answeringQuestionsReturnsThemAndCloses() async throws {
         let http = DaemonHTTP(baseURL: DaemonLocator().locate().baseURL)
         let me = Human.address(in: try? await http.participants())

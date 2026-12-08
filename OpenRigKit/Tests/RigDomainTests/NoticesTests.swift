@@ -45,10 +45,10 @@ import Testing
     @Test func somethingThatLeavesAndComesBackPostsAgain() {
         var tracker = NoticeTracker()
         _ = tracker.update([], enabled: all)
-        let ask = notices(entries: [.qitem(item("q1", .pending, to: me))], rig: "r", me: me)
-        #expect(tracker.update(ask, enabled: all).count == 1)
+        let decision = notices(entries: [.qitem(item("q1", .pending, to: me))], rig: "r", me: me)
+        #expect(tracker.update(decision, enabled: all).count == 1)
         #expect(tracker.update([], enabled: all).isEmpty)
-        #expect(tracker.update(ask, enabled: all).count == 1)
+        #expect(tracker.update(decision, enabled: all).count == 1)
     }
 
     @Test func disabledKindsArentPosted() {
@@ -57,15 +57,15 @@ import Testing
         let current = notices(
             entries: [.prompt(prompt("dev@r", "ls"), linked: nil), .qitem(item("q1", .pending, to: me))], rig: "r",
             me: me)
-        #expect(tracker.update(current, enabled: [.ask]).map(\.kind) == [.ask])
+        #expect(tracker.update(current, enabled: [.decision]).map(\.kind) == [.decision])
     }
 
     @Test func asksAndRepliesAreToldApart() {
         var reply = item("q2", .pending, from: "orch@r", to: me)
         reply.humanIntent = "update"
-        let ask = item("q1", .pending, from: "orch@r", to: me)
-        let found = notices(entries: [.qitem(ask), .qitem(reply)], rig: "r", me: me)
-        #expect(found.map(\.kind) == [.ask, .reply])
+        let decision = item("q1", .pending, from: "orch@r", to: me)
+        let found = notices(entries: [.qitem(decision), .qitem(reply)], rig: "r", me: me)
+        #expect(found.map(\.kind) == [.decision, .reply])
         #expect(found[0].title == "orch asks you")
         #expect(found[0].body == "summary q1")
         #expect(found[1].title == "orch replied")

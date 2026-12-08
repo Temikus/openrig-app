@@ -175,6 +175,14 @@ import Yams
         #expect(draft.takenMembers.contains("build"), "the template's text still has it")
     }
 
+    @Test func aBlankRigWithASeatIsWorkToLose() {
+        var draft = RigDraft.blank()
+        #expect(!draft.hasSeatEdits)
+        draft.add(.added(pod: "dev", member: "build", role: Self.implementer, runtime: "stub"))
+        #expect(draft.hasSeatEdits)
+        #expect(NewRigWork.wouldLose(folder: nil, startFolder: nil, name: "", draft: draft))
+    }
+
     @Test func aRoleWithoutUsualNamesIsNamedFromItself() {
         let rules = EdgeRules(learningFrom: [])
         let pick = rules.suggestion(for: role("/x/designer", "Product designer"), taken: [])

@@ -125,6 +125,9 @@ public struct RigDraft: Sendable, Equatable {
         for edge in edges where !addedEdges.contains(edge) { addedEdges.append(edge) }
     }
 
+    /// The seats differ from the template's: one removed, or a runtime, model or effort changed.
+    public var hasSeatEdits: Bool { seats != templateSeats }
+
     public mutating func remove(_ id: Seat.ID) {
         seats.removeAll { $0.id == id }
         addedEdges.removeAll { $0.from == id || $0.to == id }
