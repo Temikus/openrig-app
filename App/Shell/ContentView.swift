@@ -404,7 +404,7 @@ struct RigSidebar: View {
                 Button {
                     store.showNewRig(window: windowID)
                 } label: {
-                    Label("New Rig", systemImage: "plus")
+                    Label("New Rig…", systemImage: "plus")
                 }
                 .buttonStyle(.borderless)
                 .disabled(!canAddRig)

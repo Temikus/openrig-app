@@ -56,17 +56,21 @@ struct NewRigSheet: View {
         return max(floor, min(ideal, room - 40))
     }
 
+    /// Finished steps go back when clicked; later ones wait for Continue, which checks each step's requirements.
     private var steps: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(NewRigStore.Step.allCases) { step in
-                Text("\(step.rawValue + 1)  \(step.title)")
-                    .font(.body.weight(step == model.step ? .semibold : .regular))
-                    .foregroundStyle(step == model.step ? .primary : .secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(step == model.step ? Color.primary.opacity(0.08) : .clear, in: .rect(cornerRadius: 6))
-                    .accessibilityAddTraits(step == model.step ? .isSelected : [])
+                if step.rawValue < model.step.rawValue, !model.isLaunching {
+                    Button {
+                        model.step = step
+                    } label: {
+                        stepLabel(step)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Back to \(step.title)")
+                } else {
+                    stepLabel(step)
+                }
             }
             Spacer()
         }
@@ -74,6 +78,24 @@ struct NewRigSheet: View {
         .frame(width: 130)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Steps")
+    }
+
+    private func stepLabel(_ step: NewRigStore.Step) -> some View {
+        let current = step == model.step
+        let done = step.rawValue < model.step.rawValue
+        return Label {
+            Text(step.title).fontWeight(current ? .semibold : .regular)
+        } icon: {
+            Image(systemName: done ? "checkmark.circle.fill" : "\(step.rawValue + 1).circle\(current ? ".fill" : "")")
+                .foregroundStyle(done || current ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+        }
+        .foregroundStyle(done || current ? .primary : .secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .accessibilityValue(done ? "Done" : "")
+        .accessibilityAddTraits(current ? .isSelected : [])
     }
 
     private var problem: String? {
@@ -255,37 +277,43 @@ struct TemplateCard: View {
     let template: NewRigStore.Template
     let picked: Bool
     let pick: () -> Void
+    @Environment(\.appearsActive) private var appearsActive
+
+    private var summary: String { template.entry.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+    private var source: String { template.entry.isBuiltin ? "Ships with OpenRig" : "Your saved spec" }
 
     var body: some View {
         Button(action: pick) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(template.entry.name).font(.headline)
+                    Text(template.entry.name).fontWeight(.semibold)
                     Spacer()
                     Text(seatCount(template.draft.seats.count)).font(.caption).foregroundStyle(.secondary)
                 }
-                Text(template.entry.summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
-                    .font(.caption)
+                Text(summary)
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(4)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
                 Text(template.draft.seats.map(\.member).joined(separator: " · "))
-                    .font(.caption2)
+                    .font(.caption)
                     .lineLimit(2)
-                Text(template.entry.isBuiltin ? "Ships with OpenRig" : "Your saved spec")
-                    .font(.caption2).foregroundStyle(.secondary)
+                Text(source).font(.caption).foregroundStyle(.secondary)
             }
             .padding(12)
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
             .background(.quaternary.opacity(picked ? 0.8 : 0.35), in: .rect(cornerRadius: 10))
             .overlay {
-                RoundedRectangle(cornerRadius: 10).strokeBorder(picked ? Color.accentColor : .clear, lineWidth: 2)
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(picked ? (appearsActive ? Color.accentColor : .secondary) : .clear, lineWidth: 2)
             }
             .contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(template.entry.name), \(seatCount(template.draft.seats.count))")
+        .accessibilityValue("\(template.draft.seats.map(\.member).joined(separator: ", ")). \(source)")
+        .accessibilityHint(summary)
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }
@@ -455,6 +483,8 @@ struct SeatRow: View {
 struct NewRigReview: View {
     let model: NewRigStore
     @State private var showsWarnings = false
+    /// Copy shows "Copied" for a moment.
+    @State private var copied = false
 
     /// The width Review has. The layout follows it, not the text's own width: a staged path is one long word, and
     /// ViewThatFits measured it unwrapped, so the spec never went beside the checks.
@@ -521,13 +551,32 @@ struct NewRigReview: View {
             HStack {
                 Text("rig.yaml").font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Copy") {
+                Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(model.yaml, forType: .string)
                     announce("Copied rig.yaml")
+                    copied = true
+                } label: {
+                    // Both labels take space, so the button keeps one width.
+                    ZStack {
+                        Label("Copied", systemImage: "checkmark").hidden()
+                        Label("Copy", systemImage: "doc.on.doc").hidden()
+                        if copied {
+                            Label("Copied", systemImage: "checkmark")
+                        } else {
+                            Label("Copy", systemImage: "doc.on.doc")
+                        }
+                    }
+                    .labelStyle(.titleAndIcon)
                 }
                 .controlSize(.small)
                 .disabled(model.yaml.isEmpty)
+                .accessibilityLabel("Copy rig.yaml")
+                .task(id: copied) {
+                    guard copied else { return }
+                    try? await Task.sleep(for: .seconds(1.5))
+                    copied = false
+                }
             }
             ScrollView([.vertical, .horizontal]) {
                 Text(model.yaml)
