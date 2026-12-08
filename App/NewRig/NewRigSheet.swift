@@ -133,15 +133,16 @@ struct NewRigSheet: View {
                 Text(seatCount(draft.seats.count)).foregroundStyle(.secondary)
             }
             Spacer(minLength: 8)
+            // While Add Seat shows, its own Cancel and Add Seat take Esc and Return.
             Button("Cancel", role: .cancel) {
                 if model.hasWork { confirmingDiscard = true } else { dismiss() }
             }
-            .keyboardShortcut(.cancelAction)
+            .keyboardShortcut(model.addingSeat ? nil : .cancelAction)
             // Launch keeps going without the sheet, and closing it would delete the folder it is adding.
             .disabled(model.isLaunching)
             if model.step != .start {
                 Button("Back") { model.step = NewRigStore.Step(rawValue: model.step.rawValue - 1) ?? .start }
-                    .disabled(model.isLaunching)
+                    .disabled(model.isLaunching || model.addingSeat)
             }
             if model.step == .review {
                 Button("Launch Rig") {
@@ -151,7 +152,7 @@ struct NewRigSheet: View {
                 .disabled(model.preflight?.ready != true || model.isLaunching)
             } else {
                 Button("Continue") { model.go(to: NewRigStore.Step(rawValue: model.step.rawValue + 1) ?? .review) }
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(model.addingSeat ? nil : .defaultAction)
                     .disabled(problem != nil)
             }
         }
@@ -385,27 +386,40 @@ struct TemplateCard: View {
 
 struct NewRigSeats: View {
     @Bindable var model: NewRigStore
-    @State private var addingSeat = false
 
     var body: some View {
+        if model.addingSeat {
+            AddSeatPanel(model: model)
+        } else {
+            seats
+        }
+    }
+
+    private var seats: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Seats").font(.title2.bold())
                     Spacer()
-                    Button("Add Seat…", systemImage: "plus") { addingSeat = true }
-                        .disabled(model.roleLibrary.isEmpty)
-                        .help(model.roleLibrary.isEmpty ? "No roles in the library" : "Add a seat with a role")
+                    if model.draft?.seats.isEmpty == false { addButton }
                 }
                 Text(
                     model.startsBlank
-                        ? "A blank rig. Add the seats it needs; each one's edges come from its role."
+                        ? "A blank rig. Add each seat it needs: one agent, or a plain terminal, and the role it plays."
                         : "From \(model.picked?.entry.name ?? "the template"). Change a runtime, model or effort, "
                             + "or add and remove seats."
                 )
                 .foregroundStyle(.secondary)
             }
-            if let draft = model.draft {
+            if let draft = model.draft, draft.seats.isEmpty {
+                ContentUnavailableView {
+                    Label("No Seats Yet", systemImage: "person.2")
+                } description: {
+                    Text("Add each seat the rig needs, and pick the role it plays.")
+                } actions: {
+                    addButton
+                }
+            } else if let draft = model.draft {
                 ScrollView(.horizontal) {
                     Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                         GridRow {
@@ -424,34 +438,42 @@ struct NewRigSeats: View {
                         }
                     }
                 }
+                Text(
+                    "The first model choice follows the seat's role, or the runtime's default if the role names none. "
+                        + "Pick a model to set it for this rig. ⌘Z undoes any change."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            Text(
-                "The first model choice follows the seat's role, or the runtime's default if the role names none. "
-                    + "Pick a model to set it for this rig. ⌘Z undoes any change."
-            )
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
             if let draft = model.draft, !draft.addedEdges.isEmpty {
-                Text(edgesNote(draft))
+                Text(linksNote(draft.addedEdges))
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .sheet(isPresented: $addingSeat) { AddSeatSheet(model: model) }
     }
 
-    /// The added seats' edges, said plainly: the Review spec shows them in full.
-    private func edgesNote(_ draft: RigDraft) -> String {
-        let lines = draft.addedEdges.map { "\($0.from) \($0.kind.replacingOccurrences(of: "_", with: " ")) \($0.to)" }
-        return "Edges come from the roles: " + lines.joined(separator: ", ") + "."
+    private var addButton: some View {
+        Button("Add Seat…", systemImage: "plus") { model.addingSeat = true }
+            .disabled(model.roleLibrary.isEmpty)
+            .help(
+                model.roleLibrary.isEmpty
+                    ? "Your spec library has no roles (agent specs) for a seat to play"
+                    : "Add a seat and pick the role it plays")
+    }
+
+    /// Who an added seat works with, as its role's templates link it; Review's spec shows them in full.
+    private func linksNote(_ edges: [RigDraft.Edge]) -> String {
+        "Added seats work together the way the templates link their roles: "
+            + edges.map(\.plainWords).joined(separator: "; ") + "."
     }
 }
 
-/// Add a seat: a role from the library, then its name, pod, runtime, model and effort.
-struct AddSeatSheet: View {
+/// Add Seat, in place of the Seats table: a role from the library, then the seat's name, pod, runtime, model and
+/// effort. Its Cancel and Add Seat take Esc and Return while it shows.
+struct AddSeatPanel: View {
     let model: NewRigStore
-    @Environment(\.dismiss) private var dismiss
     @State private var search = ""
     @State private var role: Role?
     @State private var member = ""
@@ -461,6 +483,7 @@ struct AddSeatSheet: View {
     @State private var modelID: String?
     @State private var effort: String?
     @State private var typedModel = ""
+    @FocusState private var searching: Bool
 
     private static let other = "\u{0}other"
 
@@ -473,61 +496,134 @@ struct AddSeatSheet: View {
     }
 
     private var problem: String? {
-        guard role != nil else { return "Pick a role." }
-        if modelID == Self.other, ModelChoices.typed(typedModel) == nil { return "Type a model ID." }
+        guard role != nil else { return "Pick the role this seat plays." }
+        if modelID == Self.other, ModelChoices.typed(typedModel) == nil { return "Type a model ID, or pick a model." }
         return model.addSeatProblem(member: member, pod: pod)
     }
 
+    private var agentSeat: Bool { runtime != Runtime.terminal && runtime != "stub" }
+
     var body: some View {
-        let choices = model.choices(for: runtime)
-        let agentSeat = runtime != Runtime.terminal && runtime != "stub"
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("Add a seat").font(.headline)
+        VStack(alignment: .leading, spacing: 14) {
+            Button {
+                model.addingSeat = false
+            } label: {
+                Label("All Seats", systemImage: "chevron.backward")
+            }
+            .buttonStyle(.link)
+            .help("Back to the seats, without adding one")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Add a Seat").font(.title2.bold())
+                Text("Pick the role the seat plays, then name it. You can change its runtime, model and effort later.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            roles
+            Divider()
+            fields
+            HStack(spacing: 8) {
+                Text(problem ?? "").foregroundStyle(.secondary).lineLimit(2)
+                Spacer(minLength: 8)
+                Button("Cancel") { model.addingSeat = false }
+                    .keyboardShortcut(.cancelAction)
+                Button("Add Seat", action: add)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(problem != nil)
+            }
+            .font(.callout)
+        }
+        .onAppear { searching = true }
+    }
+
+    private var roles: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text("Role").font(.headline)
                 Spacer()
-                TextField("Search roles", text: $search)
+                TextField("Search roles", text: $search, prompt: Text("Search by name or what it does"))
                     .textFieldStyle(.roundedBorder)
-                    .frame(width: 200)
-                    .accessibilityLabel("Search roles")
+                    .frame(maxWidth: 240)
+                    .focused($searching)
             }
             List(
                 shown,
                 selection: Binding(get: { role?.id }, set: { id in pick(model.roleLibrary.first { $0.id == id }) })
             ) { role in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(role.name).fontWeight(.semibold).frame(width: 150, alignment: .leading)
-                    Text(role.summary).foregroundStyle(.secondary).lineLimit(2)
+                    Text(role.name).fontWeight(.semibold).frame(width: 140, alignment: .leading)
+                    Text(role.summary).foregroundStyle(.secondary)
                 }
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(role.summary)
                 .tag(role.id)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(role.name)
+                .accessibilityValue(role.summary)
             }
-            .frame(minHeight: 160, maxHeight: 280)
+            .frame(height: 168)
+            .overlay {
+                if shown.isEmpty { ContentUnavailableView.search(text: search) }
+            }
             .accessibilityLabel("Roles")
-            Divider()
-            HStack(alignment: .bottom, spacing: 10) {
-                field("Seat name") {
-                    TextField("Seat name", text: $member).frame(width: 120).accessibilityLabel("Seat name")
-                }
-                field("Pod") {
-                    if newPod {
-                        TextField("Pod", text: $pod).frame(width: 110).accessibilityLabel("Pod")
-                    } else {
-                        Picker("Pod", selection: Binding(get: { pod }, set: { choosePod($0) })) {
-                            ForEach(pods, id: \.self) { Text($0).tag($0) }
-                            Divider()
-                            Text("New pod…").tag(Self.other)
+            Text(roleText)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The picked role's whole summary: the rows cut it to one line.
+    private var roleText: String {
+        guard let role else { return "Pick a role to see what it does." }
+        return role.summary.isEmpty ? "\(role.name) has no description." : "\(role.name): \(role.summary)"
+    }
+
+    private var fields: some View {
+        let choices = model.choices(for: runtime)
+        return Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 12) {
+            field(
+                "Seat name",
+                help: "A short name for this seat, unique in the rig, such as build. Lower-case letters, digits, "
+                    + "- and _."
+            ) {
+                TextField("Seat name", text: $member, prompt: Text("build")).labelsHidden()
+            }
+            field("Pod", help: "The group the seat joins, such as dev. A pod's seats show together on the canvas.") {
+                if newPod {
+                    HStack {
+                        TextField("Pod", text: $pod, prompt: Text("review")).labelsHidden()
+                        if !(model.draft?.pods.isEmpty ?? true) {
+                            Button("Use Existing") { choosePod(model.draft?.pods.first ?? "") }
+                                .help("Pick one of the rig's pods instead")
                         }
-                        .labelsHidden().frame(width: 110)
                     }
-                }
-                field("Runtime") {
-                    Picker("Runtime", selection: Binding(get: { runtime }, set: { setRuntime($0) })) {
-                        ForEach(Runtime.offered, id: \.self) { Text(Runtime.choiceLabel($0)).tag($0) }
+                } else {
+                    Picker("Pod", selection: Binding(get: { pod }, set: { choosePod($0) })) {
+                        ForEach(pods, id: \.self) { Text($0).tag($0) }
+                        Divider()
+                        Text("New Pod…").tag(Self.other)
                     }
-                    .labelsHidden().frame(width: 120)
+                    .labelsHidden()
                 }
-                field("Model") {
+            }
+            field(
+                "Runtime",
+                help: "The program that runs the seat's agent. Terminal (no agent) gives the seat a plain shell."
+            ) {
+                Picker("Runtime", selection: Binding(get: { runtime }, set: { setRuntime($0) })) {
+                    ForEach(Runtime.offered, id: \.self) { Text(Runtime.choiceLabel($0)).tag($0) }
+                }
+                .labelsHidden()
+            }
+            field(
+                "Model",
+                help: agentSeat
+                    ? "The model the agent uses. The first choice leaves it to the role, or to the runtime if the "
+                        + "role names none."
+                    : "A \(Runtime.label(runtime).lowercased()) seat runs no model."
+            ) {
+                VStack(alignment: .leading, spacing: 6) {
                     Picker("Model", selection: $modelID) {
                         Text(choices.roleDefault(model: roleDefault?.model(on: runtime), runtime: runtime))
                             .tag(String?.none)
@@ -535,32 +631,63 @@ struct AddSeatSheet: View {
                         Divider()
                         Text("Other…").tag(Optional(Self.other))
                     }
-                    .labelsHidden().frame(width: 150).disabled(!agentSeat)
-                }
-                field("Effort") {
-                    Picker("Effort", selection: $effort) {
-                        Text(agentSeat ? "\(Runtime.label(runtime)) default" : "None").tag(String?.none)
-                        ForEach(choices.efforts(for: modelID), id: \.self) {
-                            Text(ModelChoices.effortLabel($0)).tag(Optional($0))
-                        }
+                    .labelsHidden()
+                    .disabled(!agentSeat)
+                    if modelID == Self.other, agentSeat {
+                        TextField(
+                            "Model ID", text: $typedModel,
+                            prompt: Text(runtime == "claude-code" ? "claude-opus-5-5" : choices.models.first?.id ?? "")
+                        )
+                        .labelsHidden()
+                        .accessibilityLabel("Model ID")
                     }
-                    .labelsHidden().frame(width: 90).disabled(!agentSeat)
                 }
             }
-            if modelID == Self.other {
-                TextField("Model ID, such as claude-opus-5-5", text: $typedModel)
-                    .frame(width: 260)
-                    .accessibilityLabel("Model ID")
+            field(
+                "Effort",
+                help: agentSeat
+                    ? "How long the model thinks before it acts. Higher is slower and more careful."
+                    : "Only an agent seat has an effort level."
+            ) {
+                Picker("Effort", selection: $effort) {
+                    Text(agentSeat ? "\(Runtime.label(runtime)) default" : "None").tag(String?.none)
+                    ForEach(choices.efforts(for: modelID), id: \.self) {
+                        Text(ModelChoices.effortLabel($0)).tag(Optional($0))
+                    }
+                }
+                .labelsHidden()
+                .disabled(!agentSeat)
             }
-            HStack {
-                Text(problem ?? " ").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Add Seat", action: add).keyboardShortcut(.defaultAction).disabled(problem != nil)
+            if let role, model.addSeatProblem(member: member, pod: pod) == nil {
+                let links = model.edges(forNew: role, member: member, pod: pod)
+                field(
+                    "Works with",
+                    help: "From how the templates link the \(role.name) role. Review shows them in the spec."
+                ) {
+                    Text(
+                        links.isEmpty
+                            ? "No other seats yet: no template links this role to a role in the rig."
+                            : links.map(\.plainWords).joined(separator: "; ") + "."
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
-        .padding(16)
-        .frame(width: 640)
+    }
+
+    /// A labelled row: the control, capped so wide panes don't stretch it, with what the field means under it.
+    private func field(_ title: String, help: String, @ViewBuilder _ control: () -> some View) -> some View {
+        GridRow {
+            Text(title).gridColumnAlignment(.trailing)
+            VStack(alignment: .leading, spacing: 3) {
+                control().frame(maxWidth: 260, alignment: .leading).accessibilityHint(help)
+                Text(help)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private var pods: [String] {
@@ -574,13 +701,6 @@ struct AddSeatSheet: View {
         return draft.roleDefault(RigDraft.Seat.added(pod: pod, member: member, role: role.folder, runtime: runtime))
     }
 
-    private func field(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
-            content()
-        }
-    }
-
     /// A role fills in the seat's usual name and pod, and its own runtime.
     private func pick(_ picked: Role?) {
         role = picked
@@ -591,7 +711,8 @@ struct AddSeatSheet: View {
         newPod = false
         if let draft = model.draft {
             let seat = RigDraft.Seat.added(pod: pod, member: member, role: picked.folder, runtime: runtime)
-            setRuntime(draft.roleDefault(seat).runtime)
+            let runtime = draft.roleDefault(seat).runtime
+            setRuntime(Runtime.offered.contains(runtime) ? runtime : "claude-code")
         }
     }
 
@@ -600,6 +721,7 @@ struct AddSeatSheet: View {
             newPod = true
             pod = ""
         } else {
+            newPod = false
             pod = choice
         }
     }
@@ -614,11 +736,9 @@ struct AddSeatSheet: View {
     private func add() {
         guard let role, problem == nil else { return }
         let chosen = modelID == Self.other ? ModelChoices.typed(typedModel) : modelID
-        let agentSeat = runtime != Runtime.terminal && runtime != "stub"
         model.addSeat(
             role: role, member: member, pod: pod, runtime: runtime, model: agentSeat ? chosen : nil,
             effort: agentSeat ? effort : nil)
-        dismiss()
     }
 }
 

@@ -43,8 +43,13 @@ final class NewRigStore {
         "OpenRig couldn't check the spec. Check again, and if it still fails, see Settings › Connection."
 
     var step = Step.start {
-        didSet { if step.rawValue > furthest.rawValue { furthest = step } }
+        didSet {
+            if step.rawValue > furthest.rawValue { furthest = step }
+            if step != .seats { addingSeat = false }
+        }
     }
+    /// Seats shows the Add Seat panel in place of the table; Continue and the rail wait for it.
+    var addingSeat = false
     /// The furthest step reached: the rail keeps earlier steps ticked when the person goes back.
     private(set) var furthest = Step.start
     /// The project folder. Until the spec is saved, an untyped name follows it; after, the name is fixed.
@@ -374,7 +379,13 @@ final class NewRigStore {
         SeatName.problem(member, taken: draft?.takenMembers ?? []) ?? SeatName.podProblem(pod)
     }
 
-    /// Adds a seat with the edges its role has in the templates.
+    /// The edges a new seat would get, for Add Seat to show before adding it.
+    func edges(forNew role: Role, member: String, pod: String) -> [RigDraft.Edge] {
+        guard let draft else { return [] }
+        return edgeRules.edges(for: .added(pod: pod, member: member, role: role.folder, runtime: ""), in: draft)
+    }
+
+    /// Adds a seat with the edges its role has in the templates, and closes the Add Seat panel.
     func addSeat(
         role: Role, member: String, pod: String, runtime: String, model: String?, effort: String?
     ) {
@@ -385,9 +396,14 @@ final class NewRigStore {
         roles[seat.id] = role.name
         roleDefaults[seat.id] = current.roleDefault(seat)
         undoable("Add Seat") { draft?.add(seat, edges: edgeRules.edges(for: seat, in: current)) }
+        addingSeat = false
+        announce("Added the \(member) seat")
     }
 
-    var seatsProblem: String? { draft?.seats.isEmpty == false ? nil : "A rig needs at least one seat." }
+    var seatsProblem: String? {
+        if addingSeat { return "Add the seat or cancel it to continue." }
+        return draft?.seats.isEmpty == false ? nil : "Add at least one seat to continue."
+    }
 
     /// What stops `step` from moving on; nil for Review, which Launch Rig checks.
     func problem(at step: Step) -> String? {
@@ -400,7 +416,7 @@ final class NewRigStore {
 
     /// Back to any step, or forward to one reached before when every step on the way is complete.
     func canGo(to target: Step) -> Bool {
-        guard target != step, !isLaunching, target.rawValue <= furthest.rawValue else { return false }
+        guard target != step, !isLaunching, !addingSeat, target.rawValue <= furthest.rawValue else { return false }
         return target.rawValue < step.rawValue
             || Step.allCases[step.rawValue..<target.rawValue].allSatisfy { problem(at: $0) == nil }
     }
