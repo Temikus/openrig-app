@@ -45,11 +45,11 @@ final class NewRigStore {
     var step = Step.start {
         didSet {
             if step.rawValue > furthest.rawValue { furthest = step }
-            if step != .seats { addingSeat = false }
+            if step != .seats { adding = nil }
         }
     }
-    /// Seats shows the Add Seat panel in place of the table; Continue and the rail wait for it.
-    var addingSeat = false
+    /// Add Seat's fields while its panel shows in place of the Seats table. The footer becomes its action row.
+    var adding: AddSeatForm?
     /// The furthest step reached: the rail keeps earlier steps ticked when the person goes back.
     private(set) var furthest = Step.start
     /// The project folder. Until the spec is saved, an untyped name follows it; after, the name is fixed.
@@ -76,9 +76,22 @@ final class NewRigStore {
     private(set) var setAside: SetAside?
     /// The roles a seat can take, from the library's agent specs.
     private(set) var roleLibrary: [Role] = []
+    private(set) var rolesLoading = true
+    /// Why the roles couldn't be read, for Try Again.
+    private(set) var rolesError: String?
     /// Edges and names for added seats, learned from the templates.
     private(set) var edgeRules = EdgeRules(learningFrom: [])
-    var draft: RigDraft?
+    var draft: RigDraft? {
+        didSet {
+            // Read from the seats on every change, undo included, so a reused name never keeps another seat's role.
+            let seats = { (draft: RigDraft?) in
+                draft?.seats.map { "\($0.id) \($0.agentRef ?? "") \($0.profile ?? "")" }
+            }
+            guard seats(draft) != seats(oldValue) else { return }
+            roles = draft?.roleNames ?? [:]
+            roleDefaults = draft?.roleDefaults ?? [:]
+        }
+    }
     /// Each runtime's models and effort levels, read from its own CLI.
     private(set) var choices: [String: ModelChoices] = [:]
     private(set) var roles: [RigDraft.Seat.ID: String] = [:]
@@ -188,11 +201,8 @@ final class NewRigStore {
         draft = state.draft
         draft?.name = name
         draft?.cwd = folder?.path
-        guard newTemplate, let draft else { return }
         // New seats haven't been seen yet, so Seats and Review are no longer finished.
-        furthest = step
-        roles = Dictionary(uniqueKeysWithValues: draft.seats.map { ($0.id, draft.roleName($0)) })
-        roleDefaults = draft.seats.reduce(into: [:]) { $0[$1.id] = draft.roleDefault($1) }
+        if newTemplate, draft != nil { furthest = step }
     }
 
     // MARK: Start
@@ -235,11 +245,18 @@ final class NewRigStore {
         await loadRoles()
     }
 
-    /// Agent specs with a default profile, built-in first, by name.
-    private func loadRoles() async {
-        guard let entries = try? await client.agentSpecs() else { return }
-        roleLibrary = entries.compactMap { Role.load(agentSpec: URL(filePath: $0.sourcePath), summary: $0.summary) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    /// Agent specs with a default profile, by name.
+    func loadRoles() async {
+        rolesLoading = true
+        defer { rolesLoading = false }
+        do {
+            roleLibrary = try await client.agentSpecs()
+                .compactMap { Role.load(agentSpec: URL(filePath: $0.sourcePath), summary: $0.summary) }
+                .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            rolesError = nil
+        } catch {
+            rolesError = error.userMessage
+        }
     }
 
     /// The built-in template offered as a good first rig.
@@ -373,41 +390,46 @@ final class NewRigStore {
 
     func remove(_ id: RigDraft.Seat.ID) { undoable("Remove Seat") { draft?.remove(id) } }
 
-    /// A member id and pod for a new seat of `role`.
-    func suggestion(for role: Role) -> (member: String, pod: String) {
-        edgeRules.suggestion(for: role, taken: draft?.takenMembers ?? [])
+    /// Picks a row of Add Seat's role list: the usual name and pod, and the role's own runtime.
+    func choose(_ pick: AddSeatForm.Pick, in form: AddSeatForm) {
+        let taken = draft?.takenMembers ?? []
+        switch pick {
+        case .terminal:
+            let pod = draft?.pods.first ?? "dev"
+            form.choose(
+                pick, suggestion: (SeatName.unique("shell", taken: taken), pod), runtime: Runtime.terminal,
+                models: ModelChoices())
+        case .role(let role):
+            let suggestion = edgeRules.suggestion(for: role, taken: taken)
+            let seat = RigDraft.Seat.added(
+                pod: suggestion.pod, member: suggestion.member, role: role.folder, runtime: "")
+            let usual = draft?.roleDefault(seat).runtime ?? "claude-code"
+            let runtime = Runtime.offered.contains(usual) && usual != Runtime.terminal ? usual : "claude-code"
+            form.choose(pick, suggestion: suggestion, runtime: runtime, models: choices(for: runtime))
+        }
     }
 
-    /// What's wrong with a new seat's name or pod, or nil.
-    func addSeatProblem(member: String, pod: String) -> String? {
-        SeatName.problem(member, taken: draft?.takenMembers ?? []) ?? SeatName.podProblem(pod)
+    /// What stops Add Seat, for the footer.
+    func problem(adding form: AddSeatForm) -> String? { form.problem(taken: draft?.takenMembers ?? []) }
+
+    /// The links the form's seat would get, by its name ("this seat" while it has none); nil before a pick.
+    func links(adding form: AddSeatForm) -> [RigDraft.Edge]? {
+        guard form.pick != nil, let draft else { return nil }
+        guard let role = form.role else { return [] }
+        let member = form.member.isEmpty ? "this seat" : form.member
+        let seat = RigDraft.Seat.added(pod: form.pod, member: member, role: role.folder, runtime: form.runtime)
+        return edgeRules.edges(for: seat, in: draft)
     }
 
-    /// The edges a new seat would get, for Add Seat to show before adding it.
-    func edges(forNew role: Role, member: String, pod: String) -> [RigDraft.Edge] {
-        guard let draft else { return [] }
-        return edgeRules.edges(for: .added(pod: pod, member: member, role: role.folder, runtime: ""), in: draft)
-    }
-
-    /// Adds a seat with the edges its role has in the templates, and closes the Add Seat panel.
-    func addSeat(
-        role: Role, member: String, pod: String, runtime: String, model: String?, effort: String?
-    ) {
-        guard let current = draft else { return }
-        var seat = RigDraft.Seat.added(pod: pod, member: member, role: role.folder, runtime: runtime)
-        seat.model = model
-        seat.effort = effort
-        roles[seat.id] = role.name
-        roleDefaults[seat.id] = current.roleDefault(seat)
+    /// Adds the form's seat with the edges its role has in the templates, and closes the panel.
+    func add(_ form: AddSeatForm) {
+        guard problem(adding: form) == nil, let seat = form.seat, let current = draft else { return }
         undoable("Add Seat") { draft?.add(seat, edges: edgeRules.edges(for: seat, in: current)) }
-        addingSeat = false
-        announce("Added the \(member) seat")
+        adding = nil
+        announce("Added the \(seat.member) seat")
     }
 
-    var seatsProblem: String? {
-        if addingSeat { return "Add the seat or cancel it to continue." }
-        return draft?.seats.isEmpty == false ? nil : "Add at least one seat to continue."
-    }
+    var seatsProblem: String? { draft?.seats.isEmpty == false ? nil : "Add at least one seat to continue." }
 
     /// What stops `step` from moving on; nil for Review, which Launch Rig checks.
     func problem(at step: Step) -> String? {
@@ -420,7 +442,7 @@ final class NewRigStore {
 
     /// Back to any step, or forward to one reached before when every step on the way is complete.
     func canGo(to target: Step) -> Bool {
-        guard target != step, !isLaunching, !addingSeat, target.rawValue <= furthest.rawValue else { return false }
+        guard target != step, !isLaunching, adding == nil, target.rawValue <= furthest.rawValue else { return false }
         return target.rawValue < step.rawValue
             || Step.allCases[step.rawValue..<target.rawValue].allSatisfy { problem(at: $0) == nil }
     }
