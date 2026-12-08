@@ -9,6 +9,7 @@ struct NewRigSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.undoManager) private var undoManager
     @State private var confirmingDiscard = false
+    @State private var hoveredStep: NewRigStore.Step?
 
     /// The parent window's content size: the sheet never grows past it, so the footer stays on screen.
     @State private var room: CGSize?
@@ -57,18 +58,23 @@ struct NewRigSheet: View {
         return max(floor, min(ideal, room - 40))
     }
 
-    /// Finished steps go back when clicked; later ones wait for Continue, which checks each step's requirements.
+    /// Steps reached before are buttons; one ahead opens only when every step before it is complete.
     private var steps: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(NewRigStore.Step.allCases) { step in
-                if step.rawValue < model.step.rawValue, !model.isLaunching {
+                if model.canGo(to: step) {
                     Button {
-                        model.step = step
+                        model.go(to: step)
                     } label: {
                         stepLabel(step)
+                            .background(
+                                hoveredStep == step ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear),
+                                in: .rect(cornerRadius: 6))
                     }
                     .buttonStyle(.plain)
-                    .help("Back to \(step.title)")
+                    .pointerStyle(.link)
+                    .onHover { hoveredStep = $0 ? step : (hoveredStep == step ? nil : hoveredStep) }
+                    .help(step.rawValue < model.step.rawValue ? "Back to \(step.title)" : "Go to \(step.title)")
                 } else {
                     stepLabel(step)
                 }
@@ -83,7 +89,7 @@ struct NewRigSheet: View {
 
     private func stepLabel(_ step: NewRigStore.Step) -> some View {
         let current = step == model.step
-        let done = step.rawValue < model.step.rawValue
+        let done = step.rawValue < model.furthest.rawValue && !current
         return Label {
             Text(step.title).fontWeight(current ? .semibold : .regular)
         } icon: {
@@ -101,8 +107,7 @@ struct NewRigSheet: View {
 
     private var problem: String? {
         switch model.step {
-        case .start: model.startProblem
-        case .seats: model.seatsProblem
+        case .start, .seats: model.problem(at: model.step)
         case .review:
             model.preflight.map { preflight in
                 preflight.ready ? nil : NewRigStore.toFix(model.notes(preflight.errors).count)
@@ -143,12 +148,9 @@ struct NewRigSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.preflight?.ready != true || model.isLaunching)
             } else {
-                Button("Continue") {
-                    model.step = NewRigStore.Step(rawValue: model.step.rawValue + 1) ?? .review
-                    if model.step == .review { Task { await model.review() } }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(problem != nil)
+                Button("Continue") { model.go(to: NewRigStore.Step(rawValue: model.step.rawValue + 1) ?? .review) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(problem != nil)
             }
         }
         .font(.callout)

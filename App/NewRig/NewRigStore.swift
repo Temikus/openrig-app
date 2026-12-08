@@ -42,7 +42,11 @@ final class NewRigStore {
     static let noAnswer =
         "OpenRig couldn't check the spec. Check again, and if it still fails, see Settings › Connection."
 
-    var step = Step.start
+    var step = Step.start {
+        didSet { if step.rawValue > furthest.rawValue { furthest = step } }
+    }
+    /// The furthest step reached: the rail keeps earlier steps ticked when the person goes back.
+    private(set) var furthest = Step.start
     /// The project folder. Until the spec is saved, an untyped name follows it; after, the name is fixed.
     var folder: URL? {
         didSet {
@@ -159,6 +163,8 @@ final class NewRigStore {
         draft?.name = name
         draft?.cwd = folder?.path
         guard newTemplate, let draft else { return }
+        // New seats haven't been seen yet, so Seats and Review are no longer finished.
+        furthest = step
         roles = Dictionary(uniqueKeysWithValues: draft.seats.map { ($0.id, draft.roleName($0)) })
         roleDefaults = draft.seats.reduce(into: [:]) { $0[$1.id] = draft.roleDefault($1) }
     }
@@ -305,6 +311,28 @@ final class NewRigStore {
     func remove(_ id: RigDraft.Seat.ID) { undoable("Remove Seat") { draft?.remove(id) } }
 
     var seatsProblem: String? { draft?.seats.isEmpty == false ? nil : "A rig needs at least one seat." }
+
+    /// What stops `step` from moving on; nil for Review, which Launch Rig checks.
+    func problem(at step: Step) -> String? {
+        switch step {
+        case .start: startProblem
+        case .seats: seatsProblem
+        case .review: nil
+        }
+    }
+
+    /// Back to any step, or forward to one reached before when every step on the way is complete.
+    func canGo(to target: Step) -> Bool {
+        guard target != step, !isLaunching, target.rawValue <= furthest.rawValue else { return false }
+        return target.rawValue < step.rawValue
+            || Step.allCases[step.rawValue..<target.rawValue].allSatisfy { problem(at: $0) == nil }
+    }
+
+    /// Shows `target`; arriving at Review checks the spec again.
+    func go(to target: Step) {
+        step = target
+        if target == .review { Task { await review() } }
+    }
 
     // MARK: Review
 
