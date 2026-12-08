@@ -193,12 +193,21 @@ final class NewRigStore {
                 else { return nil }
                 return Template(entry: entry, draft: draft, path: path)
             }
-            // Built-in first, in the library's order, then the person's own.
-            .sorted { $0.entry.isBuiltin && !$1.entry.isBuiltin }
+            // The suggested first rig, then built-in in the library's order, then the person's own.
+            .sorted { Self.rank($0) < Self.rank($1) }
             loadError = templates.isEmpty ? "No rig specs in the library." : nil
         } catch {
             loadError = error.userMessage
         }
+    }
+
+    /// The built-in template offered as a good first rig.
+    static let suggested = "starter"
+
+    func isSuggested(_ template: Template) -> Bool { template.entry.isBuiltin && template.entry.name == Self.suggested }
+
+    private static func rank(_ template: Template) -> Int {
+        template.entry.isBuiltin ? (template.entry.name == suggested ? 0 : 1) : 2
     }
 
     /// The picked template's seats replace the draft's. Picking the template already picked changes nothing.
@@ -411,7 +420,10 @@ final class NewRigStore {
     /// The commands Launch runs, with full paths: a quoted "~" wouldn't expand if pasted into a shell.
     var commands: [String] {
         let plan = launchPlan ?? SpecLaunch(staged: destination.path, library: destination.path)
-        return plan.steps().map(\.userCommand)
+        return plan.steps().map { step in
+            guard case .addSpec = step, staged != nil else { return step.userCommand }
+            return step.userCommand + "   # a temporary copy"
+        }
     }
 
     var isLaunching: Bool { actions.isRunning(Self.actionKey) }

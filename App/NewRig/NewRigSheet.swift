@@ -120,7 +120,7 @@ struct NewRigSheet: View {
             } else if let problem {
                 Text(problem).foregroundStyle(model.step == .review ? .red : .secondary)
             } else if model.step == .start, let picked = model.picked {
-                Text("\(picked.entry.name) · \(seatCount(picked.draft.seats.count)) · you can change any seat next")
+                Text("\(picked.entry.name) · \(seatCount(picked.draft.seats.count))")
                     .foregroundStyle(.secondary)
             } else if model.step == .seats, let draft = model.draft {
                 Text(seatCount(draft.seats.count)).foregroundStyle(.secondary)
@@ -166,14 +166,14 @@ func seatCount(_ n: Int) -> String { n == 1 ? "1 seat" : "\(n) seats" }
 
 struct NewRigStart: View {
     @Bindable var model: NewRigStore
-    /// A different template, picked while the seats have edits: waits for "Start Over".
+    /// A different template, picked while the seats have edits: waits for "Switch Template".
     @State private var replacing: NewRigStore.Template?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("What will this rig work on?").font(.title2.bold())
-                Text("Pick the project folder, then a template. You can change every seat on the next step.")
+                Text("Pick the project folder, a name and a template.")
                     .foregroundStyle(.secondary)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -194,8 +194,6 @@ struct NewRigStart: View {
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }
-            Text("Templates are the rig specs OpenRig ships, plus ones you saved.")
-                .font(.caption).foregroundStyle(.secondary)
             if model.loading {
                 ProgressView("Reading the spec library…").frame(maxWidth: .infinity)
             } else if let error = model.loadError {
@@ -209,14 +207,17 @@ struct NewRigStart: View {
             } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], spacing: 12) {
                     ForEach(model.templates) { template in
-                        TemplateCard(template: template, picked: template.id == model.pickedID) { choose(template) }
-                            .disabled(model.isSaved && template.id != model.pickedID)
+                        TemplateCard(
+                            template: template, picked: template.id == model.pickedID,
+                            suggested: model.isSuggested(template)
+                        ) { choose(template) }
+                        .disabled(model.isSaved && template.id != model.pickedID)
                     }
                 }
             }
         }
         .confirmationDialog(
-            "Start over from \(replacing?.entry.name ?? "")?",
+            "Switch to the \(replacing?.entry.name ?? "") template?",
             isPresented: Binding {
                 replacing != nil
             } set: {
@@ -224,11 +225,13 @@ struct NewRigStart: View {
             },
             presenting: replacing
         ) { template in
-            Button("Start Over", role: .destructive) { model.pick(template) }
+            Button("Switch Template", role: .destructive) { model.pick(template) }
             Button("Keep Seats", role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: { template in
-            Text("The seat changes you made to \(model.picked?.entry.name ?? "the template") will be lost.")
+            Text(
+                "Your seat changes to \(model.picked?.entry.name ?? "the template") will be replaced. ⌘Z brings them back."
+            )
         }
     }
 
@@ -236,7 +239,7 @@ struct NewRigStart: View {
         HStack(alignment: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Project folder").font(.caption).foregroundStyle(.secondary)
-                Text(model.folder?.path(percentEncoded: false) ?? "None")
+                Text(model.folder?.path(percentEncoded: false) ?? "No folder chosen")
                     .font(.callout.monospaced())
                     .foregroundStyle(model.folder == nil ? .secondary : .primary)
                     .lineLimit(1)
@@ -246,7 +249,7 @@ struct NewRigStart: View {
                     .padding(.vertical, 4)
                     .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
                     .accessibilityLabel("Project folder")
-                    .accessibilityValue(model.folder?.path(percentEncoded: false) ?? "None")
+                    .accessibilityValue(model.folder?.path(percentEncoded: false) ?? "No folder chosen")
             }
             Button("Choose…") { model.chooseFolder() }
             VStack(alignment: .leading, spacing: 4) {
@@ -278,6 +281,8 @@ struct NewRigStart: View {
 struct TemplateCard: View {
     let template: NewRigStore.Template
     let picked: Bool
+    /// Marked as a good first rig.
+    var suggested = false
     let pick: () -> Void
     @Environment(\.appearsActive) private var appearsActive
 
@@ -301,7 +306,14 @@ struct TemplateCard: View {
                 Text(template.draft.seats.map(\.member).joined(separator: " · "))
                     .font(.caption)
                     .lineLimit(2)
-                Text(source).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text(source).foregroundStyle(.secondary)
+                    if suggested {
+                        Spacer()
+                        Label("Good first rig", systemImage: "star.fill").foregroundStyle(.tint)
+                    }
+                }
+                .font(.caption)
             }
             .padding(12)
             .frame(maxWidth: .infinity, minHeight: 150, alignment: .topLeading)
@@ -313,8 +325,11 @@ struct TemplateCard: View {
             .contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
+        .help(summary)
         .accessibilityLabel("\(template.entry.name), \(seatCount(template.draft.seats.count))")
-        .accessibilityValue("\(template.draft.seats.map(\.member).joined(separator: ", ")). \(source)")
+        .accessibilityValue(
+            "\(template.draft.seats.map(\.member).joined(separator: ", ")). \(source)\(suggested ? ". Good first rig" : "")"
+        )
         .accessibilityHint(summary)
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
@@ -355,9 +370,8 @@ struct NewRigSeats: View {
                 }
             }
             Text(
-                "Each runtime lists its own models: Claude Code's from claude --help, Codex's from its catalogue. "
-                    + "The first choice leaves the model out of the spec: the seat's role sets it, else the runtime's "
-                    + "default. Undo works for every change here."
+                "The first model choice follows the seat's role, or the runtime's default if the role names none. "
+                    + "Pick a model to set it for this rig. ⌘Z undoes any change."
             )
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -469,7 +483,7 @@ struct SeatRow: View {
     private var otherModel: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Model ID for \(seat.member)").font(.headline)
-            TextField("claude-opus-5-5", text: $typed)
+            TextField(placeholder, text: $typed)
                 .frame(width: 240)
                 .onSubmit(useTyped)
                 .accessibilityLabel("Model ID for \(seat.id)")
@@ -478,13 +492,19 @@ struct SeatRow: View {
             HStack {
                 Spacer()
                 Button("Cancel") { typing = false }
-                Button("Use", action: useTyped)
+                Button("Use Model", action: useTyped)
                     .keyboardShortcut(.defaultAction)
                     .disabled(ModelChoices.typed(typed) == nil)
             }
         }
         .frame(width: 260)
         .padding()
+    }
+
+    /// A full ID in the seat's runtime's style: Claude Code's list holds only aliases.
+    private var placeholder: String {
+        seat.runtime == "claude-code"
+            ? "claude-opus-5-5" : model.choices(for: seat.runtime).models.first?.id ?? "Model ID"
     }
 
     private func useTyped() {
@@ -551,7 +571,13 @@ struct NewRigReview: View {
             }
             checks
             VStack(alignment: .leading, spacing: 6) {
-                Text("Runs").font(.caption).foregroundStyle(.secondary)
+                Text(
+                    model.isSaved
+                        ? "\(model.name) is in your library. Launch Rig starts it with these seats."
+                        : "Launch Rig saves this rig to your library as \(model.name), then starts it."
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                Text("Launch Rig runs").font(.caption).foregroundStyle(.secondary)
                 Text(model.commands.joined(separator: "\n"))
                     .font(.callout.monospaced())
                     .textSelection(.enabled)
@@ -559,12 +585,6 @@ struct NewRigReview: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
                     .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
-                Text(
-                    model.isSaved
-                        ? "The spec is already in your library; Launch starts the rig from it, with these edits."
-                        : "The first saves the spec to your library; the second starts the rig from it."
-                )
-                .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -646,11 +666,9 @@ struct NewRigReview: View {
                         .help("Write the spec again and rerun the launch checks")
                 }
             }
-            Text(
-                "Checks come from rig up --plan on the spec as it will be saved, before anything starts."
-            )
-            .font(.caption).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            Text("OpenRig checked this rig without starting anything.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         } else {
             ProgressView("Checking the spec…").controlSize(.small)
         }
