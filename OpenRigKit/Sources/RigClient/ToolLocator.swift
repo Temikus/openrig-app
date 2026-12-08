@@ -68,11 +68,11 @@ import Synchronization
             do { try process.run() } catch { return nil }
 
             // The deadline covers the read too: a child ignoring SIGTERM, or a background job it left holding stdout,
-            // would otherwise keep the pipe open past it.
+            // would otherwise keep the pipe open past it. A cancelled caller stops it at once.
             let deadline = ContinuousClock.now + timeout
             while ContinuousClock.now < deadline {
                 if !process.isRunning, output.closed { return process.terminationStatus == 0 ? output.data : nil }
-                try? await Task.sleep(for: .milliseconds(10))
+                do { try await Task.sleep(for: .milliseconds(10)) } catch { break }
             }
             await stop(process)
             return nil
@@ -85,7 +85,10 @@ import Synchronization
             if process.isRunning {
                 process.terminate()
                 let grace = ContinuousClock.now + .milliseconds(200)
-                while process.isRunning, ContinuousClock.now < grace { try? await Task.sleep(for: .milliseconds(10)) }
+                // Cancelled, the sleep throws at once: skip the grace rather than spin.
+                while process.isRunning, ContinuousClock.now < grace {
+                    do { try await Task.sleep(for: .milliseconds(10)) } catch { break }
+                }
                 if process.isRunning { kill(pid, SIGKILL) }
             }
             _ = kill(-pid, SIGKILL)

@@ -82,6 +82,17 @@ import Testing
         #expect(took < .seconds(2), "took \(took)")
     }
 
+    /// A lookup whose task is cancelled (another tool picked) ends now, so its late answer can't land.
+    @Test func aCancelledLookupStopsAtOnce() async throws {
+        let tool = try script("late-\(UUID().uuidString)", "sleep 4\necho late")
+        let start = ContinuousClock.now
+        let lookup = Task { await ToolLocator.output(of: tool, arguments: [], timeout: .seconds(10)) }
+        try await Task.sleep(for: .milliseconds(200))
+        lookup.cancel()
+        #expect(await lookup.value == nil)
+        #expect(ContinuousClock.now - start < .seconds(2))
+    }
+
     @Test func versionOfAMissingToolIsNil() async {
         #expect(await ToolLocator.version(of: dir.appending(path: "nope")) == nil)
     }
