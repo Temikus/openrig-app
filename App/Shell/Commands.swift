@@ -81,7 +81,8 @@ struct OpenRigCommands: Commands {
                 if let window { window.newRig() } else { store.showNewRig() }
             }
             .keyboardShortcut("n", modifiers: [.command, .shift])
-            .disabled(!store.isUp || store.newRig != nil)
+            // With no main window there is nothing to show the sheet over.
+            .disabled(!store.isUp || store.newRig != nil || (window == nil && store.frontWindow == nil))
             Button("Start Rig") {
                 if let rig = store.selectedRig { Task { await store.startRig(rig) } }
             }
