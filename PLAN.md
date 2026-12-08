@@ -690,3 +690,14 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - a second New Rig refusing the name.
   - The rig and the spec were then deleted.
 - **Not seen:** real clicks and keys, the folder panel, and a launch with claude-code or codex seats (never in a test).
+- **Design review fixes (2026-12-09):**
+  - Clicking the picked template does nothing. Another template, with seat edits, asks "Start over from <template>?" first.
+  - Cancel and Esc ask "Discard the <name> rig?" when there is work to lose: a chosen folder, a name the folder doesn't suggest, or seat edits (`NewRigWork`, `RigDraft.hasSeatEdits`, tested). Cancel is disabled while launching.
+  - Every draft edit (template, runtime, model, effort, typed model ID, remove) is on Edit › Undo, named ("Undo Remove Seat"). Undo shows the step it changes. The sheet's undo items go when it closes or the spec is saved.
+  - The remove × has a 22 pt target; right-clicking a seat's name or role offers Remove Seat.
+  - The model pop-up's first item reads "Opus (role's model)", else "Claude Code default", or "No model" on stub and terminal.
+  - Finished steps in the rail are buttons back to them, with a checkmark; later steps wait for Continue.
+  - A taken or invalid rig name shows in red under the field. A failed check says what to do, keeps OpenRig's words as a tooltip, and Review offers Check Again. A failed template load offers Try Again.
+  - VoiceOver hears the preflight result, and each template card's seats, source and summary.
+  - The sheet opens only over the window that asked (`newRigWindow`); one New Rig at a time, app-wide.
+  - Copy shows "Copied" for 1.5 s; the picked card's ring greys in an inactive window; the sidebar button reads "New Rig…".
