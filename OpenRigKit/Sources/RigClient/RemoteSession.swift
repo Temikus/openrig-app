@@ -19,11 +19,11 @@ public final class RemoteSession {
     public var pendingCode: PairingCode?
     /// Replaces the status after each real check, keeping what was read. For headless captures.
     public var statusOverride: RemoteStatus?
-    /// Half-made answers by ask, kept while the person moves around. Memory only.
+    /// Half-made answers by decision, kept while the person moves around. Memory only.
     public private(set) var drafts = AppAnswerDrafts()
-    /// Asks being sent now.
+    /// Decisions being sent now.
     public private(set) var sending: Set<String> = []
-    /// What was sent on each ask and what the daemon said, by ask id. The ask leaves the list; this stays.
+    /// What was sent on each decision and what the daemon said, by decision id. The decision leaves the list; this stays.
     public private(set) var sent: [String: SentAnswer] = [:]
 
     private let store: any PairingStore
@@ -36,7 +36,7 @@ public final class RemoteSession {
     private var eventStream: Task<Void, Never>?
     /// Outbox entries being sent now, so a check doesn't resend them alongside.
     private var inFlight: Set<String> = []
-    /// Asks whose unconfirmed answer just landed with more of the draft still to send.
+    /// Decisions whose unconfirmed answer just landed with more of the draft still to send.
     private var continuing: Set<String> = []
     private let deskFor: @Sendable (RemoteEndpoint, PairingCode) -> RelayDeskClient?
     /// The endpoint `desk` was made for, so a check keeps the same client (and its open channel).
@@ -73,7 +73,7 @@ public final class RemoteSession {
     }
 
     /// Everything Needs you lists, or nil when a state screen takes its place.
-    public var needsYouList: NeedsYouList? { shownRequests.map { NeedsYouList(asks: $0, relay: relayNeeds) } }
+    public var needsYouList: NeedsYouList? { shownRequests.map { NeedsYouList(decisions: $0, relay: relayNeeds) } }
 
     public var macName: String { pairing?.code.name ?? "Your Mac" }
 
@@ -83,7 +83,7 @@ public final class RemoteSession {
         return pairing.flatMap { RemoteEndpoint.all(in: $0.code).first?.description }
     }
 
-    /// The asks Needs you lists, or nil when a state screen takes its place. A list read before the Mac went out of
+    /// The decisions Needs you lists, or nil when a state screen takes its place. A list read before the Mac went out of
     /// reach stays, marked with `lastReached`.
     public var shownRequests: [AppRequest]? {
         switch status {
@@ -294,14 +294,14 @@ public final class RemoteSession {
 
     public func setDraft(_ draft: AppAnswerDraft, for request: AppRequest) { drafts.set(draft, for: request.id) }
 
-    /// Drops an ask's record, so its question screen shows the questions again.
+    /// Drops a decision's record, so its question screen shows the questions again.
     public func forgetSent(_ id: String) { sent[id] = nil }
 
     /// Sends the draft: one submission per open question, in order, each at the revision the last receipt gave. A
     /// typed reply is one submission. Each is saved before it's sent, so an uncertain end can be resent unchanged.
     public func send(_ request: AppRequest) async { await send(request, after: []) }
 
-    /// `earlier`: lines already sent on this ask, when an unconfirmed answer has landed and the rest now follows.
+    /// `earlier`: lines already sent on this decision, when an unconfirmed answer has landed and the rest now follows.
     private func send(_ request: AppRequest, after earlier: [SentAnswer.Line]) async {
         guard !sending.contains(request.id), let client, let pairing,
             let submissions = draft(for: request).submissions(for: request), var revision = request.decisionRevision
@@ -377,7 +377,7 @@ public final class RemoteSession {
     }
 
     /// Sends again, with the same id and bytes, what an earlier attempt couldn't confirm. An entry from another
-    /// pairing is dropped unsent. An ask's record follows; if its answer landed with more to send, the rest goes
+    /// pairing is dropped unsent. A decision's record follows; if its answer landed with more to send, the rest goes
     /// after a fresh read (`refresh`).
     private func resendPending(with client: AppClient) async {
         guard let pending = try? outbox.load(), let credential = pairing?.code.credentialID else { return }
@@ -407,7 +407,7 @@ public final class RemoteSession {
         }
     }
 
-    /// After a fresh read, sends the rest of each ask whose unconfirmed answer just landed.
+    /// After a fresh read, sends the rest of each decision whose unconfirmed answer just landed.
     private func continueChains() async {
         let ids = continuing
         continuing = []
@@ -432,20 +432,20 @@ public final class RemoteSession {
     }
 }
 
-/// A record of what the phone sent on one ask and what the daemon said.
+/// A record of what the phone sent on one decision and what the daemon said.
 public struct SentAnswer: Sendable, Equatable {
     public enum Outcome: Sendable, Equatable {
         /// Returned to the asker as a new row.
         case returned
-        /// Saved on the ask, which still waits: no agent could read it yet. Nothing needs sending again.
+        /// Saved on the decision, which still waits: no agent could read it yet. Nothing needs sending again.
         case kept(message: String?)
         /// Someone answered first. Nothing new was sent.
         case alreadyAnswered
-        /// Some answers went in, but the ask still has open questions.
+        /// Some answers went in, but the decision still has open questions.
         case stillOpen
-        /// The ask changed before the answers went in. It needs a fresh look.
+        /// The decision changed before the answers went in. It needs a fresh look.
         case changed
-        /// The ask's content was erased.
+        /// The decision's content was erased.
         case erased
         /// Not confirmed. The phone resends the same answer on each check until it is.
         case notFinished

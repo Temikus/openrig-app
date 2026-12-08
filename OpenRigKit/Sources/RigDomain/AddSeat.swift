@@ -1,8 +1,9 @@
 import Foundation
+import Observation
 import Yams
 
 /// A role a seat can take: an agent spec OpenRig knows, with a `default` profile for a new seat to use.
-public struct Role: Sendable, Equatable, Identifiable {
+public struct Role: Sendable, Hashable, Identifiable {
     public var name: String
     public var summary: String
     /// The agent spec's folder, as an added seat's `path:` ref names it.
@@ -103,6 +104,82 @@ public struct EdgeRules: Sendable, Equatable {
     }
 }
 
+/// Add Seat's fields while its panel shows. New Rig holds it, so the sheet's footer can show its problem and add it.
+@Observable
+public final class AddSeatForm {
+    /// A row of the role list: Terminal, pinned first, or a role from the library.
+    public enum Pick: Hashable {
+        case terminal
+        case role(Role)
+    }
+
+    public var search = ""
+    public private(set) var pick: Pick?
+    public var member = ""
+    public var pod = ""
+    public private(set) var runtime = "claude-code"
+    public private(set) var model: String?
+    /// "Other…": `typedModel` instead of `model`.
+    public var typesModel = false
+    public var typedModel = ""
+    public var effort: String?
+    /// The name and pod last filled in: a later pick replaces them only while the person hasn't typed over them.
+    @ObservationIgnored private var suggested: (member: String, pod: String)?
+
+    public init() {}
+
+    public var role: Role? {
+        if case .role(let role) = pick { role } else { nil }
+    }
+
+    public var isTerminal: Bool { pick == .terminal }
+    /// A terminal or stub seat runs no model.
+    public var runsAgent: Bool { pick != nil && !isTerminal && runtime != "stub" }
+
+    /// Picks a row: the suggested name and pod fill fields that are blank or still hold the last suggestion.
+    public func choose(_ pick: Pick, suggestion: (member: String, pod: String), runtime: String, models: ModelChoices) {
+        self.pick = pick
+        if member.isEmpty || member == suggested?.member { member = suggestion.member }
+        if pod.isEmpty || pod == suggested?.pod { pod = suggestion.pod }
+        suggested = suggestion
+        setRuntime(runtime, models: models)
+    }
+
+    /// Keeps the model and effort only when the new runtime lists them.
+    public func setRuntime(_ new: String, models: ModelChoices) {
+        runtime = new
+        if let id = model, !models.models.contains(where: { $0.id == id }) { model = nil }
+        if let level = effort, !models.efforts(for: model).contains(level) { effort = nil }
+    }
+
+    /// Drops an effort the new model doesn't accept.
+    public func setModel(_ id: String?, models: ModelChoices) {
+        model = id
+        typesModel = false
+        if let level = effort, !models.efforts(for: id).contains(level) { effort = nil }
+    }
+
+    /// What stops Add Seat, or nil. `taken` is the rig's member ids.
+    public func problem(taken: Set<String>) -> String? {
+        guard pick != nil else { return "Pick the role this seat plays, or Terminal." }
+        if runsAgent, typesModel, ModelChoices.typed(typedModel) == nil { return "Type a model ID, or pick a model." }
+        return SeatName.problem(member, taken: taken) ?? SeatName.podProblem(pod)
+    }
+
+    /// The seat the fields make, or nil before a pick.
+    public var seat: RigDraft.Seat? {
+        switch pick {
+        case nil: return nil
+        case .terminal: return .terminal(pod: pod, member: member)
+        case .role(let role):
+            var seat = RigDraft.Seat.added(pod: pod, member: member, role: role.folder, runtime: runtime)
+            seat.model = runsAgent ? (typesModel ? ModelChoices.typed(typedModel) : model) : nil
+            seat.effort = runsAgent ? effort : nil
+            return seat
+        }
+    }
+}
+
 public enum SeatName {
     /// "Independent reviewer" → "independent-reviewer": what a member id may hold.
     public static func from(_ text: String) -> String {
@@ -122,18 +199,36 @@ public enum SeatName {
     public static func problem(_ id: String, taken: Set<String>) -> String? {
         if id.isEmpty { return "Name the seat." }
         if id.wholeMatch(of: /[a-z0-9][a-z0-9_-]*/) == nil {
-            return "A seat name uses lower-case letters, digits, - and _."
+            return "Use lower-case letters, digits, - and _ in a seat name, starting with a letter or digit."
         }
-        if taken.contains(id) { return "This rig already has a seat named \(id)." }
+        if taken.contains(id) { return "This rig already has a seat named \(id). Choose another name." }
         return nil
     }
 
     public static func podProblem(_ pod: String) -> String? {
         if pod.isEmpty { return "Name the pod." }
         if pod.wholeMatch(of: /[a-z0-9][a-z0-9_-]*/) == nil {
-            return "A pod name uses lower-case letters, digits, - and _."
+            return "Use lower-case letters, digits, - and _ in a pod name, starting with a letter or digit."
         }
         return nil
+    }
+}
+
+extension RigDraft.Edge {
+    /// The edge in plain words, by seat name: "lead hands work to build".
+    public var plainWords: String {
+        let from = String(from.drop { $0 != "." }.dropFirst())
+        let to = String(to.drop { $0 != "." }.dropFirst())
+        let verb =
+            switch kind {
+            case "delegates_to": "hands work to"
+            case "escalates_to": "takes problems to"
+            case "can_observe": "can watch"
+            case "collaborates_with": "works with"
+            case "spawned_by": "is started by"
+            default: kind.replacingOccurrences(of: "_", with: " ")
+            }
+        return "\(from.isEmpty ? self.from : from) \(verb) \(to.isEmpty ? self.to : to)"
     }
 }
 

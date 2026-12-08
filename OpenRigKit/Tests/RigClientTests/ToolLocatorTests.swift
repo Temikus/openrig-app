@@ -54,6 +54,45 @@ import Testing
         #expect(await ToolLocator.version(of: node) == "v22.11.0")
     }
 
+    /// A script with `body`, run as a tool.
+    func script(_ name: String, _ body: String) throws -> URL {
+        let url = dir.appending(path: name)
+        try Data("#!/bin/sh\n\(body)\n".utf8).write(to: url)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return url
+    }
+
+    @Test func outputIsWhatTheToolPrints() async throws {
+        let tool = try script("hi", "echo hi")
+        #expect(await ToolLocator.output(of: tool, arguments: []) == Data("hi\n".utf8))
+    }
+
+    /// The deadline holds while reading: a tool that ignores SIGTERM, or one that exits leaving a job holding
+    /// stdout open, gives nil soon after it instead of blocking until the pipe closes.
+    @Test(arguments: [
+        "trap '' TERM\necho hi\nsleep 4",
+        "sleep 4 &\necho hi",
+    ])
+    func aToolStillHoldingStdoutAtTheDeadlineIsNil(body: String) async throws {
+        let tool = try script("slow-\(UUID().uuidString)", body)
+        let start = ContinuousClock.now
+        let got = await ToolLocator.output(of: tool, arguments: [], timeout: .milliseconds(300))
+        let took = ContinuousClock.now - start
+        #expect(got == nil)
+        #expect(took < .seconds(2), "took \(took)")
+    }
+
+    /// A lookup whose task is cancelled (another tool picked) ends now, so its late answer can't land.
+    @Test func aCancelledLookupStopsAtOnce() async throws {
+        let tool = try script("late-\(UUID().uuidString)", "sleep 4\necho late")
+        let start = ContinuousClock.now
+        let lookup = Task { await ToolLocator.output(of: tool, arguments: [], timeout: .seconds(10)) }
+        try await Task.sleep(for: .milliseconds(200))
+        lookup.cancel()
+        #expect(await lookup.value == nil)
+        #expect(ContinuousClock.now - start < .seconds(2))
+    }
+
     @Test func versionOfAMissingToolIsNil() async {
         #expect(await ToolLocator.version(of: dir.appending(path: "nope")) == nil)
     }

@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 // Mac only: it runs tools with Process.
 #if os(macOS)
@@ -62,17 +63,52 @@ import Foundation
             process.standardOutput = out
             process.standardError = FileHandle.nullDevice
             process.standardInput = FileHandle.nullDevice
+            let output = PipeOutput(reading: out)
+            defer { out.fileHandleForReading.readabilityHandler = nil }
             do { try process.run() } catch { return nil }
 
-            let watchdog = Task {
-                try await Task.sleep(for: timeout)
-                if process.isRunning { process.terminate() }
+            // The deadline covers the read too: a child ignoring SIGTERM, or a background job it left holding stdout,
+            // would otherwise keep the pipe open past it. A cancelled caller stops it at once.
+            let deadline = ContinuousClock.now + timeout
+            while ContinuousClock.now < deadline {
+                if !process.isRunning, output.closed { return process.terminationStatus == 0 ? output.data : nil }
+                do { try await Task.sleep(for: .milliseconds(10)) } catch { break }
             }
-            let data = await Task.detached { out.fileHandleForReading.readDataToEndOfFile() }.value
-            watchdog.cancel()
-            // Output closed, so the child is exiting; poll rather than block a cooperative thread on waitUntilExit.
-            while process.isRunning { try? await Task.sleep(for: .milliseconds(10)) }
-            return process.terminationStatus == 0 ? data : nil
+            await stop(process)
+            return nil
+        }
+
+        /// SIGTERM, then SIGKILL after a short grace. `Process` starts the child in its own process group, so
+        /// whatever it started goes too.
+        static func stop(_ process: Process) async {
+            let pid = process.processIdentifier
+            if process.isRunning {
+                process.terminate()
+                let grace = ContinuousClock.now + .milliseconds(200)
+                // Cancelled, the sleep throws at once: skip the grace rather than spin.
+                while process.isRunning, ContinuousClock.now < grace {
+                    do { try await Task.sleep(for: .milliseconds(10)) } catch { break }
+                }
+                if process.isRunning { kill(pid, SIGKILL) }
+            }
+            _ = kill(-pid, SIGKILL)
+        }
+    }
+
+    /// A child's stdout, gathered as it arrives, so a reader can stop at a deadline instead of waiting for the pipe
+    /// to close. The caller clears the pipe's readability handler when done.
+    final class PipeOutput: Sendable {
+        private let state = Mutex<(data: Data, closed: Bool)>((Data(), false))
+        var data: Data { state.withLock { $0.data } }
+        var text: String { String(decoding: data, as: UTF8.self) }
+        var closed: Bool { state.withLock { $0.closed } }
+
+        init(reading pipe: Pipe) {
+            pipe.fileHandleForReading.readabilityHandler = { [self] handle in
+                let chunk = handle.availableData
+                state.withLock { if chunk.isEmpty { $0.closed = true } else { $0.data.append(chunk) } }
+                if chunk.isEmpty { handle.readabilityHandler = nil }
+            }
         }
     }
 #endif

@@ -1,6 +1,6 @@
 import RigModel
 
-/// The person's answers to an ask's questions, sent with the daemon's `answer` verb.
+/// The person's answers to a decision's questions, sent with the daemon's `answer` verb.
 public struct QuestionAnswers: Sendable, Equatable {
     /// Question id → the option picked.
     public var picks: [String: String] = [:]
@@ -21,7 +21,7 @@ public struct QuestionAnswers: Sendable, Equatable {
     }
 
     /// Choices first: each is recorded on the row, and the one that completes the set returns them to the asker and
-    /// closes the ask. Any "Other…" words go last in one call; the daemon files them under the first question still
+    /// closes the decision. Any "Other…" words go last in one call; the daemon files them under the first question still
     /// unanswered, returns everything and closes. Questions the row already records (an earlier, interrupted send)
     /// aren't sent again.
     public func calls(for item: QItem) -> [AskAnswer] {

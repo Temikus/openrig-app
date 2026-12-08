@@ -43,6 +43,11 @@ public enum RigAction: Sendable, Equatable {
     case launchSpec(path: String)
     /// Stops every seat. The CLI snapshots first anyway; `--snapshot` makes that explicit.
     case rigDown(rig: String)
+    /// Hides a stopped rig from the rig list and keeps all its data; `rig unarchive` brings it back. No `--force`:
+    /// the app archives only stopped rigs.
+    case rigArchive(rig: String)
+    /// Removes a stopped rig's record, so Start Rig can't bring it back. `--yes` because the app has already asked.
+    case rigDelete(rig: String)
     /// Launches one seat of a running rig, resuming it. Seats already running are left alone.
     case launchSeat(rig: String, logicalId: String)
     /// Starts one seat with a blank conversation. Sibling seats stay attached.
@@ -90,6 +95,10 @@ public enum RigAction: Sendable, Equatable {
             args = ["up", path, "--yes"]
         case .rigDown(let rig):
             args = ["down", rig, "--snapshot", "--yes"]
+        case .rigArchive(let rig):
+            args = ["archive", rig]
+        case .rigDelete(let rig):
+            args = ["down", rig, "--delete", "--yes"]
         case .launchSeat(let rig, let logicalId):
             args = ["launch", rig, logicalId]
         case .freshSeat(let session, let reason):
@@ -238,9 +247,10 @@ func shellQuote(_ s: String) -> String {
     }
 #endif
 
-/// Where New Rig writes the spec it preflights, and the commands that launch it. Before the first save that is a
-/// staged folder, which `rig specs add` copies into the library unchanged. After a save (when `rig up` then failed)
-/// it is the saved folder itself, so a retry launches the edits that were just checked, not the earlier ones.
+/// Where New Rig checks the spec, and the commands that launch it. Every check runs on a staged folder, so the
+/// library changes only at Launch. The first launch adds that folder with `rig specs add`. After a save (when `rig up`
+/// then failed), Launch writes the checked rig.yaml over the saved one before `rig up`, so a retry launches what was
+/// just checked, and closing without launching leaves the saved spec as it was.
 public struct SpecLaunch: Sendable, Equatable {
     public var staged: String
     /// The library folder `rig specs add` made, once it has.
@@ -254,11 +264,24 @@ public struct SpecLaunch: Sendable, Equatable {
         self.library = library
     }
 
-    /// The folder whose rig.yaml preflight checks and Launch runs.
-    public var checked: String { saved ?? staged }
+    /// The folder whose rig.yaml preflight checks.
+    public var checked: String { staged }
+
+    /// After a save: the checked rig.yaml, and the saved one Launch replaces with it before `rig up`.
+    public var update: (from: String, to: String)? { saved.map { (staged + "/rig.yaml", $0 + "/rig.yaml") } }
 
     public func steps() -> [RigAction] {
         let up = RigAction.launchSpec(path: (saved ?? library) + "/rig.yaml")
         return saved == nil ? [.addSpec(folder: staged), up] : [up]
+    }
+
+    /// The launch as shell commands, for showing. The staged folder is temporary, so its line says so.
+    public func userCommands() -> [String] {
+        let update = update.map { "cp \(shellQuote($0.from)) \(shellQuote($0.to))   # the checked copy" }
+        return [update].compactMap { $0 }
+            + steps().map { step in
+                if case .addSpec = step { return step.userCommand + "   # a temporary copy" }
+                return step.userCommand
+            }
     }
 }

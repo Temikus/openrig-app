@@ -4,7 +4,7 @@ import Testing
 
 @testable import RigDomain
 
-/// The daemon files a reply to the whole ask under the first open question (queue-repository.js `placeTypedReply`).
+/// The daemon files a reply to the whole decision under the first open question (queue-repository.js `placeTypedReply`).
 /// Shown under that question, it read as answering only that one, and the other questions vanished (#8).
 @Suite struct AnswersTests {
     let builds = HumanQuestion(
@@ -28,7 +28,7 @@ import Testing
             answers.replies == [
                 .init(
                     text: "Hold both until Monday.", filedUnder: "builds", covers: [builds, review, ship],
-                    caption: "Typed reply, for the whole ask")
+                    caption: "Typed reply, for every question")
             ])
         #expect(answers.answered.isEmpty)
         #expect(answers.reply(covering: "builds") != nil)
@@ -68,24 +68,24 @@ import Testing
         #expect(RecordedAnswers(row([:])).isEmpty)
     }
 
-    /// While the ask is pending, the other questions still wait for picks, so the reply covers only its own question.
-    @Test func onAPendingAskTheReplyCoversOnlyItsQuestion() {
+    /// While the decision is pending, the other questions still wait for picks, so the reply covers only its own question.
+    @Test func onAPendingDecisionTheReplyCoversOnlyItsQuestion() {
         let answers = RecordedAnswers(
             row([builds, review, ship], ["builds": .typedReply("Hold everything.")], state: .pending))
         #expect(answers.replies.map(\.covers) == [[builds]])
         #expect(answers.replies.map(\.caption) == ["Typed reply, for: “Which builds start now?”"])
         #expect(answers.reply(covering: "builds") != nil)
         let one = RecordedAnswers(row([ship], ["ship": .typedReply("Not this week.")], state: .pending))
-        #expect(one.replies.map(\.caption) == ["Typed reply, for the whole ask"])
+        #expect(one.replies.map(\.caption) == ["Typed reply, for every question"])
     }
 
-    /// The daemon takes picks only while an ask is pending. A parked decision answered in words moves to in progress
-    /// with the reply filed (mission-control-write-contract.js, `recordParkedTypedReply`): it answered the whole ask.
+    /// The daemon takes picks only while a decision is pending. A parked decision answered in words moves to in progress
+    /// with the reply filed (mission-control-write-contract.js, `recordParkedTypedReply`): it answered the whole decision.
     @Test func pastPendingTheReplyIsForTheWholeAsk() {
         for state in [QItemState.inProgress, .blocked] {
             let answers = RecordedAnswers(
                 row([builds, review, ship], ["builds": .typedReply("Hold everything.")], state: state))
-            #expect(answers.replies.map(\.caption) == ["Typed reply, for the whole ask"])
+            #expect(answers.replies.map(\.caption) == ["Typed reply, for every question"])
             #expect(answers.reply(covering: "ship")?.filedUnder == "builds", "For You shows no picker for it")
         }
     }
@@ -98,7 +98,7 @@ import Testing
 
     @Test func aReplyOnAOneQuestionAskIsForTheWholeAsk() {
         let answers = RecordedAnswers(row([ship], ["ship": .typedReply("Not this week.")]))
-        #expect(answers.replies.map(\.caption) == ["Typed reply, for the whole ask"])
+        #expect(answers.replies.map(\.caption) == ["Typed reply, for every question"])
         #expect(answers.answered.isEmpty)
     }
 

@@ -21,12 +21,6 @@ import Synchronization
         }
 
         /// Output gathered as it arrives, so nothing blocks on the pipe closing.
-        private final class Output: Sendable {
-            let state = Mutex<(data: Data, closed: Bool)>((Data(), false))
-            var text: String { String(decoding: state.withLock { $0.data }, as: UTF8.self) }
-            var closed: Bool { state.withLock { $0.closed } }
-        }
-
         /// Runs `shell -ilc` and reads its PATH. Interactive as well as login: nvm usually loads from `.zshrc`, which a
         /// login-only zsh skips. Nil when the shell fails, prints no PATH or hasn't finished within `timeout`.
         ///
@@ -44,14 +38,7 @@ import Synchronization
             process.standardOutput = out
             process.standardError = FileHandle.nullDevice
             process.standardInput = FileHandle.nullDevice
-            let output = Output()
-            out.fileHandleForReading.readabilityHandler = { handle in
-                let chunk = handle.availableData
-                output.state.withLock { state in
-                    if chunk.isEmpty { state.closed = true } else { state.data.append(chunk) }
-                }
-                if chunk.isEmpty { handle.readabilityHandler = nil }
-            }
+            let output = PipeOutput(reading: out)
             defer { out.fileHandleForReading.readabilityHandler = nil }
             do { try process.run() } catch { return nil }
 

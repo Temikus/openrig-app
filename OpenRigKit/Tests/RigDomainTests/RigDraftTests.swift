@@ -120,6 +120,33 @@ import Yams
         #expect(edges == ["orch.lead>dev.build"])
     }
 
+    @Test func seatEditsAreTheSeatsAgainstTheTemplates() throws {
+        var draft = try draft()
+        draft.name = "payments"
+        draft.cwd = "/tmp/payments"
+        #expect(!draft.hasSeatEdits, "the name and folder aren't seat edits")
+        draft.seats[1].model = "sonnet"
+        #expect(draft.hasSeatEdits)
+        draft.seats[1].model = "opus"
+        #expect(!draft.hasSeatEdits, "changed back")
+        draft.remove("dev.qa")
+        #expect(draft.hasSeatEdits)
+    }
+
+    @Test func closingLosesAChosenFolderATypedNameOrASeatEdit() throws {
+        let lose = { NewRigWork.wouldLose(folder: $0, startFolder: $1, name: $2, draft: $3) }
+        #expect(!lose(nil, nil, "", nil), "a fresh sheet")
+        #expect(!lose(nil, nil, "", try draft()), "only a template picked")
+        #expect(lose("/Users/a/Payments Service", nil, "payments-service", nil), "a folder chosen")
+        #expect(lose(nil, nil, "payments", nil), "a name typed")
+        let start = "/Users/a/Payments Service"
+        #expect(!lose(start, start, "payments-service", try draft()), "opened with a folder, name as suggested")
+        #expect(lose(start, start, "payments", nil), "the suggested name changed")
+        var edited = try draft()
+        edited.seats[0].effort = "low"
+        #expect(lose(start, start, "payments-service", edited), "a seat changed")
+    }
+
     @Test func removingAPodsLastSeatRemovesThePod() throws {
         var draft = try draft()
         draft.remove("review.r1")
@@ -244,9 +271,9 @@ import Yams
             """
         let draft = try RigDraft(template: yaml, folder: root.path)
         #expect(draft.seats.map { draft.roleDefault($0).model } == ["sonnet", "opus-4-6", nil, nil])
-        // The label follows the seat's runtime (lead, 2026-11-26): a Claude Code role's model isn't Codex's.
-        let role = draft.roleDefault(draft.seats[0])
-        #expect(role.model(on: "claude-code") == "sonnet")
-        #expect(role.model(on: "codex") == nil)
+        // The role's model doesn't depend on the seat's runtime: OpenRig passes it on any runtime.
+        var moved = draft
+        moved.seats[0].runtime = "codex"
+        #expect(moved.roleDefault(moved.seats[0]).model == "sonnet")
     }
 }

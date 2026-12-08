@@ -43,7 +43,7 @@ public struct PreflightNote: Sendable, Equatable, Identifiable {
         "Models aren't checked until a seat starts. If your account can't use a model, that seat will say so when "
         + "it launches. Pick another model and restart it."
     static let noPolicy =
-        "No permission policy, so these seats start with the team default's allowances."
+        "These seats have no permission policy, so they start with OpenRig's baseline permissions."
 
     /// "review.r1: text" → ("review.r1", "text") when the prefix is one of the spec's seats.
     private static func split(_ message: String, ids: [String]) -> (String?, String) {
