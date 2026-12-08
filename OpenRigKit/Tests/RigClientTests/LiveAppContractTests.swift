@@ -6,7 +6,7 @@ import Testing
 
 /// The phone-app contract on the real daemon. Opt-in only, with the person's yes: it issues an app credential for
 /// OPENRIG_APP_ACTOR, reads, answers nothing, and revokes the credential before finishing. It reads the first open
-/// ask, and the ask OPENRIG_APP_REQUEST names (any of the person's asks, answered or not) with its result.
+/// decision, and the one OPENRIG_APP_REQUEST names (any of the person's decisions, answered or not) with its result.
 /// Run (the Command Line Tools have no Testing macros, so name Xcode):
 /// DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer OPENRIG_LIVE_APP=1 OPENRIG_APP_ACTOR=<person>@external \
 ///   OPENRIG_APP_REQUEST=<qitem id> swift test --package-path OpenRigKit --filter LiveAppContractTests
@@ -36,7 +36,7 @@ struct LiveAppContractTests {
             if let first = needs.requests.first {
                 #expect(try await app.request(id: first.id).id == first.id)
             } else {
-                print("LiveAppContractTests: no ask is open for \(actor), so no open request was read")
+                print("LiveAppContractTests: no decision is open for \(actor), so no open request was read")
             }
             if let named = env["OPENRIG_APP_REQUEST"], !named.isEmpty {
                 #expect(try await app.request(id: named).id == named)

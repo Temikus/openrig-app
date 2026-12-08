@@ -27,10 +27,6 @@ enum ViewMode: String, CaseIterable, Identifiable {
     }
 }
 
-enum RigOp: Equatable {
-    case starting, stopping
-}
-
 /// A command-line tool the app runs, and where to look for it when the shell's PATH doesn't have it.
 enum Tool: String {
     case rig, tmux, node
@@ -78,12 +74,15 @@ final class AppStore {
     private(set) var rig: RigStore?
     let selection = SelectionStore()
     let actions = ActionStore()
+    /// Needs You's Teach Rig: which rigs' seats lack the human-asks skill.
+    let teach = TeachStore()
     /// Who the app acts as: Settings' pick when the gateway still has that person, else `Human.address(in:)`.
     private(set) var me = Human.session
     /// The gateway's people, for Settings › General › Act as.
     private(set) var gateway: GatewayParticipants?
     var people: [String] { gateway?.participants.filter { $0.kind == "person" }.map(\.address) ?? [] }
-    /// Open rows addressed to the person on every rig. Read on the poll, and on events about such a row.
+    /// Open rows addressed to the person on every rig, and every rig's blocked rows (some held on the person). Read
+    /// on the poll, and on events about such a row.
     private var rowsForMe: [QItem] = []
     private let rowsForMeRefresh = GatedRefresh()
     /// Read for `rowsForMe`: one read per address, including `<id>@<rig>` for every rig.
@@ -237,9 +236,18 @@ final class AppStore {
     /// reopen event, which makes SwiftUI create a window.
     func showMainWindow() {
         NSApp.activate()
-        if !windowInFront, !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain && $0.frame.width >= 800 })
-        {
+        if let window = mainWindow {
+            window.makeKeyAndOrderFront(nil)
+        } else if !windowInFront {
             NSWorkspace.shared.open(Bundle.main.bundleURL)
+        }
+    }
+
+    /// The open main window. The Needs You window is as wide, so it's told apart by its scene id.
+    var mainWindow: NSWindow? {
+        NSApp.windows.first {
+            $0.isVisible && $0.canBecomeMain && $0.frame.width >= 800
+                && $0.identifier?.rawValue.hasPrefix(NeedsYouWindow.id) != true
         }
     }
 
@@ -286,6 +294,7 @@ final class AppStore {
         let found = await ShellPath.load()
         guard found != shellPath else { return }
         shellPath = found
+        newRig?.shellPath = found
         actions.use(cli())
         // A RigStore keeps the tmux it was made with; replace it only if the shell found a different one.
         if let id = selectedRigID, let rig, rig.terminals.tmux?.executable != tmux()?.executable {
@@ -382,12 +391,12 @@ final class AppStore {
         return [url.host(percentEncoded: false), url.port.map(String.init)].compactMap { $0 }.joined(separator: ":")
     }
 
-    /// Rigs with a `rig up` or `rig down` in flight. Kept here, not on RigStore, so it survives switching rigs.
+    /// Rigs with a start, stop, archive or delete in flight. Kept here, not on RigStore, so it survives switching rigs.
     private(set) var rigOps: [RigSummary.ID: RigOp] = [:]
     /// The ActionStore key for a rig's start or stop, so its result shows next to the control.
     static func rigKey(_ id: RigSummary.ID) -> String { "rig:\(id)" }
 
-    /// The last start or stop that failed, per rig, so the failure banner can name it and try it again.
+    /// The last rig op that failed or was refused, per rig, so the row and the failure banner can name it.
     private(set) var failedOps: [RigSummary.ID: RigOp] = [:]
     /// Rigs started from here that aren't fully up yet; "<rig> is up" is announced when they are.
     @ObservationIgnored private var awaitingUp: Set<RigSummary.ID> = []
@@ -403,6 +412,71 @@ final class AppStore {
         await run(.stopping, on: summary, .rigDown(rig: summary.name), success: "\(summary.name) stopped")
     }
 
+    /// `rig archive <rig>`, after the person confirmed. Only for a stopped rig; it leaves the list on the refresh.
+    func archiveRig(_ summary: RigSummary) async {
+        await remove(summary, .archiving, { .rigArchive(rig: $0) }, done: "archived")
+    }
+
+    /// `rig down <rig> --delete`, after the person confirmed. Only for a stopped rig.
+    func deleteRig(_ summary: RigSummary) async {
+        await remove(summary, .deleting, { .rigDelete(rig: $0) }, done: "deleted")
+    }
+
+    /// Whether Archive or Delete can run on a rig now: stopped, nothing in flight, daemon up.
+    func canRemove(_ summary: RigSummary) -> Bool {
+        isUp && isStopped(summary) && rigOps[summary.id] == nil
+    }
+
+    /// `action` gets the rig's name from the fresh read, so a rename since the confirmation can't target a stale name.
+    private func remove(_ asked: RigSummary, _ op: RigOp, _ action: (String) -> RigAction, done: String) async {
+        // The confirmation can outlive its check: a start from another window, or the daemon going away. Announced
+        // only: the key may hold that start's result, and the daemon banner already shows.
+        guard canRemove(asked) else {
+            let why = !isUp ? "the daemon isn't reachable" : "a start or stop is still running"
+            announce("Couldn't \(op.verb) \(asked.name): \(why). Try again.", urgent: true)
+            return
+        }
+        let key = Self.rigKey(asked.id)
+        // Held from before the fresh read until the end, so Start stays disabled everywhere: a `rig up` racing
+        // `rig down --delete` is what the fresh read guards against.
+        setOp(op, for: asked.id)
+        defer { setOp(nil, for: asked.id) }
+        // The rig as it is now, from a fresh read, not as it was when the menu opened: one started meanwhile
+        // must not be deleted, and `rig down --delete` would stop its seats first. refreshNow() updates isUp and
+        // the sidebar; the check uses its own read, because refreshNow() keeps the old list when its read fails.
+        await refreshNow()
+        // Refusals go through ActionStore like a failed command, so they show on the row and banner, not only in
+        // VoiceOver. A rig gone from the list, or the daemon down, has no row or banner to show one, so it's announced.
+        let summary: RigSummary
+        switch removalCheck(of: asked.id, fresh: try? await client.rigs(), daemonUp: isUp) {
+        case .proceed(let rig):
+            summary = rig
+        case .unreadable:
+            failedOps[asked.id] = op
+            actions.fail("Couldn't check \(asked.name) before trying to \(op.verb) it. Try again.", key: key)
+            return
+        case .running(let rig):
+            failedOps[asked.id] = op
+            actions.fail("\(rig.name) is running; stop it first", key: key)
+            return
+        case .gone:
+            announce("\(asked.name) is no longer in the rig list", urgent: true)
+            return
+        case .daemonDown:
+            announce("Couldn't \(op.verb) \(asked.name): the daemon isn't reachable. Try again.", urgent: true)
+            return
+        }
+        announce("\(op == .archiving ? "Archiving" : "Deleting") \(summary.name)")
+        // ActionStore announces the result, so it's heard after the row and its status line go.
+        let ok = await actions.perform(action(summary.name), key: key, success: "\(summary.name) \(done)")
+        failedOps[asked.id] = ok ? nil : op
+        // On success the refresh drops the rig and moves the selection off it if it was selected.
+        await refreshNow()
+        // The op is still held here, so noteLifecycleChanges kept the result. Drop it with the rig, or an unarchive
+        // would bring back "archived".
+        if !rigs.contains(where: { $0.id == asked.id }) { dismissFailure(asked.id) }
+    }
+
     private func run(_ op: RigOp, on summary: RigSummary, _ action: RigAction, success: String) async {
         guard rigOps[summary.id] == nil else { return }
         setOp(op, for: summary.id)
@@ -414,19 +488,32 @@ final class AppStore {
         await refreshNow()
     }
 
-    /// The New Rig sheet's state while it is open (Rig › New Rig…).
+    /// The New Rig sheet's state while it is open (Rig › New Rig…). One at a time, app-wide.
     var newRig: NewRigStore?
+    /// The main window showing the New Rig sheet; only that window presents it.
+    private(set) var newRigWindow: UUID?
+    /// The main window last in front, set by ContentView: New Rig opens there when no window asked.
+    var frontWindow: UUID?
 
-    /// Opens New Rig. `folder` fills the project folder (the DEBUG hook does, as the folder panel can't be scripted).
-    func showNewRig(folder: URL? = nil) {
-        let store = NewRigStore(
+    /// Opens New Rig over `window`, else the front main window. `folder` fills the project folder (the DEBUG hook
+    /// does, as the folder panel can't be scripted).
+    func showNewRig(folder: URL? = nil, window: UUID? = nil) {
+        guard newRig == nil, let window = window ?? frontWindow else { return }
+        newRigWindow = window
+        newRig = NewRigStore(
             client: client, actions: actions, openRigHome: locator.openRigHome,
-            existingRigs: Set(rigs.map(\.name)), shellPath: shellPath
+            existingRigs: Set(rigs.map(\.name)), shellPath: shellPath, folder: folder
         ) { [weak self] name in
             await self?.rigLaunched(name)
         }
-        store.folder = folder
-        newRig = store
+    }
+
+    /// A main window went away. A New Rig sheet over it goes too, so New Rig isn't blocked app-wide.
+    func windowClosed(_ window: UUID) {
+        if frontWindow == window { frontWindow = nil }
+        guard newRigWindow == window, let newRig else { return }
+        newRig.close()
+        self.newRig = nil
     }
 
     /// Selects a rig New Rig just started, once the rig list has it.
@@ -442,16 +529,16 @@ final class AppStore {
         }
     }
 
-    /// Retries the start or stop that failed.
+    /// Retries the start or stop that failed. An archive or delete is never retried without asking again.
     func retry(_ summary: RigSummary) async {
         switch failedOps[summary.id] {
         case .starting?: await startRig(summary)
         case .stopping?: await stopRig(summary)
-        case nil: break
+        case .archiving?, .deleting?, nil: break
         }
     }
 
-    /// Clears a failed start or stop and its message.
+    /// Clears a failed rig op and its message.
     func dismissFailure(_ id: RigSummary.ID) {
         failedOps[id] = nil
         actions.clear(Self.rigKey(id))
@@ -459,16 +546,20 @@ final class AppStore {
 
     /// After each rig list refresh: a start's "is up", and results that no longer describe the rig.
     private func noteLifecycleChanges(from old: [RigSummary]) {
-        for rig in rigs {
-            if awaitingUp.contains(rig.id), rig.nodeCount > 0, rig.runningCount == rig.nodeCount {
-                awaitingUp.remove(rig.id)
-                announce("\(rig.name) is up, \(rig.nodeCount) \(rig.nodeCount == 1 ? "seat" : "seats")")
+        for rig in rigs where awaitingUp.contains(rig.id) && rig.nodeCount > 0 && rig.runningCount == rig.nodeCount {
+            awaitingUp.remove(rig.id)
+            announce("\(rig.name) is up, \(rig.nodeCount) \(rig.nodeCount == 1 ? "seat" : "seats")")
+        }
+        var results: [RigSummary.ID: RigResult] = [:]
+        for id in Set(old.map(\.id)).union(rigs.map(\.id)).union(failedOps.keys) {
+            switch actions.status[Self.rigKey(id)] {
+            case .succeeded?: results[id] = .succeeded
+            case .failed?: results[id] = .failed(failedOps[id])
+            case .running?, nil: break
             }
-            // A success line outlives its moment once the rig changes state on its own (a crash, a CLI stop).
-            guard rigOps[rig.id] == nil, let before = old.first(where: { $0.id == rig.id }),
-                before.lifecycle != rig.lifecycle, case .succeeded? = actions.status[Self.rigKey(rig.id)]
-            else { continue }
-            actions.clear(Self.rigKey(rig.id))
+        }
+        for id in outdatedResults(old: old, new: rigs, inFlight: Set(rigOps.keys), results: results) {
+            dismissFailure(id)
         }
     }
 
@@ -503,7 +594,11 @@ final class AppStore {
         var place = EventPlace(type: event.type, payload: event.data)
         place.rigId = place.rigId ?? event.rigId
         let rig = rig
-        let mine = Set(rowsForMe.map(\.id))
+        // The rows the person sees, plus every row addressed to them, so one held on a qitem shows when it frees up.
+        // rowsForMe also holds every rig's blocked rows, and most are agents' chains.
+        let mine = Set(
+            (RigDomain.humanQueue(rowsForMe, me: me) + rowsForMe.filter { Human.isYou($0.destination, me: me) }).map(
+                \.id))
         let context = EventContext(
             rigID: rig?.rigID, rigName: rig?.rigName, seatIDs: Set(rig?.graph?.seats.map(\.id) ?? []),
             holdsRow: { rig?.item($0) != nil }, me: me, holdsRowForMe: mine.contains)
@@ -559,6 +654,8 @@ final class AppStore {
             let last = settings.reopenLastRig ? self.rigs.first { $0.name == settings.lastRigName } : nil
             selectedRigID = (last ?? self.rigs.first)?.id
             #if DEBUG
+                // Before the target opens, so the log sees Type mode start.
+                Task { await ResponderLog.run { self.rig?.terminals.typing ?? false } }
                 await openDebugTarget()
                 Task { await AccessibilityDump.run() }
             #endif
@@ -572,6 +669,7 @@ final class AppStore {
         let client = client
         let found = await withTaskGroup(of: [QItem]?.self) { group in
             for address in addresses { group.addTask { try? await client.openRows(to: address) } }
+            group.addTask { try? await client.blockedRows() }
             var all: [[QItem]?] = []
             for await rows in group { all.append(rows) }
             return all
@@ -582,15 +680,20 @@ final class AppStore {
         for row in found.compactMap(\.self).joined() where !rows.contains(where: { $0.id == row.id }) {
             rows.append(row)
         }
+        #if DEBUG
+            // OPENRIG_DEBUG_ASKS=<file>: made-up rows to the person (as `rig queue show --json` prints them), for the
+            // Needs You window and Teach Rig without creating a real ask.
+            rows = MadeUpRows.asks.merge(into: rows).rows
+        #endif
         rows.sort { $0.id < $1.id }
         if rows != rowsForMe { rowsForMe = rows }
     }
 
     /// What waits on the person in a rig, for its sidebar row. The selected rig counts its Needs-you list; another rig
-    /// counts rows addressed to the person plus the daemon's count of seats needing attention (prompts, which the
+    /// counts its rows waiting on the person plus the daemon's count of seats needing attention (prompts, which the
     /// app only polls for the selected rig).
     func waiting(in summary: RigSummary) -> Waiting {
-        if summary.id == selectedRigID, let rig { return RigDomain.waiting(rig.needsYou, me: me) }
+        if summary.id == selectedRigID, let rig { return RigDomain.waiting(rig.needsYou, me: me, rig: summary.name) }
         return RigDomain.waiting(
             inRig: summary.name, rowsForMe: rowsForMe, me: me, selected: rig?.rigName,
             attention: summary.attentionCount)
@@ -602,6 +705,33 @@ final class AppStore {
     /// Other rigs with seats needing the person (their prompts aren't polled), for Needs you's per-rig groups.
     var attentionElsewhere: [(rig: String, count: Int)] {
         rigs.filter { $0.id != selectedRigID && $0.attentionCount > 0 }.map { ($0.name, $0.attentionCount) }
+    }
+
+    /// Every rig's asks of the person, for the Needs You window. Rows from rigs the daemon no longer lists drop out.
+    var humanQueue: [QItem] {
+        let known = Set(rigs.map(\.name))
+        return RigDomain.humanQueue(rowsForMe, me: me).filter {
+            rigName(ofSession: askedBy($0, me: me)).map(known.contains) ?? false
+        }
+    }
+
+    /// The store for the rig an ask came from: the selected rig's own, else a new one the caller refreshes.
+    func rigStore(named name: String) -> RigStore? {
+        if rig?.rigName == name { return rig }
+        return rigs.first { $0.name == name }.map { makeRigStore(id: $0.id, name: $0.name) }
+    }
+
+    /// Open the seat: its rig on Terminals in the main window, with the seat's tile focused. The caller brings the
+    /// main window forward.
+    func openSeat(session: String) {
+        guard let name = rigName(ofSession: session) else { return }
+        open(rigNamed: name)
+        viewMode = .terminals
+        Task {
+            guard let store = rig, store.rigName == name else { return }
+            await store.refresh()
+            if let seat = store.seat(session: session) { reveal(seat: seat, in: store) }
+        }
     }
 
     /// Shows a rig's canvas, where its seats needing attention are marked.
@@ -681,6 +811,14 @@ final class AppStore {
                 if viewMode == .terminals {
                     store.terminals.focus(seat)
                     store.terminals.typing = parts.count > 3 && parts[3] == "typing"
+                    // OPENRIG_DEBUG_TYPING_OFF=<ms> ends Type mode that long after it starts, as Esc would, to
+                    // check a quick on/off inside the tile's crossfade.
+                    if store.terminals.typing,
+                        let ms = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_TYPING_OFF"].flatMap(Int.init)
+                    {
+                        try? await Task.sleep(for: .milliseconds(ms))
+                        store.terminals.typing = false
+                    }
                     // A scroll up over the focused tile, as a person would.
                     if parts.last == "history" {
                         try? await Task.sleep(for: .seconds(2))

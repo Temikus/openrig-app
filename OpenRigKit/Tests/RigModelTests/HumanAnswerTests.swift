@@ -35,7 +35,7 @@ import Testing
     }
 
     /// Older daemons leave `placement` out. That, and a value this app doesn't know, read as the daemon's default:
-    /// a reply to the whole ask.
+    /// a reply to the whole decision.
     @Test func aTypedReplyKeepsItsPlacement() throws {
         func placement(_ field: String) throws -> HumanAnswer? {
             try row(answers: #"{"builds": {"kind": "typed-reply", "text": "Both."\#(field)}}"#).humanAnswers["builds"]

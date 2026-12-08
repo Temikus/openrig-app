@@ -106,7 +106,9 @@ import Yams
         let byKind = Dictionary(uniqueKeysWithValues: layers.map { ($0.kind, $0) })
         #expect(byKind[.project]?.files.map(\.path) == ["CLAUDE.md"])
         #expect(byKind[.role]?.files.map(\.delivery) == [.sent], "the role file is sent, so pod-mates keep their own")
-        #expect(byKind[.role]?.what == "implementer: Implementation agent")
+        #expect(byKind[.role]?.what == "Shared by every implementer seat")
+        #expect(byKind[.role]?.fileSummary == "guidance/role.md")
+        #expect(byKind[.role]?.about == "Implementation agent")
         #expect(
             byKind[.culture]?.files.map(\.path) == ["CULTURE-default.md", "CULTURE.md"], "OpenRig's, then the rig's")
         #expect(byKind[.culture]?.files.map(\.delivery) == [.merged(into: "CLAUDE.md"), .merged(into: "CLAUDE.md")])
@@ -122,7 +124,7 @@ import Yams
         let review = try #require(draft.seats.first { $0.member == "review" })
         let layers = draft.guidance(for: review, project: project, assets: nil)
         #expect(layers.map(\.kind) == [.project, .role, .culture, .pod, .notes], "no member files; no assets known")
-        #expect(layers[0].files.isEmpty && layers[0].what.contains("No AGENTS.md"))
+        #expect(layers[0].files.isEmpty && layers[0].missing?.hasPrefix("No AGENTS.md in this project yet.") == true)
         #expect(layers[2].files.map(\.delivery) == [.merged(into: "AGENTS.md")])
     }
 
@@ -245,6 +247,130 @@ import Yams
         let a = try String(contentsOf: out.appending(path: "seat-skills/dev.build/house/SKILL.md"), encoding: .utf8)
         let b = try String(contentsOf: out.appending(path: "seat-skills/dev.review/house/SKILL.md"), encoding: .utf8)
         #expect(a.contains("House style") && b.contains("systematic-debugging"))
+    }
+
+    @Test func aRowSaysWhatTheDetailAdds() throws {
+        var seat = try #require(try draft().seats.first)
+        #expect(seat.extras == nil)
+        seat.notes = " \n"
+        #expect(seat.extras == nil, "blank notes aren't notes")
+        seat.notes = "Own the API."
+        #expect(seat.extras == "has notes")
+        let skill = SkillChoice(id: "a", folder: URL(filePath: "/s/a"), source: .library)
+        seat.addedSkills = [skill]
+        #expect(seat.extras == "has notes · +1 skill")
+        seat.notes = ""
+        seat.addedSkills = [skill, SkillChoice(id: "b", folder: URL(filePath: "/s/b"), source: .library)]
+        #expect(seat.extras == "+2 skills")
+        seat.runtime = Runtime.terminal
+        #expect(seat.extras == "+2 skills (unused on Terminal)")
+    }
+
+    /// A seat switched to Terminal keeps its notes and skills, but the spec doesn't ask for files a shell won't read.
+    @Test func aTerminalSeatWritesNoNotesOrSkills() throws {
+        var draft = try draft()
+        draft.seats[0].notes = "Own the API."
+        draft.seats[0].addedSkills = [SkillChoice(id: "a", folder: URL(filePath: "/s/a"), source: .library)]
+        draft.seats[0].runtime = Runtime.terminal
+        #expect(draft.seatFiles.isEmpty)
+        let spec = try #require(try Yams.compose(yaml: draft.yaml()))
+        let files = spec["pods"]?[0]?["members"]?[0]?["startup"]?["files"]?.sequence ?? []
+        #expect(files.map { $0["path"]?.string } == ["guidance/lead-first-move.md"])
+        #expect(draft.seats[0].hasNotes && draft.seats[0].addedSkills.count == 1, "kept for switching back")
+    }
+
+    @Test func aSkillFolderThatWentAwaySaysWhichAndWhatToDo() throws {
+        var draft = try draft()
+        draft.seats[0].addedSkills = [
+            SkillChoice(id: "gone", folder: root.appending(path: "nowhere/gone"), source: .project)
+        ]
+        #expect {
+            try draft.writeSeatFiles(into: root.appending(path: "gone-out"))
+        } throws: { error in
+            guard let failure = error as? SeatFileFailure else { return false }
+            return failure.seat == "build" && failure.skill == "gone"
+                && failure.message.hasPrefix("Couldn't copy the gone skill for build: ")
+                && failure.message.hasSuffix("or remove the skill in build's detail, then Check Again.")
+        }
+    }
+
+    /// OpenRig's installed files are shown, not opened for editing; the project's and the library's are the person's.
+    @Test func openRigsInstalledFilesAreMarked() throws {
+        let draft = try draft()
+        let build = try #require(draft.seats.first { $0.member == "build" })
+        let layers = draft.guidance(for: build, project: project, assets: assets)
+        let byKind = Dictionary(uniqueKeysWithValues: layers.map { ($0.kind, $0) })
+        #expect(byKind[.project]?.files.map(\.isOpenRigs) == [false])
+        #expect(byKind[.role]?.files.map(\.isOpenRigs) == [true])
+        #expect(byKind[.culture]?.files.map(\.isOpenRigs) == [true, true], "a built-in template's culture too")
+        #expect(byKind[.openRig]?.files.allSatisfy(\.isOpenRigs) == true)
+        let source = URL(filePath: "/code/openrig")
+        #expect(!GuidanceFile.isShipped(source.appending(path: "packages/daemon/specs/a.md"), project: source))
+        #expect(!GuidanceFile.isShipped(URL(filePath: "/Users/a/.openrig/specs/mine/rig.yaml"), project: nil))
+        let cellar = URL(filePath: "/opt/homebrew/Cellar/openrig/1/daemon/assets/x.md")
+        #expect(GuidanceFile.isShipped(cellar, project: nil))
+    }
+
+    @Test func aCollapsedLayerNamesItsFiles() throws {
+        let draft = try draft()
+        let review = try #require(draft.seats.first { $0.member == "review" })
+        let layers = draft.guidance(for: review, project: project, assets: nil)
+        #expect(layers[0].fileSummary == "none yet", "no AGENTS.md in the project")
+        var two = layers[2]
+        two.files = [
+            GuidanceFile(path: "a.md", url: URL(filePath: "/a.md"), delivery: .sent),
+            GuidanceFile(path: "b.md", url: URL(filePath: "/b.md"), delivery: .sent),
+        ]
+        #expect(two.fileSummary == "a.md +1")
+    }
+
+    @Test func roleSkillsSayWhatTheyDo() throws {
+        let draft = try draft()
+        let build = try #require(draft.seats.first { $0.member == "build" })
+        #expect(
+            draft.roleSkillSummaries(build) == [
+                "systematic-debugging": "Does process/systematic-debugging",
+                "development-team": "Does pods/development-team",
+            ])
+    }
+
+    @Test func typingJoinsABurstUntilAOneSecondPause() {
+        var burst = TypingBurst()
+        // Just before midnight, so the burst crosses into the next day.
+        let start = Date(timeIntervalSince1970: 1_796_083_199.5)
+        let steps: [(String, TimeInterval, Bool, String)] = [
+            ("dev.build", 0, false, "the first change starts a burst"),
+            ("dev.build", 0.999, true, "across midnight"),
+            ("dev.build", 1.999, false, "a pause of exactly 1 s starts a new one"),
+            ("dev.review", 2.1, false, "another seat's notes"),
+            ("dev.review", 2.0, false, "a clock that went back"),
+        ]
+        for (key, offset, joins, why) in steps {
+            let joined = burst.joins(key, at: start + offset)
+            #expect(joined == joins, Comment(rawValue: why))
+        }
+        burst.end()
+        let afterEnd = burst.joins("dev.review", at: start + 2.05)
+        #expect(!afterEnd, "after focus left")
+    }
+
+    /// A post-save launch puts the checked notes and skills over the saved spec's; one removed since goes.
+    @Test func aLaunchAfterTheSaveReplacesTheSeatFiles() throws {
+        let fm = FileManager.default
+        var draft = try draft()
+        let saved = root.appending(path: "saved")
+        draft.seats[0].notes = "Old."
+        draft.seats[0].addedSkills = [
+            SkillChoice(id: "house", folder: project.appending(path: ".claude/skills/house-style"), source: .project)
+        ]
+        try draft.writeSeatFiles(into: saved)
+        draft.seats[0].notes = "New."
+        draft.seats[0].addedSkills = []
+        let staged = root.appending(path: "staged")
+        try draft.writeSeatFiles(into: staged)
+        try RigDraft.replaceSeatFiles(in: saved, from: staged)
+        #expect(try String(contentsOf: saved.appending(path: "seat-notes/dev.build.md"), encoding: .utf8) == "New.\n")
+        #expect(!fm.fileExists(atPath: saved.appending(path: "seat-skills").path))
     }
 
     private func root(appending path: String) -> URL { root.appending(path: path) }

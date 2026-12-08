@@ -54,7 +54,9 @@ public struct Answer: Sendable, Equatable {
     public func close(_ item: QItem, told: Bool) -> RigAction {
         let resolution: String? =
             switch verdict {
-            case .answered: replied ? "Answered by message" : "Closed without a reply from the app"
+            case .answered:
+                (replied ? "Answered by message" : "Closed without a reply from the app")
+                    + (trimmed.isEmpty ? "" : ": \(trimmed)")
             case .acknowledge: trimmed.isEmpty ? nil : "Noted: \(trimmed)"
             case .approve, .deny:
                 [verb ?? "", told ? "told \(Self.seatName(item.source))" : nil].compactMap(\.self)

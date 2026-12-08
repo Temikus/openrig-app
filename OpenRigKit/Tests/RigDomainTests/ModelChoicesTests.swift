@@ -62,11 +62,27 @@ import Testing
         #expect(listed.models(including: "claude-opus-5-5").last?.id == "claude-opus-5-5", "a typed ID stays listed")
     }
 
-    @Test func roleDefaultSaysWhatItMeans() {
-        #expect(ModelChoices.roleDefault(model: "opus-4-6", runtime: "claude-code") == "Role default (opus-4-6)")
-        #expect(
-            ModelChoices.roleDefault(model: nil, runtime: "claude-code") == "Role default (Claude Code's default)")
-        #expect(ModelChoices.roleDefault(model: nil, runtime: "codex") == "Role default (Codex's default)")
-        #expect(ModelChoices.roleDefault(model: nil, runtime: "stub") == "Role default", "no model to name")
+    @Test func effortLevelsReadAsWords() {
+        #expect(ModelChoices.effortLabel("xhigh") == "Extra High")
+        #expect(ModelChoices.effortLabel("medium") == "Medium")
+        #expect(ModelChoices.effortLabel("max") == "Max")
+    }
+
+    @Test func roleDefaultNamesTheModelFirst() {
+        let claude = ModelChoices.claude(help: Self.claudeHelp)
+        #expect(claude.roleDefault(model: "opus", runtime: "claude-code") == "Opus (role's model)", "the listed label")
+        #expect(claude.roleDefault(model: "opus-4-6", runtime: "claude-code") == "opus-4-6 (role's model)")
+        #expect(claude.roleDefault(model: nil, runtime: "claude-code") == "Claude Code default")
+        #expect(ModelChoices().roleDefault(model: nil, runtime: "codex") == "Codex default")
+        #expect(ModelChoices().roleDefault(model: nil, runtime: "stub") == "No model")
+        #expect(ModelChoices().roleDefault(model: nil, runtime: "terminal") == "No model")
+    }
+
+    /// OpenRig passes the role's model on whatever runtime the seat runs, so a switched seat still names it.
+    @Test func theRolesModelSurvivesARuntimeSwitch() {
+        let codex = ModelChoices.codex(catalog: Data(Self.codexCatalog.utf8))
+        #expect(codex.roleDefault(model: "opus", runtime: "codex") == "opus (role's model)")
+        #expect(ModelChoices().roleDefault(model: "opus", runtime: "pi") == "opus (role's model)")
+        #expect(ModelChoices().roleDefault(model: "opus", runtime: "stub") == "No model")
     }
 }

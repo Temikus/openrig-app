@@ -2,12 +2,12 @@ import RigClient
 import RigModel
 import SwiftUI
 
-/// One ask: every question on one page with one Send (board 2, A), or the record of what was sent.
+/// One decision: every question on one page with one Send (board 2, A), or the record of what was sent.
 /// The questions sit in `QuestionsForm`, so a step-by-step view can replace it later without touching the rest.
 struct QuestionView: View {
     @Environment(RemoteSession.self) private var model
     var id: String
-    /// The ask as last seen, so the screen stays when it leaves the list after Send.
+    /// The decision as last seen, so the screen stays when it leaves the list after Send.
     @State private var lastSeen: AppRequest?
 
     var request: AppRequest? { model.shownRequests?.first { $0.id == id } ?? lastSeen }
@@ -21,18 +21,18 @@ struct QuestionView: View {
                     AskForm(request: request)
                 }
             } else {
-                ProgressView("Loading the ask…")
+                ProgressView("Loading the decision…")
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        // As board 2: the ask has the whole screen, and Send sits where the tab bar was.
+        // As board 2: the decision has the whole screen, and Send sits where the tab bar was.
         .toolbarVisibility(.hidden, for: .tabBar)
         .onChange(of: model.shownRequests?.first { $0.id == id }, initial: true) { _, live in
             if let live { lastSeen = live }
         }
         #if DEBUG
             .task(id: model.shownRequests?.contains { $0.id == id } == true) {
-                guard DebugHooks.openAsk == id, model.sent[id] == nil,
+                guard DebugHooks.openDecision == id, model.sent[id] == nil,
                     let live = model.shownRequests?.first(where: { $0.id == id })
                 else { return }
                 if let draft = DebugHooks.draft, model.draft(for: live).isEmpty { model.setDraft(draft, for: live) }
@@ -42,7 +42,7 @@ struct QuestionView: View {
     }
 }
 
-/// Who asked, and the ask's own words.
+/// Who asked, and the decision's own words.
 struct AskHeader: View {
     var request: AppRequest
     var asked = "asks you"
@@ -88,7 +88,7 @@ struct AskForm: View {
                 AskHeader(request: request)
                 if request.isAnswerable, request.occupantAuthorityUnknown {
                     Label(
-                        "OpenRig can't confirm the seat that asked is still current. Your answer is saved on the ask either way.",
+                        "OpenRig can't confirm the seat that asked is still current. Your answer is saved on the decision either way.",
                         systemImage: "questionmark.circle"
                     )
                     .font(.footnote)
@@ -137,7 +137,7 @@ struct AskForm: View {
     var progress: String {
         if sending { return "Sending…" }
         if case .connected = model.status {} else { return "Not connected to \(model.macName)" }
-        if draft.reply != nil { return "Your reply answers the whole ask." }
+        if draft.reply != nil { return "Your reply answers every question." }
         let open = request.unansweredQuestions.count
         return "\(draft.pickedCount(in: request)) of \(open) answered"
     }
@@ -225,7 +225,7 @@ struct ReplyField: View {
                 .focused($focused)
                 .padding(16)
                 .background(.background.secondary, in: .rect(cornerRadius: 16))
-            Text("Your reply answers the whole ask, in place of the options.")
+            Text("Your reply answers every question, in place of the options.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
             Button("Choose from the options instead") {
@@ -248,14 +248,14 @@ struct ReplyField: View {
     }
 }
 
-/// Why the phone can't answer this ask.
+/// Why the phone can't answer this decision.
 struct CantAnswer: View {
     var reason: String?
 
     var body: some View {
         Label {
             VStack(alignment: .leading, spacing: 4) {
-                Text("This ask can't be answered here").font(.headline)
+                Text("This decision can't be answered here").font(.headline)
                 Text(explanation).foregroundStyle(.secondary)
             }
         } icon: {
@@ -314,7 +314,7 @@ struct SentRecordView: View {
                     .background(.background.secondary, in: .rect(cornerRadius: 16))
                 }
                 if lookAgain {
-                    Button("Look at the ask again") { model.forgetSent(request.id) }
+                    Button("Look at the decision again") { model.forgetSent(request.id) }
                 }
             }
             .padding(20)
@@ -351,17 +351,20 @@ struct SentRecordView: View {
         case .kept(let message):
             (
                 "Saved, not delivered yet",
-                "No agent could read your answers, so this ask is still waiting. They stay on the ask. You don't need to send again."
+                "No agent could read your answers, so this decision is still waiting. They stay on the decision. You don't need to send again."
                     + (message.map { "\n\n\($0)" } ?? ""), false
             )
         case .alreadyAnswered:
-            ("Already answered", "Someone answered this ask first, so yours weren't sent.", false)
+            ("Already answered", "Someone answered this decision first, so yours weren't sent.", false)
         case .stillOpen:
-            ("Some answers went in", "The ask still has questions open. Look at it again to answer them.", false)
+            ("Some answers went in", "The decision still has questions open. Look at it again to answer them.", false)
         case .changed:
-            ("The ask changed", "It changed before your answers went in. Look at it again; your picks are kept.", false)
+            (
+                "The decision changed",
+                "It changed before your answers went in. Look at it again; your picks are kept.", false
+            )
         case .erased:
-            ("The ask was erased", "Its content is no longer on the Mac.", false)
+            ("The decision was erased", "Its content is no longer on the Mac.", false)
         case .notFinished:
             (
                 "Not confirmed yet",

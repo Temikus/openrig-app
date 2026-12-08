@@ -10,7 +10,7 @@ import Testing
     let link =
         "openrig-remote://pair?v=1&reach=loopback:7433:127.0.0.1&actor=human-example@external&credential=c&token=orapp_t1"
 
-    /// The needs-me fixture with its first ask fresh: nothing answered, read at revision "dr1-read".
+    /// The needs-me fixture with its first decision fresh: nothing answered, read at revision "dr1-read".
     func needsMe(answers: [String: Any] = [:], revision: String = "dr1-read") throws -> Data {
         var json = try JSONSerialization.jsonObject(with: appFixture("app-needs-me")) as! [String: Any]
         var requests = json["requests"] as! [[String: Any]]
@@ -20,7 +20,7 @@ import Testing
         return try JSONSerialization.data(withJSONObject: json)
     }
 
-    /// The same ask once its first answer is in, at a new revision.
+    /// The same decision once its first answer is in, at a new revision.
     func needsMeAfterReach() throws -> Data { try needsMe(answers: ["reach": "wifi"], revision: "dr1-after") }
 
     func emptyNeedsMe() throws -> Data { try appFixture("app-needs-me-empty") }
@@ -51,19 +51,19 @@ import Testing
             .status(200, try appFixture("app-receipt-recorded")), .status(200, try appFixture("app-receipt-returned")),
             .status(200, try emptyNeedsMe()),
         ])
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(picks: ["notify": "push", "reach": "wifi"]), for: ask)
-        await remote.send(ask)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(picks: ["notify": "push", "reach": "wifi"]), for: decision)
+        await remote.send(decision)
 
         let sent = try bodies(script)
         #expect(sent.map { $0["questionId"] as? String } == ["reach", "notify"])
         // The second goes at the revision the first receipt returned, not the one first read.
         #expect(sent.map { $0["expectedRevision"] as? String } == ["dr1-read", "dr1-0a1b2c3d4e5f60718293a4b5"])
-        let record = try #require(remote.sent[ask.id])
+        let record = try #require(remote.sent[decision.id])
         #expect(record.outcome == .returned)
         #expect(record.answers.map(\.answer) == ["Option B", "Option B"])
         #expect(record.answers.map(\.state) == [.sent, .sent])
-        #expect(remote.draft(for: ask) == AppAnswerDraft())
+        #expect(remote.draft(for: decision) == AppAnswerDraft())
         #expect(remote.shownRequests?.isEmpty == true)
     }
 
@@ -75,15 +75,15 @@ import Testing
             .status(503, unsaved), .status(503, unsaved), .status(503, unsaved), .status(200, try needsMe()),
             .status(503, unsaved),
         ])
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(picks: ["reach": "wifi", "notify": "push"]), for: ask)
-        await remote.send(ask)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(picks: ["reach": "wifi", "notify": "push"]), for: decision)
+        await remote.send(decision)
 
         #expect(try bodies(script).map { $0["questionId"] as? String } == ["reach", "reach", "reach", "reach"])
-        let record = try #require(remote.sent[ask.id])
+        let record = try #require(remote.sent[decision.id])
         #expect(record.outcome == .notFinished)
         #expect(record.answers.map(\.state) == [.unconfirmed, .notSent])
-        #expect(remote.draft(for: ask).picks == ["reach": "wifi", "notify": "push"])
+        #expect(remote.draft(for: decision).picks == ["reach": "wifi", "notify": "push"])
     }
 
     /// Once the unconfirmed answer lands, the rest goes too, at the revision of a fresh read.
@@ -94,18 +94,18 @@ import Testing
             .status(200, try appFixture("app-receipt-recorded")), .status(200, try needsMeAfterReach()),
             .status(200, try appFixture("app-receipt-returned")), .status(200, try emptyNeedsMe()),
         ])
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(picks: ["reach": "wifi", "notify": "push"]), for: ask)
-        await remote.send(ask)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(picks: ["reach": "wifi", "notify": "push"]), for: decision)
+        await remote.send(decision)
 
         let sent = try bodies(script)
         #expect(sent.map { $0["questionId"] as? String } == ["reach", "reach", "reach", "reach", "notify"])
         #expect(sent.last?["expectedRevision"] as? String == "dr1-after")
-        let record = try #require(remote.sent[ask.id])
+        let record = try #require(remote.sent[decision.id])
         #expect(record.outcome == .returned)
         #expect(record.answers.map(\.question) == ["Question one?", "Question two?"])
         #expect(record.answers.map(\.state) == [.sent, .sent])
-        #expect(remote.draft(for: ask) == AppAnswerDraft())
+        #expect(remote.draft(for: decision) == AppAnswerDraft())
     }
 
     /// Unpairing stops the phone: nothing it held back goes to a Mac later, this one or another.
@@ -117,9 +117,9 @@ import Testing
                 .status(503, unsaved), .status(503, unsaved), .status(503, unsaved), .status(200, try needsMe()),
                 .status(503, unsaved),
             ], outbox: outbox)
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(reply: "Private words."), for: ask)
-        await remote.send(ask)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(reply: "Private words."), for: decision)
+        await remote.send(decision)
         #expect(try outbox.load().count == 1)
         // What Pair Again's confirmation says it will drop.
         #expect(remote.unsentAnswers == 1)
@@ -136,11 +136,11 @@ import Testing
                 .status(200, try appFixture("app-receipt-recorded")),
                 .status(200, try appFixture("app-receipt-returned")),
             ], outbox: outbox)
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(picks: ["notify": "push", "reach": "wifi"]), for: ask)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(picks: ["notify": "push", "reach": "wifi"]), for: decision)
         // The first receipt clears its entry; the person unpairs right then.
         outbox.onRemove = { MainActor.assumeIsolated { remote.unpair() } }
-        await remote.send(ask)
+        await remote.send(decision)
 
         #expect(try bodies(script).map { $0["questionId"] as? String } == ["reach"])
         #expect(try outbox.load().isEmpty)
@@ -156,9 +156,9 @@ import Testing
                 .status(503, unsaved), .status(503, unsaved), .status(503, unsaved), .status(200, try needsMe()),
                 .status(503, unsaved),
             ], outbox: outbox)
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(reply: "Held."), for: ask)
-        await remote.send(ask)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(reply: "Held."), for: decision)
+        await remote.send(decision)
         #expect(remote.unsentAnswers == 1)
         let loads = outbox.loads
         for _ in 0..<5 { _ = remote.unsentAnswers }
@@ -180,15 +180,15 @@ import Testing
         let (remote, script) = try await session([
             .status(200, try appFixture("app-receipt-returned")), .status(200, try emptyNeedsMe()),
         ])
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(reply: "Wi-Fi for now."), for: ask)
-        await remote.send(ask)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(reply: "Wi-Fi for now."), for: decision)
+        await remote.send(decision)
 
         let sent = try bodies(script)
         #expect(sent.count == 1)
         #expect(sent.first?["questionId"] as? String == "reach")
         #expect((sent.first?["answer"] as? [String: String])?["text"] == "Wi-Fi for now.")
-        #expect(remote.sent[ask.id]?.answers.map(\.answer) == ["Wi-Fi for now."])
+        #expect(remote.sent[decision.id]?.answers.map(\.answer) == ["Wi-Fi for now."])
     }
 
     @Test func aKeptAnswerSaysSo() async throws {
@@ -196,34 +196,34 @@ import Testing
             .status(200, try appFixture("app-receipt-recorded")), .status(200, try appFixture("app-receipt-kept")),
             .status(200, try emptyNeedsMe()),
         ])
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(picks: ["reach": "wifi", "notify": "push"]), for: ask)
-        await remote.send(ask)
-        #expect(remote.sent[ask.id]?.outcome == .kept(message: "Message text."))
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(picks: ["reach": "wifi", "notify": "push"]), for: decision)
+        await remote.send(decision)
+        #expect(remote.sent[decision.id]?.outcome == .kept(message: "Message text."))
     }
 
     @Test func someoneAnsweringFirstIsAlreadyAnswered() async throws {
         let outbox = MemoryAnswerOutbox()
         let (remote, _) = try await session(
             [.status(409, try appFixture("app-error-409-returned")), .status(200, try emptyNeedsMe())], outbox: outbox)
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(reply: "Fine."), for: ask)
-        await remote.send(ask)
-        #expect(remote.sent[ask.id]?.outcome == .alreadyAnswered)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(reply: "Fine."), for: decision)
+        await remote.send(decision)
+        #expect(remote.sent[decision.id]?.outcome == .alreadyAnswered)
         #expect(try outbox.load().isEmpty)
     }
 
-    @Test func anAskThatChangedNeedsALookAgain() async throws {
+    @Test func aDecisionThatChangedNeedsALookAgain() async throws {
         let conflict = Data(#"{"error":"decision_revision_changed","currentRevision":"dr1-new"}"#.utf8)
         let (remote, _) = try await session([.status(409, conflict), .status(200, try emptyNeedsMe())])
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(reply: "Fine."), for: ask)
-        await remote.send(ask)
-        #expect(remote.sent[ask.id]?.outcome == .changed)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(reply: "Fine."), for: decision)
+        await remote.send(decision)
+        #expect(remote.sent[decision.id]?.outcome == .changed)
         // The picks wait for the fresh look.
-        #expect(remote.draft(for: ask).reply == "Fine.")
-        remote.forgetSent(ask.id)
-        #expect(remote.sent[ask.id] == nil)
+        #expect(remote.draft(for: decision).reply == "Fine.")
+        remote.forgetSent(decision.id)
+        #expect(remote.sent[decision.id] == nil)
     }
 
     /// The contract: save the id and body before sending, and after an uncertain end resend exactly those. Three
@@ -236,11 +236,11 @@ import Testing
                 .status(503, unsaved), .status(503, unsaved), .status(503, unsaved), .status(200, try needsMe()),
                 .status(503, unsaved),
             ], outbox: outbox)
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(reply: "Fine."), for: ask)
-        await remote.send(ask)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(reply: "Fine."), for: decision)
+        await remote.send(decision)
 
-        #expect(remote.sent[ask.id]?.outcome == .notFinished)
+        #expect(remote.sent[decision.id]?.outcome == .notFinished)
         let pending = try outbox.load()
         #expect(pending.count == 1)
         let paths = posts(script).map(\.path)
@@ -256,31 +256,31 @@ import Testing
                 .status(503, unsaved), .status(503, unsaved), .status(503, unsaved), .status(200, try needsMe()),
                 .status(200, try appFixture("app-receipt-returned")),
             ], outbox: outbox)
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(reply: "Fine."), for: ask)
-        await remote.send(ask)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(reply: "Fine."), for: decision)
+        await remote.send(decision)
 
-        #expect(remote.sent[ask.id]?.outcome == .returned)
+        #expect(remote.sent[decision.id]?.outcome == .returned)
         #expect(try outbox.load().isEmpty)
         #expect(Set(posts(script).map(\.path)).count == 1)
     }
 
     @Test func nothingIsSentBeforeEveryQuestionIsPicked() async throws {
         let (remote, script) = try await session([])
-        let ask = try #require(remote.shownRequests?.first)
-        remote.setDraft(AppAnswerDraft(picks: ["reach": "wifi"]), for: ask)
-        await remote.send(ask)
+        let decision = try #require(remote.shownRequests?.first)
+        remote.setDraft(AppAnswerDraft(picks: ["reach": "wifi"]), for: decision)
+        await remote.send(decision)
         #expect(posts(script).isEmpty)
-        #expect(remote.sent[ask.id] == nil)
+        #expect(remote.sent[decision.id] == nil)
     }
 
-    @Test func picksAreKeptPerAskUntilSent() async throws {
+    @Test func picksAreKeptPerDecisionUntilSent() async throws {
         let (remote, _) = try await session([])
-        let asks = try #require(remote.shownRequests)
-        remote.setDraft(AppAnswerDraft(picks: ["reach": "wifi"]), for: asks[0])
-        remote.setDraft(AppAnswerDraft(reply: "Later."), for: asks[1])
-        #expect(remote.draft(for: asks[0]).picks == ["reach": "wifi"])
-        #expect(remote.draft(for: asks[1]).reply == "Later.")
+        let decisions = try #require(remote.shownRequests)
+        remote.setDraft(AppAnswerDraft(picks: ["reach": "wifi"]), for: decisions[0])
+        remote.setDraft(AppAnswerDraft(reply: "Later."), for: decisions[1])
+        #expect(remote.draft(for: decisions[0]).picks == ["reach": "wifi"])
+        #expect(remote.draft(for: decisions[1]).reply == "Later.")
     }
 
     @Test func keepFreshChecksAgainWhileItRuns() async throws {

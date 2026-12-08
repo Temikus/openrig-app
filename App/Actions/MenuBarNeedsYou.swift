@@ -8,14 +8,15 @@ struct MenuBarNeedsYou: View {
     var body: some View {
         Group {
             if let rig = app.rig {
-                NeedsYouList(entries: rig.needsYou, elsewhere: app.elsewhere, attention: app.attentionElsewhere) {
-                    app.showMainWindow()
-                }
+                NeedsYouList(
+                    entries: rig.needsYou, elsewhere: app.elsewhere, attention: app.attentionElsewhere,
+                    opened: { app.showMainWindow() }, queueOpened: { NSApp.activate() }
+                )
                 .environment(rig)
             } else {
-                NeedsYouList(entries: [], elsewhere: app.elsewhere, attention: app.attentionElsewhere) {
-                    app.showMainWindow()
-                }
+                NeedsYouList(
+                    entries: [], elsewhere: app.elsewhere, attention: app.attentionElsewhere,
+                    opened: { app.showMainWindow() }, queueOpened: { NSApp.activate() })
             }
         }
         .environment(app.selection)

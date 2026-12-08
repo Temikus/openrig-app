@@ -27,6 +27,19 @@ import Testing
         #expect(notes[1].detail.count == 2)
     }
 
+    @Test func thePermissionWarningIsInPlainWordsWithOpenRigsAsDetail() {
+        let note = PreflightNote.group(Array(Self.warnings[1...2]), seats: Self.seats)
+        #expect(
+            note.map(\.text) == [
+                "These seats have no permission policy, so they start with OpenRig's baseline permissions."
+            ])
+        for jargon in ["permission_policy", "launch_posture", "floor"] { #expect(!note[0].text.contains(jargon)) }
+        #expect(
+            note[0].detail == [
+                "permission_policy absent; launch_posture=floor", String(Self.warnings[2].dropFirst(11)),
+            ])
+    }
+
     @Test func otherMessagesKeepOpenRigsWordsAndGroupWhenIdentical() {
         let notes = PreflightNote.group(
             [

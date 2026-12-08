@@ -14,13 +14,25 @@ public struct GuidanceLayer: Sendable, Equatable, Identifiable {
 
     public var kind: Kind
     public var name: String
-    /// One line: what the layer is.
+    /// A few words for the collapsed header: who shares it.
     public var what: String
     public var files: [GuidanceFile]
+    /// The rest of the explanation, shown open.
+    public var detail: String? = nil
+    /// What to say when `files` is empty, and what happens then.
+    public var missing: String? = nil
+    /// The role's own description, for the Role layer.
+    public var about: String? = nil
 
     public var id: Kind { kind }
     /// Only seat notes are edited here; every other layer is a file other seats or rigs share.
     public var isEditable: Bool { kind == .notes }
+
+    /// The header's file column: "guidance/role.md +1", or "none yet".
+    public var fileSummary: String {
+        guard let first = files.first else { return "none yet" }
+        return files.count > 1 ? "\(first.path) +\(files.count - 1)" : first.path
+    }
 }
 
 /// One startup file, where it comes from and how it reaches the seat.
@@ -40,6 +52,8 @@ public struct GuidanceFile: Sendable, Equatable {
     public var path: String
     public var url: URL
     public var delivery: Delivery
+    /// Installed with OpenRig, so an update replaces it: shown, not opened for editing.
+    public var isOpenRigs = false
 
     public init(path: String, url: URL, delivery: Delivery) {
         self.path = path
@@ -47,12 +61,20 @@ public struct GuidanceFile: Sendable, Equatable {
         self.delivery = delivery
     }
 
+    /// Under OpenRig's shipped `daemon/specs` or `daemon/assets`. A project that is OpenRig's own source keeps its
+    /// files; the library (`~/.openrig`) has no `daemon` folder.
+    public static func isShipped(_ url: URL, project: URL?) -> Bool {
+        let path = url.standardizedFileURL.path
+        if let project, path.hasPrefix(project.standardizedFileURL.path + "/") { return false }
+        return path.contains("/daemon/specs/") || path.contains("/daemon/assets/")
+    }
+
     public var deliveryLabel: String {
         switch delivery {
-        case .sent: "sent when the seat starts"
-        case .merged(let file): "merged into \(file)"
+        case .sent: "sent to the seat when it starts"
+        case .merged(let file): "added to \(file)"
         case .skill: "installed as a skill"
-        case .readByHarness: "read by the runtime itself"
+        case .readByHarness: "read by the runtime first"
         }
     }
 }
@@ -83,6 +105,66 @@ public struct SkillChoice: Sendable, Equatable, Hashable, Identifiable {
     }
 }
 
+/// Writing one seat's notes or skill beside rig.yaml failed. `message` says which and what to do.
+public struct SeatFileFailure: Error, Equatable {
+    public var seat: String
+    /// Nil for the seat's notes.
+    public var skill: String?
+    public var reason: String
+
+    public init(seat: String, skill: String?, reason: String) {
+        self.seat = seat
+        self.skill = skill
+        self.reason = reason
+    }
+
+    public var message: String {
+        guard let skill else {
+            return "Couldn't save \(seat)'s seat notes beside the spec: \(reason) Check Again, and if it still "
+                + "fails, check there's free disk space."
+        }
+        return "Couldn't copy the \(skill) skill for \(seat): \(reason) Check that its folder still holds a SKILL.md, "
+            + "or remove the skill in \(seat)'s detail, then Check Again."
+    }
+}
+
+extension RigDraft.Seat {
+    public var hasNotes: Bool { !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    /// What the seat's detail adds, for its row: "notes · +1 skill". Nil when it adds nothing.
+    public var extras: String? {
+        var parts: [String] = []
+        if hasNotes { parts.append("has notes") }
+        if !addedSkills.isEmpty { parts.append("+\(addedSkills.count) skill\(addedSkills.count == 1 ? "" : "s")") }
+        guard !parts.isEmpty else { return nil }
+        let text = parts.joined(separator: " · ")
+        return runtime == Runtime.terminal ? text + " (unused on Terminal)" : text
+    }
+}
+
+/// Typing that counts as one undo: the same field, with no pause of `pause` seconds or more between changes.
+public struct TypingBurst: Sendable, Equatable {
+    public static let pause: TimeInterval = 1
+    private var key: String?
+    private var last: Date?
+
+    public init() {}
+
+    /// Records a change to `key` at `time`. True when it joins the burst before it; false starts a new one.
+    public mutating func joins(_ key: String, at time: Date) -> Bool {
+        defer {
+            self.key = key
+            last = time
+        }
+        guard key == self.key, let last else { return false }
+        let gap = time.timeIntervalSince(last)
+        return gap >= 0 && gap < Self.pause
+    }
+
+    /// The next change starts a new burst.
+    public mutating func end() { key = nil }
+}
+
 /// A file the spec folder needs beside rig.yaml for a seat's notes and added skills.
 public enum SeatFile: Sendable, Equatable {
     case text(String)
@@ -101,7 +183,9 @@ extension RigDraft {
     /// lands in the instruction file every seat in that folder reads, and these are for this seat only.
     func seatStartupFiles(_ seat: Seat) -> [Node] {
         var files: [Node] = []
-        if !seat.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        // A seat switched to Terminal keeps its notes and skills for switching back, but a shell reads neither.
+        guard seat.runtime != Runtime.terminal else { return files }
+        if seat.hasNotes {
             files.append(Self.startupFile(Self.notesPath(seat), hint: "send_text"))
         }
         for skill in seat.addedSkills {
@@ -123,40 +207,77 @@ extension RigDraft {
         var files: [String: SeatFile] = [:]
         for seat in seats where seat.runtime != Runtime.terminal {
             let notes = seat.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !notes.isEmpty { files[Self.notesPath(seat)] = .text(notes + "\n") }
+            if seat.hasNotes { files[Self.notesPath(seat)] = .text(notes + "\n") }
             for skill in seat.addedSkills { files[Self.skillPath(skill.id, for: seat)] = .folder(skill.folder) }
         }
         return files
     }
 
     /// Writes `seatFiles` into a spec folder. Earlier seat notes and skills there are replaced, so a removed one goes.
+    /// Throws `SeatFileFailure`, naming the seat and skill.
     public func writeSeatFiles(into folder: URL) throws {
         let fm = FileManager.default
         for dir in ["seat-notes", "seat-skills"] { try? fm.removeItem(at: folder.appending(path: dir)) }
-        try SeatFile.write(seatFiles, into: folder)
+        for seat in seats where seat.runtime != Runtime.terminal {
+            if seat.hasNotes {
+                do {
+                    let target = folder.appending(path: Self.notesPath(seat))
+                    try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try (seat.notes.trimmingCharacters(in: .whitespacesAndNewlines) + "\n")
+                        .write(to: target, atomically: true, encoding: .utf8)
+                } catch {
+                    throw SeatFileFailure(seat: seat.member, skill: nil, reason: error.localizedDescription)
+                }
+            }
+            for skill in seat.addedSkills {
+                do {
+                    try Self.copySkill(skill.folder, to: folder.appending(path: Self.skillPath(skill.id, for: seat)))
+                } catch {
+                    throw SeatFileFailure(seat: seat.member, skill: skill.id, reason: error.localizedDescription)
+                }
+            }
+        }
+    }
+
+    /// After a save, Launch puts the checked seat notes and skills from the staged folder over the saved spec's, as it
+    /// does rig.yaml. One that was removed goes.
+    public static func replaceSeatFiles(in saved: URL, from staged: URL) throws {
+        let fm = FileManager.default
+        for dir in ["seat-notes", "seat-skills"] {
+            let target = saved.appending(path: dir)
+            if fm.fileExists(atPath: target.path) { try fm.removeItem(at: target) }
+            let source = staged.appending(path: dir)
+            if fm.fileExists(atPath: source.path) { try fm.copyItem(at: source, to: target) }
+        }
+    }
+
+    /// A linked skill folder (a project's .claude/skills often links elsewhere) is copied as its target, and a linked
+    /// SKILL.md as its text: a relative link would dangle beside rig.yaml.
+    fileprivate static func copySkill(_ source: URL, to target: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let real = source.resolvingSymlinksInPath()
+        try fm.copyItem(at: real, to: target)
+        let skill = target.appending(path: "SKILL.md")
+        if (try? fm.destinationOfSymbolicLink(atPath: skill.path)) != nil {
+            let text = try Data(contentsOf: real.appending(path: "SKILL.md").resolvingSymlinksInPath())
+            try fm.removeItem(at: skill)
+            try text.write(to: skill)
+        }
     }
 }
 
 extension SeatFile {
     /// Writes files by path relative to `folder`.
     public static func write(_ files: [String: SeatFile], into folder: URL) throws {
-        let fm = FileManager.default
         for (path, file) in files {
             let target = folder.appending(path: path)
-            try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             switch file {
-            case .text(let text): try text.write(to: target, atomically: true, encoding: .utf8)
-            case .folder(let source):
-                // A linked skill folder (a project's .claude/skills often links elsewhere) is copied as its target,
-                // and a linked SKILL.md as its text: a relative link would dangle beside rig.yaml.
-                let real = source.resolvingSymlinksInPath()
-                try fm.copyItem(at: real, to: target)
-                let skill = target.appending(path: "SKILL.md")
-                if (try? fm.destinationOfSymbolicLink(atPath: skill.path)) != nil {
-                    let text = try Data(contentsOf: real.appending(path: "SKILL.md").resolvingSymlinksInPath())
-                    try fm.removeItem(at: skill)
-                    try text.write(to: skill)
-                }
+            case .text(let text):
+                try FileManager.default.createDirectory(
+                    at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try text.write(to: target, atomically: true, encoding: .utf8)
+            case .folder(let source): try RigDraft.copySkill(source, to: target)
             }
         }
     }
@@ -194,20 +315,24 @@ extension RigDraft {
         layers.append(
             GuidanceLayer(
                 kind: .project, name: "Project",
-                what: found.isEmpty
-                    ? "No \(instructions) in the project yet: OpenRig creates it for its merged layers"
-                    : "The repository's own instructions, with OpenRig's merged layers added",
-                files: found))
+                what: "This project's \(instructions), read first", files: found,
+                detail: "\(Runtime.label(seat.runtime)) reads it itself when the seat starts. Layers marked \"added to "
+                    + "\(instructions)\" go into it.",
+                missing: "No \(instructions) in this project yet. OpenRig creates one when the seat starts, for the "
+                    + "layers marked \"added to \(instructions)\"."))
 
         let isTerminal = seat.runtime == Runtime.terminal || seat.agentRef == "builtin:terminal"
         if !isTerminal, let agent = agentFolder(seat), let spec = Self.agentSpec(in: agent) {
             let profile = spec["profiles"]?[seat.profile ?? "default"]
             let files = resolve(spec["startup"], in: agent) + resolve(profile?["startup"], in: agent)
+            let role = roleName(seat)
             layers.append(
                 GuidanceLayer(
                     kind: .role, name: "Role",
-                    what: "\(roleName(seat)): " + (spec["description"]?.string ?? "the role's own guidance"),
-                    files: files))
+                    what: "Shared by every \(role) seat", files: files,
+                    detail: "The \(role) role's own files, in every rig that uses it.",
+                    missing: "The \(role) role has no startup files.",
+                    about: spec["description"]?.string))
         }
 
         var culture: [GuidanceFile] = []
@@ -224,40 +349,46 @@ extension RigDraft {
         layers.append(
             GuidanceLayer(
                 kind: .culture, name: "Culture",
-                what: root["culture_file"] == nil
-                    ? "OpenRig's default culture, shared by every seat"
-                    : "OpenRig's default culture, then this rig's, shared by every seat",
-                files: culture))
+                what: "How OpenRig's agents work together", files: culture,
+                detail: root["culture_file"] == nil
+                    ? "OpenRig's default culture, shared by every seat."
+                    : "OpenRig's default culture, then this rig's own, shared by every seat.",
+                missing: "OpenRig's default culture file wasn't found here to preview. OpenRig still adds it when the "
+                    + "seat starts."))
 
         let rigFiles = resolve(root["startup"], in: specFolder)
         if !rigFiles.isEmpty {
             layers.append(
                 GuidanceLayer(
-                    kind: .rig, name: "Rig", what: "Startup files for every seat in this rig", files: rigFiles))
+                    kind: .rig, name: "Rig", what: "Shared by every seat in this rig", files: rigFiles,
+                    detail: "The template's startup files for the whole rig."))
         }
         let podFiles = resolve(pod?["startup"], in: specFolder)
         if !podFiles.isEmpty {
             layers.append(
                 GuidanceLayer(
-                    kind: .pod, name: "Pod", what: "Startup files for every seat in the \(seat.pod) pod",
-                    files: podFiles))
+                    kind: .pod, name: "Pod",
+                    what: "Shared by every seat in the \(seat.pod) pod", files: podFiles,
+                    detail: "The template's startup files for the \(seat.pod) pod."))
         }
         let memberFiles = resolve(member?["startup"], in: specFolder)
         if !memberFiles.isEmpty {
             layers.append(
                 GuidanceLayer(
-                    kind: .seat, name: "Seat startup", what: "The template's own files for \(seat.member)",
+                    kind: .seat, name: "Seat startup", what: "The template's files for \(seat.member)",
                     files: memberFiles))
         }
         if !isTerminal {
             layers.append(
                 GuidanceLayer(
-                    kind: .notes, name: "Seat notes", what: "Extra instructions for \(seat.member) only",
+                    kind: .notes, name: "Seat notes", what: "Your instructions for \(seat.member)",
                     files: [
                         GuidanceFile(
                             path: Self.notesPath(seat), url: specFolder.appending(path: Self.notesPath(seat)),
                             delivery: .sent)
-                    ]))
+                    ],
+                    detail: "Sent to \(seat.member) after the layers above. Saved in the rig's spec as "
+                        + "\(Self.notesPath(seat)), beside rig.yaml."))
         }
         if let assets, !isTerminal {
             let start = [
@@ -269,8 +400,14 @@ extension RigDraft {
             layers.append(
                 GuidanceLayer(
                     kind: .openRig, name: "OpenRig",
-                    what: "How to find its identity, skills and help, and on a fresh start, the onboarding",
-                    files: start.map { GuidanceFile(path: $0.0, url: assets.appending(path: $0.1), delivery: .sent) }))
+                    what: "How the seat finds its identity, skills and help",
+                    files: start.map { GuidanceFile(path: $0.0, url: assets.appending(path: $0.1), delivery: .sent) },
+                    detail: "OpenRig's own start files. On a fresh start, the seat also gets its onboarding."))
+        }
+        for l in layers.indices {
+            for f in layers[l].files.indices {
+                layers[l].files[f].isOpenRigs = GuidanceFile.isShipped(layers[l].files[f].url, project: project)
+            }
         }
         return layers
     }
@@ -319,6 +456,29 @@ extension RigDraft {
     /// Skills OpenRig can install for this seat, leaving out the role's own: the pools of the role's agent spec and
     /// the specs it imports, the project's `.claude/skills` and `.agents/skills`, then the managed catalog.
     public func skillChoices(for seat: Seat, project: URL?, catalog: URL?) -> [SkillChoice] {
+        var found = poolSkills(seat)
+        if let project {
+            for dir in [".claude/skills", ".agents/skills"] {
+                found += Self.skills(in: project.appending(path: dir), source: .project)
+            }
+        }
+        if let catalog { found += Self.skills(in: catalog, source: .library) }
+        var seen = Set(roleSkills(seat))
+        return found.filter { seen.insert($0.id).inserted }
+    }
+
+    /// What each of the role's skills does, from its pools' SKILL.md files, by id.
+    public func roleSkillSummaries(_ seat: Seat) -> [String: String] {
+        let role = Set(roleSkills(seat))
+        var out: [String: String] = [:]
+        for skill in poolSkills(seat) where role.contains(skill.id) && out[skill.id] == nil {
+            out[skill.id] = skill.summary
+        }
+        return out
+    }
+
+    /// The skills in the pools of the role's agent spec and the specs it imports.
+    private func poolSkills(_ seat: Seat) -> [SkillChoice] {
         var found: [SkillChoice] = []
         if let agent = agentFolder(seat), let spec = Self.agentSpec(in: agent) {
             var specs = [(agent, spec)]
@@ -335,14 +495,7 @@ extension RigDraft {
                 }
             }
         }
-        if let project {
-            for dir in [".claude/skills", ".agents/skills"] {
-                found += Self.skills(in: project.appending(path: dir), source: .project)
-            }
-        }
-        if let catalog { found += Self.skills(in: catalog, source: .library) }
-        var seen = Set(roleSkills(seat))
-        return found.filter { seen.insert($0.id).inserted }
+        return found
     }
 
     static func agentSpec(in folder: URL) -> Node? {
