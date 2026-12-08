@@ -487,19 +487,24 @@ final class AppStore {
         await refreshNow()
     }
 
-    /// The New Rig sheet's state while it is open (Rig › New Rig…).
+    /// The New Rig sheet's state while it is open (Rig › New Rig…). One at a time, app-wide.
     var newRig: NewRigStore?
+    /// The main window showing the New Rig sheet; only that window presents it.
+    private(set) var newRigWindow: UUID?
+    /// The main window last in front, set by ContentView: New Rig opens there when no window asked.
+    var frontWindow: UUID?
 
-    /// Opens New Rig. `folder` fills the project folder (the DEBUG hook does, as the folder panel can't be scripted).
-    func showNewRig(folder: URL? = nil) {
-        let store = NewRigStore(
+    /// Opens New Rig over `window`, else the front main window. `folder` fills the project folder (the DEBUG hook
+    /// does, as the folder panel can't be scripted).
+    func showNewRig(folder: URL? = nil, window: UUID? = nil) {
+        guard newRig == nil, let window = window ?? frontWindow else { return }
+        newRigWindow = window
+        newRig = NewRigStore(
             client: client, actions: actions, openRigHome: locator.openRigHome,
-            existingRigs: Set(rigs.map(\.name)), shellPath: shellPath
+            existingRigs: Set(rigs.map(\.name)), shellPath: shellPath, folder: folder
         ) { [weak self] name in
             await self?.rigLaunched(name)
         }
-        store.folder = folder
-        newRig = store
     }
 
     /// Selects a rig New Rig just started, once the rig list has it.

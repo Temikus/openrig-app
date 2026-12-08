@@ -25,9 +25,10 @@ struct ContentView: View {
     /// Grows while the inspector shows, so the window can't shrink until the panes overflow it and cut off the sidebar.
     @State private var minimumWidth: CGFloat = 820
     @State private var inspectorMax = InspectorRoom.max
+    /// Names this window to AppStore, so New Rig's sheet opens only over the window that asked for it.
+    @State private var windowID = UUID()
 
     var body: some View {
-        @Bindable var store = store
         NavigationSplitView {
             RigSidebar(removing: $removing) { summary in
                 store.selectedRigID = summary.id
@@ -127,9 +128,17 @@ struct ContentView: View {
                 if !Task.isCancelled { showsGoTo = true }
             }
         #endif
-        .sheet(item: $store.newRig) { NewRigSheet(model: $0).environment(store.actions) }
-        .onChange(of: appearsActive, initial: true) { store.windowInFront = appearsActive }
-        .onDisappear { store.windowInFront = false }
+        .sheet(item: newRigBinding) { NewRigSheet(model: $0).environment(store.actions) }
+        .environment(\.mainWindowID, windowID)
+        .onAppear { if store.frontWindow == nil { store.frontWindow = windowID } }
+        .onChange(of: appearsActive, initial: true) {
+            store.windowInFront = appearsActive
+            if appearsActive { store.frontWindow = windowID }
+        }
+        .onDisappear {
+            store.windowInFront = false
+            if store.frontWindow == windowID { store.frontWindow = nil }
+        }
     }
 
     private var removingBinding: Binding<Bool> {
@@ -149,7 +158,16 @@ struct ContentView: View {
             stopRig: store.selectedRig.map { !isStopped($0) && store.isUp && store.rigOps[$0.id] == nil } == true
                 ? { showsStopConfirmation = true } : nil,
             archiveRig: removable.map { rig in { removing = Removal(kind: .archive, rig: rig) } },
-            deleteRig: removable.map { rig in { removing = Removal(kind: .delete, rig: rig) } })
+            deleteRig: removable.map { rig in { removing = Removal(kind: .delete, rig: rig) } },
+            newRig: { [windowID] in store.showNewRig(window: windowID) })
+    }
+
+    private var newRigBinding: Binding<NewRigStore?> {
+        Binding {
+            store.newRigWindow == windowID ? store.newRig : nil
+        } set: {
+            if $0 == nil, store.newRigWindow == windowID { store.newRig = nil }
+        }
     }
 
     @ToolbarContentBuilder private var detailToolbar: some ToolbarContent {
@@ -351,6 +369,7 @@ struct RigSidebar: View {
     /// toolbar's does.
     let stopRig: (RigSummary) -> Void
     @Environment(AppStore.self) private var store
+    @Environment(\.mainWindowID) private var windowID
 
     var body: some View {
         @Bindable var store = store
@@ -368,14 +387,14 @@ struct RigSidebar: View {
                 } description: {
                     Text("Build one from a template.")
                 } actions: {
-                    Button("New Rig…") { store.showNewRig() }
+                    Button("New Rig…") { store.showNewRig(window: windowID) }
                 }
             }
         }
         // Right-click: a row's actions, or New Rig… in the list's empty space.
         .contextMenu(forSelectionType: RigSummary.ID.self) { ids in
             if ids.isEmpty {
-                if canAddRig { Button("New Rig…") { store.showNewRig() } }
+                if canAddRig { Button("New Rig…") { store.showNewRig(window: windowID) } }
             } else if ids.count == 1, let rig = store.rigs.first(where: { ids.contains($0.id) }) {
                 menu(for: rig)
             }
@@ -383,7 +402,7 @@ struct RigSidebar: View {
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 6) {
                 Button {
-                    store.showNewRig()
+                    store.showNewRig(window: windowID)
                 } label: {
                     Label("New Rig", systemImage: "plus")
                 }
