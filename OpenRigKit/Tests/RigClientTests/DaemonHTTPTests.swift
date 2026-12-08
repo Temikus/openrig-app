@@ -35,6 +35,13 @@ import Testing
         #expect(sent["updatedSince"] == "2026-11-18T11:06:40.250Z")
     }
 
+    @Test func aSpecIDIsOnePathComponent() async {
+        _ = try? await client("spec").specReview(id: "mine/pay ments?x")
+        let url = QueryProtocol.lastURL.withLock { $0["spec.query.test"] }
+        #expect(url?.path(percentEncoded: true) == "/api/specs/library/mine%2Fpay%20ments%3Fx/review")
+        #expect(url?.query == nil)
+    }
+
     @Test func openRowsToAPersonAreUnchanged() async throws {
         _ = try await client("person").openRows(to: "artem@external")
         #expect(
