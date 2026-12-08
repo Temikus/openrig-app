@@ -751,10 +751,18 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - 820×520: the preview stacked under the table, with the footer at the bottom.
 - **Review fixes (2026-12-09):**
   - Merged #32's review fixes: the preview hides while the Add Seat panel replaces the table, and a rig with no seats shows No Seats Yet instead of an empty preview.
-  - Text is never scaled: a graph wider than its space scrolls sideways. Pod names are `.caption2` semibold; seat cards are 150 × 52 for two lines of runtime and model.
+  - Text is never scaled: a graph wider than its space scrolls sideways. Pod names are `.caption2` semibold; seat cards are 150 × 52.
   - Pods are named by id, as the table's caption names them, not by the template's `label`, and not in capitals.
-  - A card's second line is the table's words (`ModelChoices.seatLine`, tested): "Claude Code · Opus", "Claude Code · Opus (role's model)", "Claude Code default", or "Terminal".
-  - The key reads "hands work to", "can watch" and "other link", as the table's caption and Add Seat's Links do.
-  - VoiceOver and the diagram's tooltip list every link in those words ("lead hands work to build; …", `RigDraft.previewLinksText`, tested); a card reads "build in pod dev, Claude Code, Opus".
-  - Stacked under the table, the preview comes after the table's captions and takes the step's width; it scrolls only sideways, so the step keeps one vertical scroll.
-  - Not checked in the running app: the look at 600×380 and beside a narrow table.
+  - A card names the runtime and the model in the table's words (`ModelChoices.seatCard`, tested): "Claude Code" and "Opus" or "Opus (role's model)", "Claude Code default", or "Terminal".
+  - VoiceOver lists every link in the table's plain words ("lead hands work to build; …", `RigDraft.previewLinksText`, tested); a card reads "build in pod dev, Claude Code, Opus".
+  - The preview comes after the table's captions and takes the step's width; it scrolls only sideways, so the step keeps one vertical scroll.
+- **UX review fixes (2026-12-09, round 2):**
+  - Arrows: a wire ends in a 7 pt arrowhead instead of a dot (`WireLayer.arrowheads`, opt-in; the live canvas is unchanged), on every link but "works with". A watch line runs from the watcher to the watched seat (`previewWireRequests`, tested), so every arrow reads as the table's words. Layout still ranks columns as the canvas does.
+  - The key lists only the line styles present, named by their verbs ("hands work to", "can watch", "takes problems to / is started by", "works with" without an arrow; `RigDraft.previewKey`, tested), with arrow swatches. No links shows "No links between these seats yet."
+  - Lines draw at `WireStyle.legible`: full `.secondary`, 2 pt delegates, 1.5 pt others, the key's own style. Computed on the panel and pod tints from the system colours: about 3.8:1 in light and 5.2:1 in dark (the canvas's resting delegates are 2.4:1 in light).
+  - Cards put the runtime and the model on their own lines, each one line, cut in the middle.
+  - The preview is always under the table: the beside layout never fit at the 1120 default, and it jumped as model labels changed the table's width.
+  - When the graph is wider than its space, its right edge fades until scrolled to the end, and "Scroll sideways to see every pod." shows under it.
+  - The title is "How these seats work together", a headline; VoiceOver uses the same words. The diagram's tooltip is gone (the cards have their own).
+  - The caption under the table reads "Links for added seats come from how the templates use their roles." The graph shows each link.
+  - Not checked in the running app: the arrows' look, the fade, and the layout at 600×380.

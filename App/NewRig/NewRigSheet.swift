@@ -408,10 +408,6 @@ struct NewRigSeats: View {
     @Bindable var model: NewRigStore
     /// Back on "Add Seat…" when the panel closes.
     @FocusState private var addFocused: Bool
-    /// The step's width and the table's own: the preview goes beside the table when both fit, else under it.
-    @State private var width: CGFloat = 0
-    @State private var tableWidth: CGFloat = 600
-    static let previewWidth: CGFloat = 280
 
     var body: some View {
         Group {
@@ -452,24 +448,11 @@ struct NewRigSeats: View {
                     addButton
                 }
             } else if let draft = model.draft {
-                if width >= tableWidth + 24 + Self.previewWidth {
-                    HStack(alignment: .top, spacing: 24) {
-                        table(draft)
-                        SeatsPreview(model: model, draft: draft, width: Self.previewWidth)
-                    }
-                    captions(draft)
-                } else {
-                    // Under the table, after its captions, so they stay with the table they explain.
-                    table(draft)
-                    captions(draft)
-                    SeatsPreview(model: model, draft: draft, width: max(160, width))
-                }
+                table(draft)
+                captions(draft)
+                // Always under the table: the table is about 1040 pt wide, wider than the step at the sheet's 1120.
+                SeatsPreview(model: model, draft: draft)
             }
-        }
-        .onGeometryChange(for: CGFloat.self) {
-            $0.size.width
-        } action: {
-            width = $0
         }
     }
 
@@ -491,13 +474,7 @@ struct NewRigSeats: View {
                     SeatRow(model: model, seat: seat)
                 }
             }
-            .onGeometryChange(for: CGFloat.self) {
-                $0.size.width
-            } action: {
-                tableWidth = $0
-            }
         }
-        .frame(maxWidth: tableWidth)
     }
 
     @ViewBuilder private func captions(_ draft: RigDraft) -> some View {
@@ -508,13 +485,11 @@ struct NewRigSeats: View {
         .font(.caption)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
+        // The preview draws each link; this says where an added seat's come from.
         if !draft.addedEdges.isEmpty {
-            Text(
-                "Links for the seats you added, from how the templates use their roles: "
-                    + draft.addedEdges.map(\.plainWords).joined(separator: "; ") + "."
-            )
-            .font(.caption).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            Text("Links for added seats come from how the templates use their roles.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

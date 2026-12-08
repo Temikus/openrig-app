@@ -32,22 +32,101 @@ extension RigDraft {
         }
     }
 
-    /// The preview's links in plain words, as VoiceOver and its tooltip read them: "lead hands work to build; …".
+    /// The preview's links in plain words, as VoiceOver reads them: "lead hands work to build; …".
     public var previewLinksText: String {
         let edges = previewEdges
-        return edges.isEmpty ? "No links" : edges.map(\.plainWords).joined(separator: "; ")
+        return edges.isEmpty ? Self.noLinks : edges.map(\.plainWords).joined(separator: "; ")
+    }
+
+    public static let noLinks = "No links between these seats yet."
+
+    /// The preview's key: one entry per line style present, named by the verbs it stands for here.
+    /// Dotted lines split in two: with an arrow ("takes problems to / is started by") and without ("works with").
+    public var previewKey: [PreviewKeyEntry] {
+        var entries: [PreviewKeyEntry] = []
+        for edge in previewEdges {
+            let kind = edge.wireKind
+            let arrow = edge.hasArrow
+            if let i = entries.firstIndex(where: { $0.kind == kind && $0.arrow == arrow }) {
+                if !entries[i].verbs.contains(edge.verb) { entries[i].verbs.append(edge.verb) }
+            } else {
+                entries.append(PreviewKeyEntry(kind: kind, arrow: arrow, verbs: [edge.verb]))
+            }
+        }
+        let order: [WireKind] = [.delegates, .observes, .related]
+        let rank = { (entry: PreviewKeyEntry) in
+            (order.firstIndex(of: entry.kind) ?? order.count, entry.arrow ? 0 : 1)
+        }
+        return entries.sorted { rank($0) < rank($1) }
     }
 }
 
+/// A line style in the preview's key and the verbs it stands for.
+public struct PreviewKeyEntry: Sendable, Equatable {
+    public var kind: WireKind
+    public var arrow: Bool
+    public var verbs: [String]
+
+    /// "takes problems to / is started by".
+    public var words: String { verbs.joined(separator: " / ") }
+}
+
+extension RigDraft.Edge {
+    /// The canvas's line style for this kind (`specWireRequests`).
+    var wireKind: WireKind {
+        switch kind {
+        case "delegates_to": .delegates
+        case "can_observe": .observes
+        default: .related
+        }
+    }
+
+    /// Every kind reads one way but `collaborates_with`, which runs both ways.
+    var hasArrow: Bool { kind != "collaborates_with" }
+}
+
+/// The preview's wires: the canvas's, except a watch line runs from the watcher to the seat it watches, so its arrow
+/// reads as the table's "r1 can watch qa". The canvas runs it the other way (`specWireRequests`).
+public func previewWireRequests(for graph: RigGraph) -> [WireRequest] {
+    specWireRequests(for: graph).map { request in
+        guard request.kind == .observes else { return request }
+        return WireRequest(id: request.id, source: request.target, target: request.source, kind: request.kind)
+    }
+}
+
+/// The wires the preview ends with an arrow: every edge but `collaborates_with`.
+public func previewArrowheads(for graph: RigGraph) -> Set<String> {
+    Set(graph.edges.filter { $0.kind.rawValue != "collaborates_with" }.map(\.id))
+}
+
+/// A seat card's lines under its name, in the Seats table's words: the runtime ("Claude Code"), then the model
+/// ("Opus", "Opus (role's model)"). With no model to name, the runtime line is the table's ("Claude Code default").
+public struct SeatCardLines: Sendable, Equatable {
+    public var runtime: String
+    public var model: String?
+
+    public init(runtime: String, model: String? = nil) {
+        self.runtime = runtime
+        self.model = model
+    }
+
+    /// Both lines, as VoiceOver reads them: "Claude Code, Opus".
+    public var spoken: String { [runtime, model].compactMap { $0 }.joined(separator: ", ") }
+}
+
 extension ModelChoices {
-    /// A seat's runtime and model as the preview's card shows them, in the Seats table's words: "Claude Code · Opus",
-    /// "Claude Code · Opus (role's model)", "Claude Code default", "Terminal". `roleModel` is the role's own model.
-    public func seatLine(runtime: String, model: String?, roleModel: String?) -> String {
+    /// `roleModel` is the role's own model, which the seat runs when it sets none.
+    public func seatCard(runtime: String, model: String?, roleModel: String?) -> SeatCardLines {
         let name = Runtime.label(runtime)
-        if ["stub", Runtime.terminal].contains(runtime) { return name }
-        if let model { return "\(name) · \(models(including: model).first { $0.id == model }?.label ?? model)" }
-        if roleModel != nil { return "\(name) · \(roleDefault(model: roleModel, runtime: runtime))" }
-        return roleDefault(model: nil, runtime: runtime)
+        if ["stub", Runtime.terminal].contains(runtime) { return SeatCardLines(runtime: name) }
+        if let model {
+            let label = models(including: model).first { $0.id == model }?.label ?? model
+            return SeatCardLines(runtime: name, model: label)
+        }
+        if roleModel != nil {
+            return SeatCardLines(runtime: name, model: roleDefault(model: roleModel, runtime: runtime))
+        }
+        return SeatCardLines(runtime: roleDefault(model: nil, runtime: runtime))
     }
 }
 

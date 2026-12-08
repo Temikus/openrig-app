@@ -104,7 +104,7 @@ import Testing
                 == "build hands work to qa; lead hands work to build; lead hands work to qa; r1 can watch qa")
         draft.remove("dev.qa")
         draft.remove("dev.build")
-        #expect(draft.previewLinksText == "No links")
+        #expect(draft.previewLinksText == "No links between these seats yet.")
     }
 
     /// An added edge the template already has is said once.
@@ -121,24 +121,79 @@ import Testing
         #expect(draft.previewEdges.last == .init(kind: "delegates_to", from: "dev.build", to: "dev.qa2"))
     }
 
-    /// A card's second line, in the table's words: the model's label, never its bare id.
+    /// A card's lines, in the table's words: the model's label, never its bare id.
     @Test func aCardNamesRuntimeAndModelAsTheTableDoes() {
         let claude = ModelChoices(models: [.init(id: "opus", label: "Opus"), .init(id: "sonnet", label: "Sonnet")])
-        #expect(claude.seatLine(runtime: "claude-code", model: "opus", roleModel: nil) == "Claude Code · Opus")
+        let opus = claude.seatCard(runtime: "claude-code", model: "opus", roleModel: nil)
+        #expect(opus == SeatCardLines(runtime: "Claude Code", model: "Opus"))
+        #expect(opus.spoken == "Claude Code, Opus")
         #expect(
-            claude.seatLine(runtime: "claude-code", model: nil, roleModel: "sonnet")
-                == "Claude Code · Sonnet (role's model)")
-        #expect(claude.seatLine(runtime: "claude-code", model: nil, roleModel: nil) == "Claude Code default")
+            claude.seatCard(runtime: "claude-code", model: nil, roleModel: "sonnet")
+                == SeatCardLines(runtime: "Claude Code", model: "Sonnet (role's model)"))
         #expect(
-            claude.seatLine(runtime: "claude-code", model: "claude-opus-5-5", roleModel: nil)
-                == "Claude Code · claude-opus-5-5", "a typed ID shows as typed, as in the pop-up")
-        #expect(ModelChoices().seatLine(runtime: "codex", model: nil, roleModel: nil) == "Codex default")
+            claude.seatCard(runtime: "claude-code", model: nil, roleModel: nil)
+                == SeatCardLines(runtime: "Claude Code default"))
+        #expect(
+            claude.seatCard(runtime: "claude-code", model: "claude-opus-5-5", roleModel: nil).model
+                == "claude-opus-5-5", "a typed ID shows as typed, as in the pop-up")
+        #expect(ModelChoices().seatCard(runtime: "codex", model: nil, roleModel: nil).spoken == "Codex default")
     }
 
     @Test func aTerminalOrStubCardNamesOnlyItsRuntime() {
         let claude = ModelChoices(models: [.init(id: "opus", label: "Opus")])
-        #expect(claude.seatLine(runtime: Runtime.terminal, model: "opus", roleModel: "opus") == "Terminal")
-        #expect(claude.seatLine(runtime: "stub", model: nil, roleModel: nil) == "Stub (test)")
+        #expect(
+            claude.seatCard(runtime: Runtime.terminal, model: "opus", roleModel: "opus")
+                == SeatCardLines(runtime: "Terminal"))
+        #expect(claude.seatCard(runtime: "stub", model: nil, roleModel: nil) == SeatCardLines(runtime: "Stub (test)"))
+    }
+
+    /// The canvas runs a watch line from the watched seat; the preview runs it from the watcher, so its arrow reads
+    /// "r1 can watch qa". Other kinds keep the canvas's direction.
+    @Test func aWatchLineRunsFromTheWatcher() throws {
+        let graph = try factory().previewGraph
+        let canvas = specWireRequests(for: graph)
+        let preview = previewWireRequests(for: graph)
+        #expect(canvas.contains { $0.kind == .observes && $0.source == "dev.qa" && $0.target == "review.r1" })
+        #expect(preview.contains { $0.kind == .observes && $0.source == "review.r1" && $0.target == "dev.qa" })
+        #expect(preview.filter { $0.kind != .observes } == canvas.filter { $0.kind != .observes })
+        #expect(preview.map(\.id) == canvas.map(\.id))
+    }
+
+    @Test func everyLinkButWorksWithGetsAnArrow() throws {
+        var draft = try factory()
+        let seat = RigDraft.Seat.added(pod: "dev", member: "pair", role: "/roles/implementer", runtime: "codex")
+        draft.add(seat, edges: [.init(kind: "collaborates_with", from: "dev.build", to: "dev.pair")])
+        let graph = draft.previewGraph
+        let arrows = previewArrowheads(for: graph)
+        #expect(arrows.count == graph.edges.count - 1)
+        #expect(!arrows.contains { $0.contains("collaborates_with") })
+    }
+
+    /// The key lists only the line styles present, named by their verbs here.
+    @Test func theKeyNamesTheLinksPresent() throws {
+        var draft = try factory()
+        #expect(
+            draft.previewKey == [
+                .init(kind: .delegates, arrow: true, verbs: ["hands work to"]),
+                .init(kind: .observes, arrow: true, verbs: ["can watch"]),
+            ])
+        let seat = RigDraft.Seat.added(pod: "dev", member: "pair", role: "/roles/implementer", runtime: "codex")
+        draft.add(
+            seat,
+            edges: [
+                .init(kind: "collaborates_with", from: "dev.build", to: "dev.pair"),
+                .init(kind: "escalates_to", from: "dev.pair", to: "orch.lead"),
+                .init(kind: "spawned_by", from: "dev.pair", to: "orch.lead"),
+            ])
+        draft.remove("review.r1")
+        #expect(
+            draft.previewKey == [
+                .init(kind: .delegates, arrow: true, verbs: ["hands work to"]),
+                .init(kind: .related, arrow: true, verbs: ["takes problems to", "is started by"]),
+                .init(kind: .related, arrow: false, verbs: ["works with"]),
+            ])
+        #expect(draft.previewKey[1].words == "takes problems to / is started by")
+        #expect(RigDraft.blank().previewKey.isEmpty)
     }
 
     @Test func aBlankDraftIsAnEmptyGraph() {

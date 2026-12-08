@@ -3,19 +3,23 @@ import RigDomain
 import RigModel
 import SwiftUI
 
-/// Seats' "who hands work to whom": the draft laid out and wired by the rig canvas's own engine (`layoutRig`,
-/// `routeCanvas`, `WireLayer`), at a smaller size. Read-only: it follows the table as seats change.
+/// How the seats link: the draft laid out and wired by the rig canvas's own engine (`layoutRig`, `routeCanvas`,
+/// `WireLayer`), at a smaller size, with arrows. Read-only: it follows the table as seats change.
 struct SeatsPreview: View {
     let model: NewRigStore
     let draft: RigDraft
-    /// The width it may take. A wider graph scrolls sideways: text is never scaled.
-    let width: CGFloat
+    /// The width it has. A wider graph scrolls sideways: text is never scaled.
+    @State private var room: CGFloat = 0
+    /// Scrolled to the right end: no fade there.
+    @State private var atEnd = false
 
-    /// The canvas's metrics, tightened for a side panel. The engine and the wire styles are the canvas's.
+    static let title = "How these seats work together"
+
+    /// The canvas's metrics, tightened for the step. The engine is the canvas's.
     static let metrics: LayoutMetrics = {
         var m = LayoutMetrics()
         m.seatWidth = 150
-        // Name, then up to two lines of runtime and model.
+        // Name, runtime, model: one line each.
         m.defaultSeatHeight = 52
         m.podPadding = 8
         m.podHeader = 22
@@ -28,21 +32,32 @@ struct SeatsPreview: View {
     }()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Preview · who hands work to whom").font(.caption).foregroundStyle(.secondary)
-            diagram(draft.previewGraph)
-            legend
-        }
-        .frame(width: width, alignment: .leading)
-    }
-
-    private func diagram(_ graph: RigGraph) -> some View {
+        let graph = draft.previewGraph
         let layout = layoutRig(layoutInput(for: graph), metrics: Self.metrics)
-        let routes = routeCanvas(layout, spec: specWireRequests(for: graph), work: [])
+        let routes = routeCanvas(layout, spec: previewWireRequests(for: graph), work: [])
         // Wires can run around a pod past the layout's margin: the frame takes them in too.
         let bounds = previewBounds(layout, routes: routes)
-        let links = draft.previewLinksText
-        return ScrollView(.horizontal) {
+        let overflows = room > 0 && bounds.width > room + 0.5
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Self.title).font(.headline)
+            diagram(graph, layout: layout, routes: routes, bounds: bounds, fades: overflows && !atEnd)
+            if overflows {
+                Text("Scroll sideways to see every pod.").font(.caption).foregroundStyle(.secondary)
+            }
+            legend
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.width
+        } action: {
+            room = $0
+        }
+    }
+
+    private func diagram(
+        _ graph: RigGraph, layout: CanvasLayout, routes: RouteResult, bounds: CGRect, fades: Bool
+    ) -> some View {
+        ScrollView(.horizontal) {
             ZStack(alignment: .topLeading) {
                 ForEach(graph.pods) { pod in
                     if let frame = layout.pods[pod.id] {
@@ -50,10 +65,10 @@ struct SeatsPreview: View {
                             .offset(x: frame.minX, y: frame.minY)
                     }
                 }
-                WireLayer(routes: routes, selectedQItem: nil)
+                WireLayer(routes: routes, selectedQItem: nil, arrowheads: previewArrowheads(for: graph), legible: true)
                 ForEach(draft.seats) { seat in
                     if let frame = layout.seats[seat.id] {
-                        PreviewSeat(name: seat.member, pod: seat.pod, line: line(seat))
+                        PreviewSeat(name: seat.member, pod: seat.pod, lines: lines(seat))
                             .frame(width: frame.width, height: frame.height)
                             .offset(x: frame.minX, y: frame.minY)
                     }
@@ -63,38 +78,66 @@ struct SeatsPreview: View {
             .offset(x: -bounds.minX, y: -bounds.minY)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .onScrollGeometryChange(for: Bool.self) {
+            $0.contentOffset.x + $0.containerSize.width >= $0.contentSize.width - 1
+        } action: { _, end in
+            atEnd = end
+        }
+        // Overlay scrollers stay hidden until scrolled: the fade says there is more to the right.
+        .mask {
+            HStack(spacing: 0) {
+                Rectangle()
+                if fades {
+                    LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: 24)
+                }
+            }
+        }
         // No wider than the graph, so a small one keeps a snug background.
         .frame(maxWidth: bounds.width, alignment: .leading)
         .frame(height: bounds.height)
         .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 10))
-        .help(links)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Preview, who hands work to whom")
+        .accessibilityLabel(Self.title)
         // The wires are drawn, not elements: say them in the table's words.
-        .accessibilityValue(links)
+        .accessibilityValue(draft.previewLinksText)
     }
 
-    /// The card's second line, in the table's words: "Claude Code · Opus", "Claude Code default", "Terminal".
-    private func line(_ seat: RigDraft.Seat) -> String {
-        model.choices(for: seat.runtime).seatLine(
+    private func lines(_ seat: RigDraft.Seat) -> SeatCardLines {
+        model.choices(for: seat.runtime).seatCard(
             runtime: seat.runtime, model: seat.model, roleModel: model.roleDefaults[seat.id]?.model)
     }
 
-    /// The link words match the table's caption and Add Seat's Links ("lead hands work to build").
-    private var legend: some View {
-        HStack(spacing: 12) {
-            let entries = [(WireKind.delegates, "hands work to"), (.observes, "can watch"), (.related, "other link")]
-            ForEach(entries, id: \.0) { kind, label in
-                HStack(spacing: 4) {
-                    LegendSwatch(style: WireStyle.focused(kind))
-                    Text(label)
+    /// Only the line styles this rig has, named by their verbs here, in the words of the table's links.
+    @ViewBuilder private var legend: some View {
+        let key = draft.previewKey
+        if key.isEmpty {
+            Text(RigDraft.noLinks).font(.caption).foregroundStyle(.secondary)
+        } else {
+            HStack(spacing: 12) {
+                ForEach(key, id: \.words) { entry in
+                    HStack(spacing: 4) {
+                        LegendSwatch(style: WireStyle.legible(entry.kind), arrow: entry.arrow)
+                        Text(entry.words)
+                    }
                 }
             }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Key: " + key.map { "\(Self.lineName($0)), \($0.words)" }.joined(separator: "; "))
         }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Key: solid line, hands work to; dashed, can watch; dotted, other link")
+    }
+
+    /// "Solid arrow", "dashed arrow", "dotted line".
+    private static func lineName(_ entry: PreviewKeyEntry) -> String {
+        let dash =
+            switch entry.kind {
+            case .delegates: "solid"
+            case .observes: "dashed"
+            default: "dotted"
+            }
+        return "\(dash) \(entry.arrow ? "arrow" : "line")"
     }
 }
 
@@ -116,23 +159,30 @@ private struct PreviewPod: View {
     }
 }
 
-/// A seat card: its name, then its runtime and model.
+/// A seat card: its name, its runtime, then its model, one line each.
 private struct PreviewSeat: View {
     let name: String
     let pod: String
-    let line: String
+    let lines: SeatCardLines
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(name).font(.caption.weight(.semibold)).lineLimit(1)
-            Text(line).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(name).font(.caption.weight(.semibold))
+            Group {
+                Text(lines.runtime)
+                if let model = lines.model { Text(model) }
+            }
+            .font(.caption2).foregroundStyle(.secondary)
         }
+        .lineLimit(1)
+        // A long typed model ID keeps its start and its date.
+        .truncationMode(.middle)
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 6))
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
-        .help(line)
+        .help(lines.spoken)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(name) in pod \(pod), \(line.replacingOccurrences(of: " · ", with: ", "))")
+        .accessibilityLabel("\(name) in pod \(pod), \(lines.spoken)")
     }
 }
