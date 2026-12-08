@@ -150,14 +150,14 @@ struct NewRigSheet: View {
     /// the list, not to another step or out of the sheet.
     @ViewBuilder private func detailActions(_ seat: RigDraft.Seat) -> some View {
         Text(
-            "Notes and skills you add here are saved with this rig, for \(seat.member) only. The "
-                + "\(model.roles[seat.id] ?? "seat's") role and its files don't change."
+            "Changes here are for \(seat.member) only. The \(model.roles[seat.id] ?? "seat's") role and its files "
+                + "don't change."
         )
         .foregroundStyle(.secondary)
         Spacer(minLength: 8)
         Button("Done") { model.detailSeat = nil }
-            // Return in the notes is a new line.
-            .keyboardShortcut(model.notesFocused ? nil : .defaultAction)
+            // Return in the notes is a new line; in the skill filter it adds the only match.
+            .keyboardShortcut(model.detailTyping ? nil : .defaultAction)
     }
 
     @ViewBuilder private var stepActions: some View {
@@ -868,7 +868,9 @@ struct SeatRow: View {
             VStack(alignment: .leading, spacing: 0) {
                 if seat.runtime == Runtime.terminal {
                     Text(seat.member).fontWeight(.semibold)
-                        .help("A terminal seat runs a shell, so it reads no startup files and has no notes or skills.")
+                        .help(
+                            "A terminal seat runs a shell, so it reads no startup files. Its notes and skills are "
+                                + "kept for when you switch it back.")
                 } else {
                     // Opens the seat's detail: its guidance, notes and skills.
                     Button(seat.member) { model.detailSeat = seat.id }
@@ -877,7 +879,7 @@ struct SeatRow: View {
                         .help("Show what \(seat.member) reads at startup, and give it notes or skills")
                         .accessibilityHint("Shows what it reads at startup, its notes and its skills")
                 }
-                Text([seat.pod, seat.extras].compactMap(\.self).joined(separator: " · "))
+                Text(["\(seat.pod) pod", seat.extras].compactMap(\.self).joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
             }
             .contentShape(.rect)

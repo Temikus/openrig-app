@@ -58,6 +58,7 @@ final class NewRigStore {
     /// The project folder. Until the spec is saved, an untyped name follows it; after, the name is fixed.
     var folder: URL? {
         didSet {
+            refreshDetail()
             guard let folder else { return }
             draft?.cwd = folder.path
             name = RigName.afterPicking(
@@ -86,8 +87,12 @@ final class NewRigStore {
     private(set) var edgeRules = EdgeRules(learningFrom: [])
     var draft: RigDraft? {
         didSet {
-            // An undo can take away the seat whose detail shows.
-            if let id = detailSeat, draft?.seats.contains(where: { $0.id == id }) != true { detailSeat = nil }
+            // An undo can take away the seat whose detail shows, or make it a terminal, which has no detail.
+            if let id = detailSeat {
+                let shown = draft?.seats.first { $0.id == id }
+                if shown == nil || shown?.runtime == Runtime.terminal { detailSeat = nil }
+            }
+            refreshDetail()
             // Read from the seats on every change, undo included, so a reused name never keeps another seat's role.
             let seats = { (draft: RigDraft?) in
                 draft?.seats.map { "\($0.id) \($0.agentRef ?? "") \($0.profile ?? "")" }
@@ -185,7 +190,7 @@ final class NewRigStore {
     }
 
     private func register(_ state: Choice, _ action: String) {
-        notesBurst = nil
+        typing.end()
         guard let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { $0.restore(state, action) }
         undoManager.setActionName(action)
@@ -419,45 +424,69 @@ final class NewRigStore {
     /// The seat whose detail shows in place of the Seats table. The footer becomes the detail's.
     var detailSeat: RigDraft.Seat.ID? {
         didSet {
-            notesBurst = nil
+            typing.end()
             notesFocused = false
+            filterFocused = false
+            refreshDetail()
         }
     }
-    /// The notes editor has focus: Return is its newline, not the footer's Done. Leaving it ends the typing burst.
+    /// The notes editor has focus: Return and Esc are its own, not the footer's Done or All Seats.
     var notesFocused = false {
-        didSet { if !notesFocused { notesBurst = nil } }
+        didSet { if !notesFocused { typing.end() } }
     }
-    /// The seat whose notes are being typed: the burst's first change registers the undo, the rest join it.
-    @ObservationIgnored private var notesBurst: RigDraft.Seat.ID?
+    /// The skill filter has focus: Return and Esc are its own.
+    var filterFocused = false
+    var detailTyping: Bool { notesFocused || filterFocused }
+    @ObservationIgnored private var typing = TypingBurst()
 
     func seat(_ id: RigDraft.Seat.ID) -> RigDraft.Seat? { draft?.seats.first { $0.id == id } }
 
     /// OpenRig's `daemon/assets`, found beside a built-in template.
     var assets: URL? { templates.lazy.compactMap { RigDraft.assets(besideShippedSpec: $0.path.path) }.first }
 
-    func guidance(for seat: RigDraft.Seat) -> [GuidanceLayer] {
-        draft?.guidance(for: seat, project: folder, assets: assets) ?? []
+    /// What the open detail reads from disk.
+    struct DetailReads {
+        /// The seat, role, runtime and folder they were read for.
+        var key: String
+        var guidance: [GuidanceLayer]
+        var roleSkills: [String]
+        /// The role skills' descriptions, by id.
+        var summaries: [String: String]
+        /// Every skill Add Skill can offer, the seat's added ones included.
+        var choices: [SkillChoice]
     }
 
-    func roleSkills(for seat: RigDraft.Seat) -> [String] { draft?.roleSkills(seat) ?? [] }
+    /// Read when the detail opens and when its seat's role, runtime or the folder change (an undo included), not on
+    /// each keystroke.
+    private(set) var detailReads: DetailReads?
 
-    /// What + Add Skill offers: skills OpenRig can install, less the role's and the ones already added.
-    func skillChoices(for seat: RigDraft.Seat) -> [SkillChoice] {
-        let added = Set(seat.addedSkills.map(\.id))
-        return (draft?.skillChoices(for: seat, project: folder, catalog: openRigHome.appending(path: "skills")) ?? [])
-            .filter { !added.contains($0.id) }
+    /// `force` reads the skill folders again, for when the Add Skill list opens.
+    func refreshDetail(force: Bool = false) {
+        guard let id = detailSeat, let seat = seat(id), let draft else {
+            if detailReads != nil { detailReads = nil }
+            return
+        }
+        let key = [seat.id, seat.runtime, seat.agentRef ?? "", seat.profile ?? "", folder?.path ?? ""]
+            .joined(separator: "\u{0}")
+        guard force || key != detailReads?.key else { return }
+        detailReads = DetailReads(
+            key: key, guidance: draft.guidance(for: seat, project: folder, assets: assets),
+            roleSkills: draft.roleSkills(seat), summaries: draft.roleSkillSummaries(seat),
+            choices: draft.skillChoices(for: seat, project: folder, catalog: openRigHome.appending(path: "skills")))
     }
 
-    /// One undo per burst of typing: the burst ends when the editor loses focus, the detail closes, or any other
-    /// edit, undo or redo happens.
+    /// One undo per burst of typing, named "Typing" as Mac apps do. A pause of a second, focus leaving the notes, the
+    /// detail closing, or any other edit, undo or redo ends the burst.
     func setNotes(_ notes: String, for id: RigDraft.Seat.ID) {
         guard let i = draft?.seats.firstIndex(where: { $0.id == id }), draft?.seats[i].notes != notes else { return }
-        if notesBurst == id {
+        let now = Date.now
+        if typing.joins(id, at: now) {
             draft?.seats[i].notes = notes
-        } else {
-            undoable("Edit Seat Notes") { draft?.seats[i].notes = notes }
-            notesBurst = id
+            return
         }
+        undoable("Typing") { draft?.seats[i].notes = notes }
+        // register() ended the burst; this change starts the next one.
+        _ = typing.joins(id, at: now)
     }
 
     func addSkill(_ skill: SkillChoice, to id: RigDraft.Seat.ID) {
