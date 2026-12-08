@@ -7,8 +7,8 @@ import Foundation
 /// transitions-canceled.json is one row's `/api/queue/<id>/transitions` from rig 0.7.22, with notes replaced.
 ///
 /// App contract: app-capabilities, app-credential (token replaced), app-needs-me-empty, app-request-answered,
-/// app-result and app-error-404-request-not-found were recorded from rig 0.7.21 with a temporary credential, ask
-/// text replaced. The other app-*.json files are written from its core-app.md and daemon source: an open ask,
+/// app-result and app-error-404-request-not-found were recorded from rig 0.7.21 with a temporary credential, decision
+/// text replaced. The other app-*.json files are written from its core-app.md and daemon source: an open decision,
 /// a receipt or a conflict can't be recorded without asking or answering on the person's queue.
 public enum RigFixtures {
     public static func data(_ name: String) throws -> Data {

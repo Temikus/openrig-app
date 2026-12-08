@@ -147,7 +147,7 @@ public struct RelayNeedsYou: Codable, Sendable, Equatable {
 
 /// One row of the Mac's Needs-you list.
 public struct RelayNeedsYouItem: Codable, Sendable, Equatable {
-    /// "ask", "prompt", "fyi", "held" or "seat".
+    /// "ask" (a decision; the name stays for paired phones on older builds), "prompt", "fyi", "held" or "seat".
     public var kind: String
     public var id: String
     public var rig: String

@@ -1,3 +1,4 @@
+import RigClient
 import RigDomain
 import RigModel
 import SwiftUI
@@ -15,6 +16,8 @@ struct ContentView: View {
     private var detailWidth: CGFloat? { measured.detailWidth }
     @State private var showsQueueTask = false
     @State private var showsStopConfirmation = false
+    /// An archive or delete waiting on confirmation, from a sidebar row or the Rig menu.
+    @State private var removing: Removal?
     @State private var showsGoTo = false
     /// Bumped by Rig › Needs You… to open the toolbar button's list.
     @State private var needsYouRequests = 0
@@ -26,17 +29,21 @@ struct ContentView: View {
     var body: some View {
         @Bindable var store = store
         NavigationSplitView {
-            RigSidebar()
-                .onGeometryChange(for: CGFloat.self) {
-                    $0.size.width.rounded()
-                } action: {
-                    measured.sidebarWidth = $0
-                    paneMeasured()
-                    debugWidths("sidebar \($0)")
-                }
-                // Hazard: keep this after `onGeometryChange`, as with the inspector's. Before it, the sidebar
-                // never got these limits and could be dragged down to 140 pt.
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230)
+            RigSidebar(removing: $removing) { summary in
+                store.selectedRigID = summary.id
+                // Next turn of the run loop: the toolbar's power item is rebuilt for the newly selected rig first.
+                Task { @MainActor in showsStopConfirmation = true }
+            }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.width.rounded()
+            } action: {
+                measured.sidebarWidth = $0
+                paneMeasured()
+                debugWidths("sidebar \($0)")
+            }
+            // Hazard: keep this after `onGeometryChange`, as with the inspector's. Before it, the sidebar
+            // never got these limits and could be dragged down to 140 pt.
+            .navigationSplitViewColumnWidth(min: 200, ideal: 230)
         } detail: {
             // The toolbar belongs to the detail column, so its trailing items end at the inspector's edge
             // instead of straddling it; the inspector's toggle sits over the inspector while it shows.
@@ -76,6 +83,21 @@ struct ContentView: View {
                 }
         }
         .frame(minWidth: minimumWidth)
+        // Here, not on the sidebar: Rig › Archive Rig… opens it while the sidebar is collapsed too.
+        .confirmationDialog(
+            removing?.title ?? "", isPresented: removingBinding, titleVisibility: .visible, presenting: removing
+        ) { removal in
+            Button(removal.button, role: removal.kind == .delete ? .destructive : nil) {
+                Task {
+                    switch removal.kind {
+                    case .archive: await store.archiveRig(removal.rig)
+                    case .delete: await store.deleteRig(removal.rig)
+                    }
+                }
+            }
+        } message: { removal in
+            Text(removal.message)
+        }
         .environment(store.selection)
         .environment(store.actions)
         .onChange(of: store.viewMode, initial: true) { old, new in
@@ -95,15 +117,7 @@ struct ContentView: View {
             updateWidthLimits()
             if let fits = detailWidth.map(ToolbarFit.init), fit != fits { fit = fits }
         }
-        .focusedSceneValue(
-            \.windowActions,
-            WindowActions(
-                queueTask: store.rig == nil || !store.isUp ? nil : { showsQueueTask = true },
-                needsYou: { needsYouRequests += 1 },
-                goTo: { showsGoTo = true },
-                stopRig: store.selectedRig.map { !isStopped($0) && store.isUp && store.rigOps[$0.id] == nil } == true
-                    ? { showsStopConfirmation = true } : nil)
-        )
+        .focusedSceneValue(\.windowActions, windowActions)
         .sheet(isPresented: $showsGoTo) { GoToPalette().environment(store) }
         #if DEBUG
             // OPENRIG_DEBUG_GOTO=1 opens Go To once launch has settled, for screenshots without ⌘K.
@@ -116,6 +130,26 @@ struct ContentView: View {
         .sheet(item: $store.newRig) { NewRigSheet(model: $0).environment(store.actions) }
         .onChange(of: appearsActive, initial: true) { store.windowInFront = appearsActive }
         .onDisappear { store.windowInFront = false }
+    }
+
+    private var removingBinding: Binding<Bool> {
+        Binding {
+            removing != nil
+        } set: {
+            if !$0 { removing = nil }
+        }
+    }
+
+    private var windowActions: WindowActions {
+        let removable = store.selectedRig.flatMap { store.canRemove($0) ? $0 : nil }
+        return WindowActions(
+            queueTask: store.rig == nil || !store.isUp ? nil : { showsQueueTask = true },
+            needsYou: { needsYouRequests += 1 },
+            goTo: { showsGoTo = true },
+            stopRig: store.selectedRig.map { !isStopped($0) && store.isUp && store.rigOps[$0.id] == nil } == true
+                ? { showsStopConfirmation = true } : nil,
+            archiveRig: removable.map { rig in { removing = Removal(kind: .archive, rig: rig) } },
+            deleteRig: removable.map { rig in { removing = Removal(kind: .delete, rig: rig) } })
     }
 
     @ToolbarContentBuilder private var detailToolbar: some ToolbarContent {
@@ -311,6 +345,11 @@ extension ToolbarContent {
 // MARK: - Sidebar
 
 struct RigSidebar: View {
+    /// Owned by the window, so Rig › Archive Rig… and Delete Rig… open the same confirmation.
+    @Binding fileprivate var removing: Removal?
+    /// Opens the window's own stop confirmation for a rig, so a stop from here names who is mid-turn as the
+    /// toolbar's does.
+    let stopRig: (RigSummary) -> Void
     @Environment(AppStore.self) private var store
 
     var body: some View {
@@ -333,10 +372,12 @@ struct RigSidebar: View {
                 }
             }
         }
-        // Right-click in the list's empty space.
+        // Right-click: a row's actions, or New Rig… in the list's empty space.
         .contextMenu(forSelectionType: RigSummary.ID.self) { ids in
             if ids.isEmpty {
-                Button("New Rig…") { store.showNewRig() }.disabled(!canAddRig)
+                if canAddRig { Button("New Rig…") { store.showNewRig() } }
+            } else if ids.count == 1, let rig = store.rigs.first(where: { ids.contains($0.id) }) {
+                menu(for: rig)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -356,6 +397,65 @@ struct RigSidebar: View {
     }
 
     private var canAddRig: Bool { store.isUp && store.newRig == nil }
+
+    /// Acts on the row's rig, which need not be the selected one. Items that ask first select the rig, so the
+    /// confirmation and the result show on the rig they're about.
+    @ViewBuilder private func menu(for rig: RigSummary) -> some View {
+        let busy = store.rigOps[rig.id] != nil || !store.isUp
+        if isStopped(rig) {
+            Button("Start Rig", systemImage: "power") { Task { await store.startRig(rig) } }
+                .disabled(busy)
+        } else {
+            Button("Stop Rig…", systemImage: "power") { stopRig(rig) }
+                .disabled(busy)
+        }
+        Divider()
+        let removable = store.canRemove(rig)
+        let why = isStopped(rig) ? nil : "Stop the rig first"
+        Button("Archive Rig…", systemImage: "archivebox") { ask(.archive, rig) }
+            .disabled(!removable)
+            .help(why ?? RigAction.rigArchive(rig: rig.name).userCommand)
+        Button("Delete Rig…", systemImage: "trash", role: .destructive) { ask(.delete, rig) }
+            .disabled(!removable)
+            .help(why ?? RigAction.rigDelete(rig: rig.name).userCommand)
+    }
+
+    private func ask(_ kind: Removal.Kind, _ rig: RigSummary) {
+        store.selectedRigID = rig.id
+        removing = Removal(kind: kind, rig: rig)
+    }
+}
+
+/// An archive or delete waiting on the person's confirmation.
+private struct Removal {
+    enum Kind { case archive, delete }
+    let kind: Kind
+    let rig: RigSummary
+
+    var title: String {
+        switch kind {
+        case .archive: "Archive \(rig.name)?"
+        case .delete: "Delete \(rig.name)?"
+        }
+    }
+
+    var button: String {
+        switch kind {
+        case .archive: "Archive Rig"
+        case .delete: "Delete Rig"
+        }
+    }
+
+    var message: String {
+        switch kind {
+        case .archive:
+            "It's hidden from the rig list and keeps all its data. Bring it back with "
+                + "rig unarchive \(rig.name)."
+        case .delete:
+            "Its rig record is removed, so Start Rig can't bring it back.\n\n"
+                + RigAction.rigDelete(rig: rig.name).userCommand
+        }
+    }
 }
 
 struct RigRow: View {
@@ -365,14 +465,16 @@ struct RigRow: View {
     var body: some View {
         let waiting = store.waiting(in: rig)
         let line = rigLine(rig)
-        let text = opText ?? line.text
+        let failure = failure
+        let tone = failure == nil ? line.tone : .attention
+        let text = opText ?? failure?.text ?? line.text
         Label {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(rig.name)
                     Text(text)
                         .font(.caption)
-                        .foregroundStyle(captionColor(line.tone))
+                        .foregroundStyle(captionColor(tone))
                         .monospacedDigit()
                 }
                 Spacer()
@@ -385,9 +487,9 @@ struct RigRow: View {
                 }
             }
         } icon: {
-            RigDot(tone: line.tone, busy: store.rigOps[rig.id])
+            RigDot(tone: tone, busy: store.rigOps[rig.id])
         }
-        .help(waiting.summary)
+        .help(failure?.reason ?? waiting.summary)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(rig.name), \(text)" + (waiting.isEmpty ? "" : ", \(waiting.summary)"))
     }
@@ -401,10 +503,21 @@ struct RigRow: View {
         }
     }
 
+    /// A failed or refused rig op, kept on the row so it shows without selecting the rig. It goes when the next op
+    /// on the rig starts, or with the failure banner's Dismiss.
+    private var failure: (text: String, reason: String)? {
+        guard let op = store.failedOps[rig.id],
+            case .failed(let reason)? = store.actions.status[AppStore.rigKey(rig.id)]
+        else { return nil }
+        return ("couldn't \(op.verb)", reason)
+    }
+
     private var opText: String? {
         switch store.rigOps[rig.id] {
         case .starting?: "starting…"
         case .stopping?: "stopping…"
+        case .archiving?: "archiving…"
+        case .deleting?: "deleting…"
         case nil: nil
         }
     }
@@ -572,6 +685,8 @@ struct RigDetail: View {
             return "Starting · \(progress.up) of \(progress.total) up"
         }
         if rig.op == .stopping { return "Stopping…" }
+        if rig.op == .archiving { return "Archiving…" }
+        if rig.op == .deleting { return "Deleting…" }
         if isStopped(summary) {
             return "Stopped · \(graph.seats.count) \(graph.seats.count == 1 ? "seat" : "seats")"
         }
@@ -632,15 +747,17 @@ struct StatusBanners: View {
             } else if let failed = store.failedOps[summary.id],
                 case .failed? = store.actions.status[AppStore.rigKey(summary.id)]
             {
-                // A start or stop that failed on a rig still up: which one, the CLI's reason, and a retry.
+                // A rig op that failed on a rig still up: which one, the reason, and a retry for a start or stop.
                 banner(tint: .orange, symbol: "power") {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Couldn't \(failed == .starting ? "start" : "stop") \(summary.name).").font(.headline)
+                        Text("Couldn't \(failed.verb) \(summary.name).").font(.headline)
                         ActionStatusLine(key: AppStore.rigKey(summary.id))
                     }
                     Spacer()
-                    Button("Try Again") { Task { await store.retry(summary) } }
-                        .disabled(store.rigOps[summary.id] != nil)
+                    if failed == .starting || failed == .stopping {
+                        Button("Try Again") { Task { await store.retry(summary) } }
+                            .disabled(store.rigOps[summary.id] != nil)
+                    }
                     Button("Dismiss") { store.dismissFailure(summary.id) }
                 }
             }

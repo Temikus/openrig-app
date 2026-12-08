@@ -45,7 +45,7 @@ import Testing
         let entries = needsYouEntries(
             prompts: [try prompt("late", at: seen + 60), try prompt("early", at: seen)],
             seats: [lost, exited], items: [held])
-        // The prompt that has stalled its turn longest comes first; a stopped seat isn't an ask.
+        // The prompt that has stalled its turn longest comes first; a stopped seat isn't a decision.
         #expect(entries.map(\.id) == ["prompt:early", "prompt:late", "seat:dead", "qitem:q-held"])
     }
 }

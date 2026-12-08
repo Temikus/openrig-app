@@ -233,7 +233,7 @@ struct PermissionControl: View {
 
     /// When the prompt's work is parked on a person, unpark it with the decision.
     private func resolveHeldRow(decision: String) async {
-        guard let linked, case .blocked(on: .outside) = workStatus(linked) else { return }
+        guard let linked, workStatus(linked, me: rig.me).needsYou else { return }
         await actions.perform(.resolve(id: linked.id, decision: decision), key: key, success: "Answered and resolved")
     }
 
@@ -470,8 +470,30 @@ struct NeedsYouList: View {
     var attention: [(rig: String, count: Int)] = []
     /// Called after a row from another rig opens, which changes the selected rig.
     var opened: () -> Void = {}
+    /// Called after the footer opens the Needs You window. The menu bar's `opened` also raises the main window.
+    var queueOpened: (() -> Void)?
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
+        VStack(spacing: 0) {
+            list
+            Divider()
+            HStack {
+                Spacer()
+                // Every rig's decisions, each answered in place; this list keeps the selected rig's prompts too.
+                Button("Open Needs You Queue") {
+                    openWindow(id: NeedsYouWindow.id)
+                    (queueOpened ?? opened)()
+                }
+                .buttonStyle(.link)
+                .help("Every rig's decisions in one window (⇧⌘J)")
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private var list: some View {
         Group {
             if entries.isEmpty && elsewhere.isEmpty && attention.isEmpty {
                 ContentUnavailableView("Nothing needs you", systemImage: "checkmark.circle")

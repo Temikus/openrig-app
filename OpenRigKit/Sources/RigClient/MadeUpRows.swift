@@ -1,7 +1,7 @@
 import Foundation
 import RigModel
 
-/// Rows a debug copy adds to its queue (OPENRIG_DEBUG_ROW), to show an ask nobody sent. Their source is often a real
+/// Rows a debug copy adds to its queue (OPENRIG_DEBUG_ROW), to show a decision nobody sent. Their source is often a real
 /// seat, so no action on one may run: a Tell or a reply would type into that seat's terminal.
 public struct MadeUpRows: Sendable {
     public let rows: [QItem]
@@ -45,9 +45,8 @@ extension RigAction {
         case .handoff(let id, _, _, _), .block(let id, _, _, _), .close(let id, _, _, _), .note(let id, _),
             .newDeadline(let id, _), .resolve(let id, _):
             id
-        case .send, .create, .answerPrompt, .clearAttention, .startDaemon, .rigUp, .rigDown, .addSpec, .launchSpec,
-            .launchSeat,
-            .freshSeat:
+        case .send, .create, .answerPrompt, .clearAttention, .startDaemon, .rigUp, .rigDown, .rigArchive,
+            .rigDelete, .addSpec, .launchSpec, .launchSeat, .freshSeat:
             nil
         }
     }

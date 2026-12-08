@@ -22,7 +22,7 @@ struct NotificationSettings: View {
                 }
                 comingLater(
                     "Offer Allow once in the banner", "Needs a check that the prompt hasn't changed since the banner.")
-                Toggle(isOn: kind(.ask)) {
+                Toggle(isOn: kind(.decision)) {
                     RowLabel("An agent asks you something", "Clicking it opens the row in the inspector.")
                 }
                 Toggle("An agent replies to you", isOn: kind(.reply))

@@ -54,7 +54,7 @@ final class MacRelayDesk: RelayDesk {
 
     private static func item(_ row: QItem, rig: String, me: String) -> RelayNeedsYouItem {
         let kind: String =
-            if case .blocked(on: .outside) = workStatus(row) {
+            if workStatus(row, me: me).needsYou {
                 "held"
             } else if row.asksHuman || forYou(row, me: me) == .decision {
                 "ask"
@@ -131,7 +131,9 @@ final class MacRelayDesk: RelayDesk {
         } else {
             rows = (try? await client?.openRows(rig: Self.rig(of: session))) ?? []
         }
-        guard let linked = instance.linkedQItem(in: rows), case .blocked(on: .outside) = workStatus(linked) else {
+        guard let linked = instance.linkedQItem(in: rows),
+            workStatus(linked, me: store?.me ?? Human.session).needsYou
+        else {
             return nil
         }
         return linked.id
