@@ -35,18 +35,19 @@ struct NewRigSheet: View {
         .task { await model.load() }
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
         .onDisappear { model.close() }
-        .confirmationDialog(
-            model.name.isEmpty ? "Discard this rig?" : "Discard the \(model.name) rig?",
-            isPresented: $confirmingDiscard
-        ) {
-            Button("Discard", role: .destructive) { dismiss() }
+        .onChange(of: model.step) { actions.clear(NewRigStore.actionKey) }
+        .onChange(of: model.draft) { actions.clear(NewRigStore.actionKey) }
+        .confirmationDialog("Close without launching?", isPresented: $confirmingDiscard) {
+            Button("Close", role: .destructive) { dismiss() }
             Button("Keep Editing", role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: {
             Text(
                 model.isSaved
-                    ? "\(model.name) stays in your library. The seat changes made here will be lost."
-                    : "The folder, name and seat changes made here will be lost.")
+                    ? "\(model.name) stays in your library, with its seats as last checked. Start it later with "
+                        + "rig up \(model.name)."
+                    : "Your choices here won't be kept. Nothing on disk changes, and your project folder isn't touched."
+            )
         }
     }
 
@@ -111,7 +112,7 @@ struct NewRigSheet: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            if case .failed(let message)? = actions.status[NewRigStore.actionKey] {
+            if model.step == .review, case .failed(let message)? = actions.status[NewRigStore.actionKey] {
                 Text(message).foregroundStyle(.red).lineLimit(2).textSelection(.enabled)
             } else if model.isLaunching {
                 ProgressView().controlSize(.small)
