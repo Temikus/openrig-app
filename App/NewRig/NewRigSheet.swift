@@ -525,6 +525,8 @@ struct AddSeatPanel: View {
     let model: NewRigStore
     @Bindable var form: AddSeatForm
     @State private var newPod = false
+    /// The pod chosen before "New Pod…", for Use Existing to put back.
+    @State private var podBeforeNew = ""
     @FocusState private var focus: Focus?
 
     private enum Focus { case search, list }
@@ -782,9 +784,9 @@ struct AddSeatPanel: View {
                 if !pods.isEmpty {
                     Button("Use Existing") {
                         newPod = false
-                        form.pod = pods.first ?? ""
+                        form.pod = podBeforeNew
                     }
-                    .help("Pick one of the rig's pods instead")
+                    .help("Back to the pod pop-up, to pick one of the rig's pods")
                 }
             }
         } else {
@@ -794,6 +796,7 @@ struct AddSeatPanel: View {
                     get: { form.pod },
                     set: {
                         if $0 == Self.other {
+                            podBeforeNew = form.pod
                             newPod = true
                             form.pod = ""
                         } else {
@@ -801,7 +804,7 @@ struct AddSeatPanel: View {
                         }
                     })
             ) {
-                if form.pod.isEmpty { Text("None yet").tag("") }
+                if form.pod.isEmpty { Text(pods.isEmpty ? "None yet" : "Choose a Pod").tag("") }
                 ForEach(pods, id: \.self) { Text($0).tag($0) }
                 if !form.pod.isEmpty, !pods.contains(form.pod) { Text("\(form.pod) (new)").tag(form.pod) }
                 Divider()
