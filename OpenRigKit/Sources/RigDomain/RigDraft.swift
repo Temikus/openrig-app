@@ -234,7 +234,7 @@ public struct RigDraft: Sendable, Equatable {
     private func member(of id: String) -> String { String(id.drop { $0 != "." }.dropFirst()) }
 
     private func edited(_ member: Node.Mapping, as seat: Seat) -> Node.Mapping {
-        var member = Self.withoutSeatFiles(member)
+        var member = withoutSeatFiles(member, of: seat)
         if let cwd { member.set("cwd", Self.cwd(member["cwd"]?.string, in: cwd), after: "profile") }
         if seat.runtime == Runtime.terminal {
             // The schema's terminal triple; the keys only an agent seat may carry go.

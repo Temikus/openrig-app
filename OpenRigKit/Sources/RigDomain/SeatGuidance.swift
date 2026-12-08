@@ -222,45 +222,64 @@ extension RigDraft {
         return path
     }
 
-    /// A pool's declared skill id, as one safe path component: ASCII letters, digits, ".", "_" and "-", not "." or
-    /// "..". Anything else is ignored, and the skill's folder name is used.
-    public static func isSafeSkillID(_ id: String) -> Bool {
-        !id.isEmpty && id != "." && id != ".."
-            && id.unicodeScalars.allSatisfy {
+    /// One safe path component: ASCII letters, digits, ".", "_" and "-", not "." or "..". A pool's declared skill id
+    /// that isn't one is ignored, and the skill's folder name is used.
+    public static func isSafeName(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".."
+            && name.unicodeScalars.allSatisfy {
                 $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "._-".unicodeScalars.contains($0))
             }
     }
 
-    /// A startup file New Rig writes for a seat's notes or added skills.
-    static func isSeatFile(_ path: String) -> Bool { seatFolders.contains { path.hasPrefix($0 + "/") } }
+    /// A member startup file a spec New Rig saved holds for this seat.
+    enum SeatFileEntry: Equatable {
+        case notes(URL)
+        case skill(SkillChoice)
+    }
+
+    /// `path` as this seat's notes or one of its added skills, checked as untrusted: the seat's pod and name are safe
+    /// names, and the file, links resolved, stays in the seat's own `seat-notes` file or `seat-skills/<seat>` folder.
+    /// Nil leaves it an ordinary startup file.
+    static func seatFileEntry(_ path: String, of seat: Seat, in folder: String) -> SeatFileEntry? {
+        guard isSafeName(seat.pod), isSafeName(seat.member) else { return nil }
+        let base = URL(filePath: folder).standardizedFileURL.resolvingSymlinksInPath()
+        if path == notesPath(seat) {
+            let real = base.appending(path: path).resolvingSymlinksInPath()
+            guard real.path == base.appending(path: notesPath(seat)).path else { return nil }
+            return .notes(real)
+        }
+        let skills = base.appending(path: "seat-skills/\(seat.id)").path + "/"
+        guard path.hasPrefix("seat-skills/\(seat.id)/"), path.hasSuffix("/SKILL.md") else { return nil }
+        let folderPath = String(path.dropLast("/SKILL.md".count))
+        let id = URL(filePath: folderPath).lastPathComponent
+        guard isSafeName(id), skillPath(id, for: seat) == folderPath else { return nil }
+        let real = base.appending(path: folderPath).resolvingSymlinksInPath()
+        guard real.path.hasPrefix(skills), let choice = skill(at: real, source: .rigSpec, id: id) else { return nil }
+        return .skill(choice)
+    }
 
     /// The notes and added skills a spec New Rig saved gave this member, read back from its seat files.
     static func seatExtras(_ member: Node, of seat: Seat, in folder: String) -> (String, [SkillChoice]) {
         var notes = ""
         var skills: [SkillChoice] = []
-        let base = URL(filePath: folder)
         for file in member["startup"]?["files"]?.sequence ?? [] {
-            guard let path = file["path"]?.string else { continue }
-            if path == notesPath(seat) {
-                let text = (try? String(contentsOf: base.appending(path: path), encoding: .utf8)) ?? ""
+            switch file["path"]?.string.flatMap({ seatFileEntry($0, of: seat, in: folder) }) {
+            case .notes(let url):
+                let text = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
                 notes = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            } else if path.hasPrefix("seat-skills/\(seat.id)/"), path.hasSuffix("/SKILL.md") {
-                let dir = base.appending(path: path).deletingLastPathComponent()
-                guard skillPath(dir.lastPathComponent, for: seat) == String(path.dropLast("/SKILL.md".count)) else {
-                    continue
-                }
-                skills.append(
-                    skill(at: dir, source: .rigSpec)
-                        ?? SkillChoice(id: dir.lastPathComponent, folder: dir, source: .rigSpec))
+            case .skill(let choice): skills.append(choice)
+            case nil: continue
             }
         }
         return (notes, skills)
     }
 
-    /// A member without the seat files a saved spec gave it: the draft writes them again, once.
-    static func withoutSeatFiles(_ member: Node.Mapping) -> Node.Mapping {
+    /// A member without the seat files `seatExtras` read: the draft writes them again, once.
+    func withoutSeatFiles(_ member: Node.Mapping, of seat: Seat) -> Node.Mapping {
         guard var startup = member["startup"]?.mapping, let files = startup["files"]?.sequence else { return member }
-        let kept = files.filter { !isSeatFile($0["path"]?.string ?? "") }
+        let kept = files.filter { file in
+            file["path"]?.string.flatMap { Self.seatFileEntry($0, of: seat, in: folder) } == nil
+        }
         guard kept.count != files.count else { return member }
         var member = member
         startup["files"] = kept.isEmpty ? nil : Node(Array(kept))
@@ -487,7 +506,9 @@ extension RigDraft {
                     detail: "The template's startup files for the \(seat.pod) pod."))
         }
         // Seat notes and skills a saved spec wrote show in their own layer and list.
-        let memberFiles = resolve(member?["startup"], in: specFolder).filter { !Self.isSeatFile($0.path) }
+        let memberFiles = resolve(member?["startup"], in: specFolder).filter {
+            Self.seatFileEntry($0.path, of: seat, in: folder) == nil
+        }
         if !memberFiles.isEmpty {
             layers.append(
                 GuidanceLayer(
@@ -644,7 +665,7 @@ extension RigDraft {
     static func skill(at dir: URL, source: SkillChoice.Source, id: String? = nil) -> SkillChoice? {
         guard let text = try? String(contentsOf: dir.appending(path: "SKILL.md"), encoding: .utf8) else { return nil }
         return SkillChoice(
-            id: id.flatMap { isSafeSkillID($0) ? $0 : nil } ?? dir.lastPathComponent, folder: dir, source: source,
+            id: id.flatMap { isSafeName($0) ? $0 : nil } ?? dir.lastPathComponent, folder: dir, source: source,
             summary: frontmatter(text)["description"])
     }
 

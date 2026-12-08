@@ -184,7 +184,7 @@ import Yams
     @Test(arguments: ["../x", "a/b", "..", ""])
     func anUnsafeSkillIDIsNotAPath(_ id: String) throws {
         let dir = specs.appending(path: "agents/shared/skills/process/test-driven-development")
-        #expect(!RigDraft.isSafeSkillID(id))
+        #expect(!RigDraft.isSafeName(id))
         #expect(RigDraft.skill(at: dir, source: .openRig, id: id)?.id == "test-driven-development")
         var draft = try draft()
         #expect(RigDraft.skillPath(id, for: draft.seats[0]) == nil)
@@ -196,7 +196,7 @@ import Yams
 
     @Test func aSafeSkillIDIsTheFolderName() throws {
         let dir = specs.appending(path: "agents/shared/skills/process/test-driven-development")
-        #expect(RigDraft.isSafeSkillID("tdd_2.v-1"))
+        #expect(RigDraft.isSafeName("tdd_2.v-1"))
         #expect(RigDraft.skill(at: dir, source: .openRig, id: "tdd")?.id == "tdd")
         let seat = try draft().seats[0]
         #expect(RigDraft.skillPath("tdd", for: seat) == "seat-skills/dev.build/tdd")
@@ -299,6 +299,57 @@ import Yams
         let accented = dir.appending(path: "café.md")
         try "café".write(to: accented, atomically: true, encoding: .utf8)
         #expect(FilePreview.read(accented, bytes: 4) == .text("caf"), "a cut through é drops it")
+    }
+
+    /// A saved spec's seat file paths are untrusted: one that leaves the seat's own notes file or skills folder,
+    /// by "../", an absolute path or a link, isn't read as notes or a skill and stays an ordinary startup file.
+    @Test func seatFilesThatLeaveTheirFolderAreIgnored() throws {
+        let fm = FileManager.default
+        let saved = root.appending(path: "library/evil")
+        try fm.createDirectory(at: saved.appending(path: "seat-notes"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: saved.appending(path: "seat-skills/dev.build"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: saved.appending(path: "seat-skills/dev.review"), withIntermediateDirectories: true)
+        let outside = root.appending(path: "outside.md")
+        try "secret\n".write(to: outside, atomically: true, encoding: .utf8)
+        try "secret\n".write(to: saved.appending(path: "outside.md"), atomically: true, encoding: .utf8)
+        // build's notes link outside; review's skill folder links to the project's skill.
+        try fm.createSymbolicLink(
+            at: saved.appending(path: "seat-notes/dev.build.md"), withDestinationURL: outside)
+        try fm.createSymbolicLink(
+            at: saved.appending(path: "seat-skills/dev.review/house"),
+            withDestinationURL: project.appending(path: ".claude/skills/house-style"))
+        let entries = [
+            "seat-notes/../outside.md", outside.path, "seat-notes/dev.build.md",
+            "seat-skills/dev.build/../../outside.md/SKILL.md",
+        ]
+        let yaml = """
+            version: "0.2"
+            name: evil
+            pods:
+              - id: dev
+                label: Dev
+                members:
+                  - id: build
+                    agent_ref: "builtin:terminal"
+                    runtime: stub
+                    startup:
+                      files:
+            \(entries.map { "              - path: \"\($0)\"" }.joined(separator: "\n"))
+                  - id: review
+                    agent_ref: "builtin:terminal"
+                    runtime: stub
+                    startup:
+                      files:
+                        - path: seat-skills/dev.review/house/SKILL.md
+            edges: []
+            """
+        let draft = try RigDraft(template: yaml, folder: saved.path)
+        #expect(draft.seats.map(\.notes) == ["", ""])
+        #expect(draft.seats.map(\.addedSkills.count) == [0, 0])
+        let spec = try #require(try Yams.compose(yaml: draft.yaml()))
+        let members = try #require(spec["pods"]?[0]?["members"]?.sequence)
+        #expect(members[0]["startup"]?["files"]?.sequence?.map { $0["path"]?.string } == entries, "kept as written")
+        #expect(members[1]["startup"]?["files"]?.sequence?.count == 1)
     }
 
     @Test func blankNotesAddNothing() throws {
