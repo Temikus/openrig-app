@@ -749,3 +749,12 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - removing r2: its wires went with it;
   - factory: all 7 seats and their delegate, observe and collaborate wires;
   - 820×520: the preview stacked under the table, with the footer at the bottom.
+- **Review fixes (2026-12-09):**
+  - Merged #32's review fixes: the preview hides while the Add Seat panel replaces the table, and a rig with no seats shows No Seats Yet instead of an empty preview.
+  - Text is never scaled: a graph wider than its space scrolls sideways. Pod names are `.caption2` semibold; seat cards are 150 × 52 for two lines of runtime and model.
+  - Pods are named by id, as the table's caption names them, not by the template's `label`, and not in capitals.
+  - A card's second line is the table's words (`ModelChoices.seatLine`, tested): "Claude Code · Opus", "Claude Code · Opus (role's model)", "Claude Code default", or "Terminal".
+  - The key reads "hands work to", "can watch" and "other link", as the table's caption and Add Seat's Links do.
+  - VoiceOver and the diagram's tooltip list every link in those words ("lead hands work to build; …", `RigDraft.previewLinksText`, tested); a card reads "build in pod dev, Claude Code, Opus".
+  - Stacked under the table, the preview comes after the table's captions and takes the step's width; it scrolls only sideways, so the step keeps one vertical scroll.
+  - Not checked in the running app: the look at 600×380 and beside a narrow table.

@@ -455,27 +455,15 @@ struct NewRigSeats: View {
                 if width >= tableWidth + 24 + Self.previewWidth {
                     HStack(alignment: .top, spacing: 24) {
                         table(draft)
-                        SeatsPreview(draft: draft, width: Self.previewWidth)
+                        SeatsPreview(model: model, draft: draft, width: Self.previewWidth)
                     }
+                    captions(draft)
                 } else {
+                    // Under the table, after its captions, so they stay with the table they explain.
                     table(draft)
-                    SeatsPreview(draft: draft, width: max(160, min(width, 520)))
+                    captions(draft)
+                    SeatsPreview(model: model, draft: draft, width: max(160, width))
                 }
-                Text(
-                    "The first model choice follows the seat's role, or the runtime's default if the role names none. "
-                        + "Pick a model to set it for this rig. ⌘Z undoes any change."
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            if let draft = model.draft, !draft.addedEdges.isEmpty {
-                Text(
-                    "Links for the seats you added, from how the templates use their roles: "
-                        + draft.addedEdges.map(\.plainWords).joined(separator: "; ") + "."
-                )
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .onGeometryChange(for: CGFloat.self) {
@@ -510,6 +498,24 @@ struct NewRigSeats: View {
             }
         }
         .frame(maxWidth: tableWidth)
+    }
+
+    @ViewBuilder private func captions(_ draft: RigDraft) -> some View {
+        Text(
+            "The first model choice follows the seat's role, or the runtime's default if the role names none. "
+                + "Pick a model to set it for this rig. ⌘Z undoes any change."
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        if !draft.addedEdges.isEmpty {
+            Text(
+                "Links for the seats you added, from how the templates use their roles: "
+                    + draft.addedEdges.map(\.plainWords).joined(separator: "; ") + "."
+            )
+            .font(.caption).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     /// Always on: Terminal needs no role, so a missing role library doesn't block it.
