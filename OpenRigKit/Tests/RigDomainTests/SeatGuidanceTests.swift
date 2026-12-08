@@ -280,6 +280,24 @@ import Yams
                 atPath: restaged.appending(path: "seat-skills/dev.build/test-driven-development/SKILL.md").path))
     }
 
+    @Test func aPreviewReadsABoundedPrefix() throws {
+        let fm = FileManager.default
+        let dir = root.appending(path: "previews")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        #expect(FilePreview.read(dir.appending(path: "none.md")) == .missing)
+        let long = dir.appending(path: "long.md")
+        try (1...40).map { "line \($0)" }.joined(separator: "\n").write(to: long, atomically: true, encoding: .utf8)
+        #expect(FilePreview.read(long, lines: 2) == .text("line 1\nline 2"))
+        #expect(FilePreview.read(long, bytes: 9) == .text("line 1\nli"), "only the first bytes are read")
+        let binary = dir.appending(path: "logo.png")
+        try Data([0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0x00, 0xC3]).write(to: binary)
+        #expect(FilePreview.read(binary) == .notText)
+        #expect(FilePreview.read(binary).exists, "there, so it can still be opened")
+        let accented = dir.appending(path: "café.md")
+        try "café".write(to: accented, atomically: true, encoding: .utf8)
+        #expect(FilePreview.read(accented, bytes: 4) == .text("caf"), "a cut through é drops it")
+    }
+
     @Test func blankNotesAddNothing() throws {
         var draft = try draft()
         draft.seats[1].notes = " \n "

@@ -460,6 +460,8 @@ final class NewRigStore {
         var summaries: [String: String]
         /// Every skill Add Skill can offer, the seat's added ones included.
         var choices: [SkillChoice]
+        /// Each shared file's first lines.
+        var previews: [URL: FilePreview]
     }
 
     /// Read when the detail opens and when its seat's role, runtime or the folder change (an undo included), not on
@@ -475,10 +477,12 @@ final class NewRigStore {
         let key = [seat.id, seat.runtime, seat.agentRef ?? "", seat.profile ?? "", folder?.path ?? ""]
             .joined(separator: "\u{0}")
         guard force || key != detailReads?.key else { return }
+        let guidance = draft.guidance(for: seat, project: folder, assets: assets)
+        let files = guidance.filter { !$0.isEditable }.flatMap(\.files)
         detailReads = DetailReads(
-            key: key, guidance: draft.guidance(for: seat, project: folder, assets: assets),
-            roleSkills: draft.roleSkills(seat), summaries: draft.roleSkillSummaries(seat),
-            choices: draft.skillChoices(for: seat, project: folder, catalog: openRigHome.appending(path: "skills")))
+            key: key, guidance: guidance, roleSkills: draft.roleSkills(seat), summaries: draft.roleSkillSummaries(seat),
+            choices: draft.skillChoices(for: seat, project: folder, catalog: openRigHome.appending(path: "skills")),
+            previews: Dictionary(files.map { ($0.url, FilePreview.read($0.url)) }) { first, _ in first })
     }
 
     /// One undo per burst of typing, named "Typing" as Mac apps do. A pause of a second, focus leaving the notes, the

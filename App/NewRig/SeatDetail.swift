@@ -128,7 +128,7 @@ private struct LayerBody: View {
                 }
             } else {
                 ForEach(layer.files, id: \.url) { file in
-                    SharedFile(file: file)
+                    SharedFile(file: file, preview: model.detailReads?.previews[file.url] ?? .missing)
                 }
                 if layer.files.contains(where: { !$0.isOpenRigs }) {
                     Text(
@@ -288,9 +288,10 @@ private struct NotesEditor: NSViewRepresentable {
 /// own files, which an update replaces.
 private struct SharedFile: View {
     let file: GuidanceFile
+    /// Read with the detail (`NewRigStore.detailReads`), not here: `body` runs on every keystroke.
+    let preview: FilePreview
 
     var body: some View {
-        let text = Self.preview(file.url)
         let path = file.url.path(percentEncoded: false)
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
@@ -300,18 +301,18 @@ private struct SharedFile: View {
                 if file.isOpenRigs {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.url]) }
                         .controlSize(.small)
-                        .disabled(text == nil)
+                        .disabled(!preview.exists)
                         .help(path)
                         .accessibilityLabel("Show in Finder, \(file.path)")
                 } else {
                     Button("Open File") { NSWorkspace.shared.open(file.url) }
                         .controlSize(.small)
-                        .disabled(text == nil)
-                        .help(text == nil ? "Not found: \(path)" : "Open \(path) in its default app")
+                        .disabled(!preview.exists)
+                        .help(preview.exists ? "Open \(path) in its default app" : "Not found: \(path)")
                         .accessibilityLabel("Open File, \(file.path)")
                 }
             }
-            Text(text ?? "File not found: \(path)")
+            Text(Self.text(preview, path: path))
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
@@ -325,11 +326,12 @@ private struct SharedFile: View {
         }
     }
 
-    /// The file's first lines.
-    static func preview(_ url: URL) -> String? {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(12)
-        return lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    private static func text(_ preview: FilePreview, path: String) -> String {
+        switch preview {
+        case .text(let text): text.isEmpty ? "(empty file)" : text
+        case .notText: "No preview: this file isn't plain text."
+        case .missing: "File not found: \(path)"
+        }
     }
 }
 

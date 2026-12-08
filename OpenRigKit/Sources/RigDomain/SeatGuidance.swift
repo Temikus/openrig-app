@@ -79,6 +79,33 @@ public struct GuidanceFile: Sendable, Equatable {
     }
 }
 
+/// A startup file's first lines, read from a bounded prefix so a large file costs little.
+public enum FilePreview: Sendable, Equatable {
+    case text(String)
+    /// There, but not UTF-8 text.
+    case notText
+    case missing
+
+    public var exists: Bool { self != .missing }
+
+    public static func read(_ url: URL, lines: Int = 12, bytes: Int = 16_384) -> FilePreview {
+        guard let handle = try? FileHandle(forReadingFrom: url) else {
+            return FileManager.default.fileExists(atPath: url.path) ? .notText : .missing
+        }
+        defer { try? handle.close() }
+        guard var data = try? handle.read(upToCount: bytes) else { return .text("") }
+        // The cut may split a character: drop its few bytes.
+        var text = String(data: data, encoding: .utf8)
+        while text == nil, !data.isEmpty, data.count > max(0, bytes - 4) {
+            data.removeLast()
+            text = String(data: data, encoding: .utf8)
+        }
+        guard let text else { return .notText }
+        let first = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(lines)
+        return .text(first.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+}
+
 /// A skill the person can add to one seat.
 public struct SkillChoice: Sendable, Equatable, Hashable, Identifiable {
     public enum Source: String, Sendable {
