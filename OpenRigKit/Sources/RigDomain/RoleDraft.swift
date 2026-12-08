@@ -1,4 +1,5 @@
 import Foundation
+import RigModel
 import Yams
 
 /// A new role, drafted by the kernel's lead from one line and edited in New Rig before it is saved.
@@ -110,6 +111,21 @@ public struct RoleDraft: Sendable, Equatable {
             runtime: runtimes.contains(runtime) ? runtime : "claude-code",
             model: value(spec["defaults"]?["model"]),
             effort: value(spec["defaults"]?["effort"]))
+    }
+
+    // MARK: Defaults
+
+    /// Keeps the model and effort only when the new runtime lists them, as Add Seat does.
+    public mutating func setRuntime(_ new: String, models: ModelChoices) {
+        runtime = new
+        if let id = model, !models.models.contains(where: { $0.id == id }) { model = nil }
+        if let level = effort, !models.efforts(for: model).contains(level) { effort = nil }
+    }
+
+    /// Drops an effort the new model doesn't accept.
+    public mutating func setModel(_ id: String?, models: ModelChoices) {
+        model = id
+        if let level = effort, !models.efforts(for: id).contains(level) { effort = nil }
     }
 
     // MARK: Checking
@@ -342,4 +358,54 @@ public struct RoleAsk: Sendable, Equatable {
 
     /// A row in this state is no longer being worked on: done, handed off, or anything else that isn't open.
     public static func isClosed(state: String) -> Bool { !["pending", "in-progress", "blocked"].contains(state) }
+
+    /// Where the request is, in plain words, from the row's state; nil before the first check.
+    public static func progress(state: String?) -> String {
+        switch state {
+        case nil: "sending the request to the kernel's lead"
+        case "pending": "waiting in the kernel's lead's queue"
+        case "in-progress": "picked up by the kernel's lead"
+        case "blocked": "the kernel's lead is waiting on something"
+        default: "the kernel's lead closed the request"
+        }
+    }
+
+    /// Elapsed time as a clock reads it: "0:05", "1:20", "10:00".
+    public static func elapsed(_ seconds: Int) -> String {
+        let seconds = max(0, seconds)
+        return "\(seconds / 60):" + String(format: "%02d", seconds % 60)
+    }
+}
+
+/// The kernel rig, whose lead drafts new roles, as New role needs it.
+public enum DraftingKernel: Sendable, Equatable {
+    case missing, stopped, starting, running
+
+    /// `rig` is the rig named kernel, if any; `starting` is a Start the app has under way.
+    public init(_ rig: RigSummary?, starting: Bool) {
+        guard let rig, !rig.isArchived else {
+            self = .missing
+            return
+        }
+        self = starting ? .starting : isStopped(rig) ? .stopped : .running
+    }
+
+    /// Why "Make a new role…" is off, for its tooltip; nil when it can open. A stopped kernel leaves it on: the panel
+    /// offers Start Kernel, and the sheet hides the sidebar's.
+    public var unavailable: String? {
+        self == .missing
+            ? "Drafting a role needs OpenRig's kernel rig, and this Mac doesn't have one. Set up the kernel, then "
+                + "open New Rig again."
+            : nil
+    }
+
+    /// What the panel says while drafting can't start; nil when the kernel runs.
+    public var notice: String? {
+        switch self {
+        case .running: nil
+        case .starting: "Starting the kernel rig…"
+        case .stopped: "Drafting needs the kernel rig running."
+        case .missing: "Drafting needs OpenRig's kernel rig, and this Mac doesn't have one."
+        }
+    }
 }

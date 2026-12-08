@@ -108,6 +108,34 @@ import Yams
         #expect(root["culture_file"]?.string == "CULTURE.md")
     }
 
+    @Test func aNewRoleReplacesATemplateSeatsRoleAndKeepsTheRest() throws {
+        var draft = try draft()
+        draft.seats[0].notes = "Ask first."
+        draft.useRole("/Users/me/.openrig/specs/migration-reviewer/", for: "orch.lead")
+        let lead = try #require(draft.seats.first { $0.id == "orch.lead" })
+        #expect(lead.agentRef == "path:/Users/me/.openrig/specs/migration-reviewer")
+        #expect(lead.runtime == "codex")
+        #expect(lead.notes == "Ask first.")
+        #expect(draft.hasSeatEdits)
+        let root = try parsed(draft)
+        let written = try #require(member(root, "orch", "lead"))
+        #expect(written["agent_ref"]?.string == "path:/Users/me/.openrig/specs/migration-reviewer")
+        #expect(written["profile"]?.string == "default")
+        // The template's startup file, then the notes.
+        #expect(written["startup"]?["files"]?.sequence?.count == 2)
+        // The other seats keep their template refs, resolved as before.
+        let build = try #require(member(root, "dev", "build"))
+        #expect(build["agent_ref"]?.string == "path:/lib/specs/agents/development/implementer")
+        #expect(draft.addedEdges.isEmpty)
+    }
+
+    @Test func aTerminalSeatTakesNoRole() throws {
+        var draft = try draft()
+        draft.add(.terminal(pod: "dev", member: "shell"))
+        draft.useRole("/roles/x", for: "dev.shell")
+        #expect(draft.seats.first { $0.id == "dev.shell" }?.agentRef == "builtin:terminal")
+    }
+
     @Test func removingASeatTakesItsEdgesWithIt() throws {
         var draft = try draft()
         draft.remove("dev.qa")

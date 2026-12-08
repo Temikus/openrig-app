@@ -3,6 +3,7 @@ import Testing
 import Yams
 
 @testable import RigDomain
+import RigModel
 
 /// New role (rig builder, slice 4): reading the kernel lead's draft, checking it, and building the agent spec.
 @Suite struct RoleDraftTests {
@@ -198,5 +199,52 @@ import Yams
     @Test func anyStateButOpenIsClosed() {
         for open in ["pending", "in-progress", "blocked"] { #expect(!RoleAsk.isClosed(state: open)) }
         for closed in ["done", "handed-off", "canceled"] { #expect(RoleAsk.isClosed(state: closed)) }
+    }
+
+    @Test func aRuntimeChangeKeepsOnlyWhatItLists() {
+        let codex = ModelChoices(
+            models: [.init(id: "gpt-5.5", label: "GPT-5.5", efforts: ["low", "high"])], efforts: ["low", "high"])
+        let claude = ModelChoices(models: [.init(id: "opus", label: "Opus")], efforts: ["low", "high", "xhigh"])
+        var draft = RoleDraft(name: "r", summary: "s", guidance: "g", runtime: "codex", model: "gpt-5.5", effort: "high")
+        draft.setRuntime("claude-code", models: claude)
+        #expect(draft.runtime == "claude-code")
+        #expect(draft.model == nil)
+        #expect(draft.effort == "high")
+        draft.setModel("opus", models: claude)
+        draft.effort = "xhigh"
+        draft.setRuntime("codex", models: codex)
+        #expect(draft.model == nil)
+        #expect(draft.effort == nil)
+        draft.effort = "hgih"
+        draft.setModel("gpt-5.5", models: codex)
+        #expect(draft.effort == nil)
+    }
+
+    @Test func theRequestSaysWhereItIsInPlainWords() {
+        #expect(RoleAsk.progress(state: nil) == "sending the request to the kernel's lead")
+        #expect(RoleAsk.progress(state: "pending") == "waiting in the kernel's lead's queue")
+        #expect(RoleAsk.progress(state: "in-progress") == "picked up by the kernel's lead")
+        #expect(RoleAsk.progress(state: "done") == "the kernel's lead closed the request")
+        #expect(RoleAsk.elapsed(5) == "0:05")
+        #expect(RoleAsk.elapsed(80) == "1:20")
+        #expect(RoleAsk.elapsed(600) == "10:00")
+        #expect(RoleAsk.elapsed(-3) == "0:00")
+    }
+
+    @Test func theKernelSaysWhetherDraftingCanStart() {
+        let running = RigSummary(id: "k", name: "kernel", status: .running, nodeCount: 3, runningCount: 3)
+        let stopped = RigSummary(id: "k", name: "kernel", status: .stopped, nodeCount: 3, runningCount: 0)
+        #expect(DraftingKernel(running, starting: false) == .running)
+        #expect(DraftingKernel(stopped, starting: false) == .stopped)
+        #expect(DraftingKernel(stopped, starting: true) == .starting)
+        #expect(DraftingKernel(nil, starting: false) == .missing)
+        var archived = stopped
+        archived.isArchived = true
+        #expect(DraftingKernel(archived, starting: false) == .missing)
+        #expect(DraftingKernel.running.notice == nil && DraftingKernel.running.unavailable == nil)
+        #expect(DraftingKernel.stopped.notice == "Drafting needs the kernel rig running.")
+        // A stopped kernel keeps the link: the panel is where it can be started.
+        #expect(DraftingKernel.stopped.unavailable == nil)
+        #expect(DraftingKernel.missing.unavailable != nil)
     }
 }
