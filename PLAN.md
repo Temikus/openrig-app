@@ -691,8 +691,8 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - The rig and the spec were then deleted.
 - **Not seen:** real clicks and keys, the folder panel, and a launch with claude-code or codex seats (never in a test).
 - **Design review fixes (2026-12-09):**
-  - Clicking the picked template does nothing. Another template, with seat edits, asks "Start over from <template>?" first.
-  - Cancel and Esc ask "Discard the <name> rig?" when there is work to lose: a chosen folder, a name the folder doesn't suggest, or seat edits (`NewRigWork`, `RigDraft.hasSeatEdits`, tested). Cancel is disabled while launching.
+  - Clicking the picked template does nothing. Another template, with seat edits, asks "Switch to the <template> template?" first (⌘Z brings the seats back).
+  - Cancel and Esc ask "Close without launching?" when there is work to lose, saying nothing on disk changes (or, once saved, that the spec stays in the library): a chosen folder, a name the folder doesn't suggest, or seat edits (`NewRigWork`, `RigDraft.hasSeatEdits`, tested). Cancel is disabled while launching.
   - Every draft edit (template, runtime, model, effort, typed model ID, remove) is on Edit › Undo, named ("Undo Remove Seat"). Undo shows the step it changes. The sheet's undo items go when it closes or the spec is saved.
   - The remove × has a 22 pt target; right-clicking a seat's name or role offers Remove Seat.
   - The model pop-up's first item reads "Opus (role's model)", else "Claude Code default", or "No model" on stub and terminal.
@@ -701,3 +701,13 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - VoiceOver hears the preflight result, and each template card's seats, source and summary.
   - The sheet opens only over the window that asked (`newRigWindow`); one New Rig at a time, app-wide.
   - Copy shows "Copied" for 1.5 s; the picked card's ring greys in an inactive window; the sidebar button reads "New Rig…".
+- **UX review fixes (2026-12-09, round 2):**
+  - A failed launch shows only on Review, and clears on any edit or step change, so each step's own problem shows.
+  - The Runtime pop-up offers Stub only in DEBUG builds (or on a seat already using it) and labels Terminal "Terminal (no agent)"; a terminal seat's Role reads "None".
+  - Start catches a name the library already has a spec for, under the name field (the path is its tooltip).
+  - Review expands up to three warnings. The permission warning reads in plain words, with OpenRig's as the tooltip (tested).
+  - The rail ticks every step reached before (`furthest`), even after going back; a template change resets it. Reached steps are buttons with a hover fill and link pointer; going forward needs every step on the way complete.
+  - `starter` comes first, marked "Good first rig"; cards show their summary as a tooltip.
+  - Effort reads "Extra High" and "<runtime> default" ("None" on stub and terminal). "Other…" suggests an ID in the seat's runtime's style.
+  - Review says what Launch Rig does before the commands, and marks the staged folder as a temporary copy.
+  - The sidebar's New Rig… says why it is disabled. Closing a window that shows New Rig closes the sheet and frees New Rig.
