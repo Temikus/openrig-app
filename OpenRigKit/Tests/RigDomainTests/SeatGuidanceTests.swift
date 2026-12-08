@@ -106,7 +106,8 @@ import Yams
         let byKind = Dictionary(uniqueKeysWithValues: layers.map { ($0.kind, $0) })
         #expect(byKind[.project]?.files.map(\.path) == ["CLAUDE.md"])
         #expect(byKind[.role]?.files.map(\.delivery) == [.sent], "the role file is sent, so pod-mates keep their own")
-        #expect(byKind[.role]?.what == "implementer: Implementation agent")
+        #expect(byKind[.role]?.what == "The implementer role's guidance, shared by every implementer seat in any rig.")
+        #expect(byKind[.role]?.about == "Implementation agent")
         #expect(
             byKind[.culture]?.files.map(\.path) == ["CULTURE-default.md", "CULTURE.md"], "OpenRig's, then the rig's")
         #expect(byKind[.culture]?.files.map(\.delivery) == [.merged(into: "CLAUDE.md"), .merged(into: "CLAUDE.md")])
@@ -122,7 +123,7 @@ import Yams
         let review = try #require(draft.seats.first { $0.member == "review" })
         let layers = draft.guidance(for: review, project: project, assets: nil)
         #expect(layers.map(\.kind) == [.project, .role, .culture, .pod, .notes], "no member files; no assets known")
-        #expect(layers[0].files.isEmpty && layers[0].what.contains("No AGENTS.md"))
+        #expect(layers[0].files.isEmpty && layers[0].missing?.hasPrefix("No AGENTS.md in this project yet.") == true)
         #expect(layers[2].files.map(\.delivery) == [.merged(into: "AGENTS.md")])
     }
 
@@ -245,6 +246,51 @@ import Yams
         let a = try String(contentsOf: out.appending(path: "seat-skills/dev.build/house/SKILL.md"), encoding: .utf8)
         let b = try String(contentsOf: out.appending(path: "seat-skills/dev.review/house/SKILL.md"), encoding: .utf8)
         #expect(a.contains("House style") && b.contains("systematic-debugging"))
+    }
+
+    @Test func aRowSaysWhatTheDetailAdds() throws {
+        var seat = try #require(try draft().seats.first)
+        #expect(seat.extras == nil)
+        seat.notes = " \n"
+        #expect(seat.extras == nil, "blank notes aren't notes")
+        seat.notes = "Own the API."
+        #expect(seat.extras == "notes")
+        let skill = SkillChoice(id: "a", folder: URL(filePath: "/s/a"), source: .library)
+        seat.addedSkills = [skill]
+        #expect(seat.extras == "notes · +1 skill")
+        seat.notes = ""
+        seat.addedSkills = [skill, SkillChoice(id: "b", folder: URL(filePath: "/s/b"), source: .library)]
+        #expect(seat.extras == "+2 skills")
+        seat.runtime = Runtime.terminal
+        #expect(seat.extras == "+2 skills (unused on Terminal)")
+    }
+
+    /// A seat switched to Terminal keeps its notes and skills, but the spec doesn't ask for files a shell won't read.
+    @Test func aTerminalSeatWritesNoNotesOrSkills() throws {
+        var draft = try draft()
+        draft.seats[0].notes = "Own the API."
+        draft.seats[0].addedSkills = [SkillChoice(id: "a", folder: URL(filePath: "/s/a"), source: .library)]
+        draft.seats[0].runtime = Runtime.terminal
+        #expect(draft.seatFiles.isEmpty)
+        let spec = try #require(try Yams.compose(yaml: draft.yaml()))
+        let files = spec["pods"]?[0]?["members"]?[0]?["startup"]?["files"]?.sequence ?? []
+        #expect(files.map { $0["path"]?.string } == ["guidance/lead-first-move.md"])
+        #expect(draft.seats[0].hasNotes && draft.seats[0].addedSkills.count == 1, "kept for switching back")
+    }
+
+    @Test func aSkillFolderThatWentAwaySaysWhichAndWhatToDo() throws {
+        var draft = try draft()
+        draft.seats[0].addedSkills = [
+            SkillChoice(id: "gone", folder: root.appending(path: "nowhere/gone"), source: .project)
+        ]
+        #expect {
+            try draft.writeSeatFiles(into: root.appending(path: "gone-out"))
+        } throws: { error in
+            guard let failure = error as? SeatFileFailure else { return false }
+            return failure.seat == "build" && failure.skill == "gone"
+                && failure.message.hasPrefix("Couldn't copy the gone skill for build: ")
+                && failure.message.hasSuffix("or remove the skill in build's detail, then Check Again.")
+        }
     }
 
     private func root(appending path: String) -> URL { root.appending(path: path) }

@@ -418,7 +418,14 @@ final class NewRigStore {
 
     /// The seat whose detail shows in place of the Seats table. The footer becomes the detail's.
     var detailSeat: RigDraft.Seat.ID? {
-        didSet { notesBurst = nil }
+        didSet {
+            notesBurst = nil
+            notesFocused = false
+        }
+    }
+    /// The notes editor has focus: Return is its newline, not the footer's Done. Leaving it ends the typing burst.
+    var notesFocused = false {
+        didSet { if !notesFocused { notesBurst = nil } }
     }
     /// The seat whose notes are being typed: the burst's first change registers the undo, the rest join it.
     @ObservationIgnored private var notesBurst: RigDraft.Seat.ID?
@@ -442,7 +449,7 @@ final class NewRigStore {
     }
 
     /// One undo per burst of typing: the burst ends when the editor loses focus, the detail closes, or any other
-    /// edit or undo happens.
+    /// edit, undo or redo happens.
     func setNotes(_ notes: String, for id: RigDraft.Seat.ID) {
         guard let i = draft?.seats.firstIndex(where: { $0.id == id }), draft?.seats[i].notes != notes else { return }
         if notesBurst == id {
@@ -452,8 +459,6 @@ final class NewRigStore {
             notesBurst = id
         }
     }
-
-    func endNotesBurst() { notesBurst = nil }
 
     func addSkill(_ skill: SkillChoice, to id: RigDraft.Seat.ID) {
         guard let i = draft?.seats.firstIndex(where: { $0.id == id }),
@@ -547,6 +552,9 @@ final class NewRigStore {
             }
             // Seat notes and added skills: member startup files beside rig.yaml.
             if let spec = savedSpec ?? staged { try draft.writeSeatFiles(into: spec) }
+        } catch let failure as SeatFileFailure {
+            finish(Preflight(errors: [failure.message]))
+            return
         } catch {
             finish(Preflight(errors: ["Couldn't write the spec: \(error.localizedDescription)"]))
             return
