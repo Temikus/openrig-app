@@ -62,10 +62,13 @@ extension RigDraft {
 }
 
 /// A line style in the preview's key and the verbs it stands for.
-public struct PreviewKeyEntry: Sendable, Equatable {
+public struct PreviewKeyEntry: Sendable, Equatable, Identifiable {
     public var kind: WireKind
     public var arrow: Bool
     public var verbs: [String]
+
+    /// The key has one entry per line style: kind and arrow.
+    public var id: String { "\(kind.rawValue)-\(arrow)" }
 
     /// "takes problems to / is started by".
     public var words: String { verbs.joined(separator: " / ") }

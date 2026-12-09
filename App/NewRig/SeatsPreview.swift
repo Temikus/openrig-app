@@ -115,7 +115,7 @@ struct SeatsPreview: View {
             Text(RigDraft.noLinks).font(.caption).foregroundStyle(.secondary)
         } else {
             HStack(spacing: 12) {
-                ForEach(key, id: \.words) { entry in
+                ForEach(key) { entry in
                     HStack(spacing: 4) {
                         LegendSwatch(style: WireStyle.legible(entry.kind), arrow: entry.arrow)
                         Text(entry.words)

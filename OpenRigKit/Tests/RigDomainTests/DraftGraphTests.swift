@@ -193,6 +193,7 @@ import Testing
                 .init(kind: .related, arrow: false, verbs: ["works with"]),
             ])
         #expect(draft.previewKey[1].words == "takes problems to / is started by")
+        #expect(Set(draft.previewKey.map(\.id)).count == draft.previewKey.count, "each entry has its own id")
         #expect(RigDraft.blank().previewKey.isEmpty)
     }
 
