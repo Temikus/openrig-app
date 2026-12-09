@@ -305,19 +305,42 @@ extension RigDraft {
         return member
     }
 
+    /// A file one seat's notes or added skill needs beside rig.yaml. `path` is nil when the skill's name isn't safe.
+    private struct SeatFileItem {
+        var seat: Seat
+        /// Nil for the notes.
+        var skill: String?
+        var path: String?
+        var file: SeatFile
+    }
+
+    /// The one place that says which files a seat's notes and added skills need. A seat switched to Terminal keeps
+    /// them too, for switching back: OpenRig delivers no files to a shell.
+    private func seatFileItems(_ seat: Seat) -> [SeatFileItem] {
+        var items: [SeatFileItem] = []
+        if seat.hasNotes {
+            let notes = seat.notes.trimmingCharacters(in: .whitespacesAndNewlines) + "\n"
+            items.append(SeatFileItem(seat: seat, path: Self.notesPath(seat), file: .text(notes)))
+        }
+        for skill in seat.addedSkills {
+            items.append(
+                SeatFileItem(
+                    seat: seat, skill: skill.id, path: Self.skillPath(skill.id, for: seat),
+                    file: .folder(skill.folder)))
+        }
+        return items
+    }
+
     /// The member startup files a seat's notes and added skills add. Notes are sent, not merged: a merged block
     /// lands in the instruction file every seat in that folder reads, and these are for this seat only.
     func seatStartupFiles(_ seat: Seat) -> [Node] {
-        var files: [Node] = []
-        // A seat switched to Terminal keeps them too, for switching back: OpenRig delivers no files to a shell.
-        if seat.hasNotes {
-            files.append(Self.startupFile(Self.notesPath(seat), hint: "send_text"))
+        seatFileItems(seat).compactMap { item in
+            guard let path = item.path else { return nil }
+            return switch item.file {
+            case .text: Self.startupFile(path, hint: "send_text")
+            case .folder: Self.startupFile(path + "/SKILL.md", hint: "skill_install")
+            }
         }
-        for skill in seat.addedSkills {
-            guard let path = Self.skillPath(skill.id, for: seat) else { continue }
-            files.append(Self.startupFile(path + "/SKILL.md", hint: "skill_install"))
-        }
-        return files
     }
 
     private static func startupFile(_ path: String, hint: String) -> Node {
@@ -331,12 +354,8 @@ extension RigDraft {
     /// The files beside rig.yaml that the seats' notes and added skills need, by path relative to the spec folder.
     public var seatFiles: [String: SeatFile] {
         var files: [String: SeatFile] = [:]
-        for seat in seats {
-            let notes = seat.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-            if seat.hasNotes { files[Self.notesPath(seat)] = .text(notes + "\n") }
-            for skill in seat.addedSkills {
-                if let path = Self.skillPath(skill.id, for: seat) { files[path] = .folder(skill.folder) }
-            }
+        for item in seats.flatMap(seatFileItems) {
+            if let path = item.path { files[path] = item.file }
         }
         return files
     }
@@ -346,30 +365,22 @@ extension RigDraft {
     public func writeSeatFiles(into folder: URL) throws {
         let fm = FileManager.default
         for dir in Self.seatFolders { try? fm.removeItem(at: folder.appending(path: dir)) }
-        for seat in seats {
-            if seat.hasNotes {
-                do {
-                    let target = folder.appending(path: Self.notesPath(seat))
-                    try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
-                    try (seat.notes.trimmingCharacters(in: .whitespacesAndNewlines) + "\n")
-                        .write(to: target, atomically: true, encoding: .utf8)
-                } catch {
-                    throw SeatFileFailure(seat: seat.member, skill: nil, reason: error.localizedDescription)
-                }
+        for item in seats.flatMap(seatFileItems) {
+            guard let path = item.path else {
+                throw SeatFileFailure(seat: item.seat.member, skill: item.skill, reason: "", unsafeName: true)
             }
-            for skill in seat.addedSkills {
-                do {
-                    guard let path = Self.skillPath(skill.id, for: seat) else {
-                        throw SeatFileFailure(seat: seat.member, skill: skill.id, reason: "", unsafeName: true)
-                    }
+            let target = folder.appending(path: path)
+            do {
+                switch item.file {
+                case .text(let text):
+                    try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try text.write(to: target, atomically: true, encoding: .utf8)
+                case .folder(let source):
                     try Self.copySkill(
-                        skill.folder, to: folder.appending(path: path),
-                        inside: folder.appending(path: "seat-skills/\(seat.id)"))
-                } catch let failure as SeatFileFailure {
-                    throw failure
-                } catch {
-                    throw SeatFileFailure(seat: seat.member, skill: skill.id, reason: error.localizedDescription)
+                        source, to: target, inside: folder.appending(path: "seat-skills/\(item.seat.id)"))
                 }
+            } catch {
+                throw SeatFileFailure(seat: item.seat.member, skill: item.skill, reason: error.localizedDescription)
             }
         }
     }
