@@ -570,20 +570,46 @@ import Yams
         #expect(try fm.contentsOfDirectory(atPath: saved.path).sorted() == ["rig.yaml", "seat-notes"], "no leftovers")
     }
 
-    /// A copy that fails leaves the saved spec as it was: rig.yaml and seat files together.
-    @Test func aFailedReplaceLeavesTheSavedSpecWhole() throws {
+    /// The saved spec as it was before a failed replace: rig.yaml and seat files together, and no leftovers.
+    private func expectUnchanged(_ saved: URL) throws {
         let fm = FileManager.default
-        let (saved, staged) = try savedAndStaged()
-        let unreadable = staged.appending(path: "seat-notes/dev.build.md")
-        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadable.path)
-        defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path) }
-        #expect(throws: (any Error).self) { try RigDraft.replaceSavedSpec(saved, from: staged) }
         #expect(try String(contentsOf: saved.appending(path: "rig.yaml"), encoding: .utf8) == "old: true\n")
         #expect(try String(contentsOf: saved.appending(path: "seat-notes/dev.build.md"), encoding: .utf8) == "Old.\n")
         #expect(fm.fileExists(atPath: saved.appending(path: "seat-skills/dev.build/house/SKILL.md").path))
         #expect(
             try fm.contentsOfDirectory(atPath: saved.path).sorted() == ["rig.yaml", "seat-notes", "seat-skills"],
             "no leftovers")
+    }
+
+    struct Injected: Error {}
+
+    /// A copy that fails (the seat notes, after rig.yaml) leaves the saved spec as it was.
+    @Test func aFailedCopyLeavesTheSavedSpecWhole() throws {
+        let (saved, staged) = try savedAndStaged()
+        #expect(throws: Injected.self) {
+            try RigDraft.replaceSavedSpec(
+                saved, from: staged,
+                copy: { from, to in
+                    if from.lastPathComponent == "seat-notes" { throw Injected() }
+                    try FileManager.default.copyItem(at: from, to: to)
+                },
+                move: { try FileManager.default.moveItem(at: $0, to: $1) })
+        }
+        try expectUnchanged(saved)
+    }
+
+    /// A swap that fails part way (moving the new seat notes in, after rig.yaml went in) puts the old ones back.
+    @Test func aFailedSwapPutsTheOldSpecBack() throws {
+        let (saved, staged) = try savedAndStaged()
+        #expect(throws: Injected.self) {
+            try RigDraft.replaceSavedSpec(
+                saved, from: staged, copy: { try FileManager.default.copyItem(at: $0, to: $1) },
+                move: { from, to in
+                    if to.lastPathComponent == "seat-notes" { throw Injected() }
+                    try FileManager.default.moveItem(at: from, to: to)
+                })
+        }
+        try expectUnchanged(saved)
     }
 
     private func root(appending path: String) -> URL { root.appending(path: path) }

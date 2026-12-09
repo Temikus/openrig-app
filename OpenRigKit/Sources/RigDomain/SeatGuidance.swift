@@ -368,6 +368,15 @@ extension RigDraft {
     /// spec's; a seat folder the staged copy lacks goes. All or nothing: each is copied beside the saved one first,
     /// then all are swapped in, and a failed swap puts the old ones back.
     public static func replaceSavedSpec(_ saved: URL, from staged: URL) throws {
+        try replaceSavedSpec(
+            saved, from: staged, copy: { try FileManager.default.copyItem(at: $0, to: $1) },
+            move: { try FileManager.default.moveItem(at: $0, to: $1) })
+    }
+
+    /// `copy` and `move` are seams for tests to fail a step.
+    static func replaceSavedSpec(
+        _ saved: URL, from staged: URL, copy: (URL, URL) throws -> Void, move: (URL, URL) throws -> Void
+    ) throws {
         let fm = FileManager.default
         let tag = UUID().uuidString
         let items = ["rig.yaml"] + seatFolders
@@ -375,13 +384,13 @@ extension RigDraft {
             throw CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: staged.appending(path: "rig.yaml").path])
         }
         var fresh: [String: URL] = [:]
-        defer { for copy in fresh.values { try? fm.removeItem(at: copy) } }
+        defer { for next in fresh.values { try? fm.removeItem(at: next) } }
         for item in items {
             let source = staged.appending(path: item)
             guard fm.fileExists(atPath: source.path) else { continue }
-            let copy = saved.appending(path: ".\(item).new-\(tag)")
-            fresh[item] = copy
-            try fm.copyItem(at: source, to: copy)
+            let next = saved.appending(path: ".\(item).new-\(tag)")
+            fresh[item] = next
+            try copy(source, next)
         }
         var swapped: [(item: String, old: URL?)] = []
         do {
@@ -390,11 +399,11 @@ extension RigDraft {
                 var old: URL?
                 if fm.fileExists(atPath: target.path) {
                     old = saved.appending(path: ".\(item).old-\(tag)")
-                    try fm.moveItem(at: target, to: old!)
+                    try move(target, old!)
                 }
                 swapped.append((item, old))
-                if let copy = fresh[item] {
-                    try fm.moveItem(at: copy, to: target)
+                if let next = fresh[item] {
+                    try move(next, target)
                     fresh[item] = nil
                 }
             }
