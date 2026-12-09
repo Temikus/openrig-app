@@ -182,7 +182,10 @@ final class NewRoleStore {
 
     /// Closes the open request as canceled, so it doesn't sit in the kernel lead's queue.
     private func withdraw() {
-        guard let row = ask.withdraw() else { return }
+        if let row = ask.withdraw() { closeRow(row) }
+    }
+
+    private func closeRow(_ row: String) {
         let actions = actions
         Task {
             await actions.perform(
@@ -247,16 +250,24 @@ final class NewRoleStore {
                         priority: .routine),
                     key: Self.actionKey, success: "Sent the request to the kernel's lead")
             else {
+                if Task.isCancelled { return }
                 var detail: String?
                 if case .failed(let said)? = actions.status[Self.actionKey] { detail = "rig queue create: \(said)" }
                 // The footer shows this failure in plain words, not OpenRig's.
                 actions.clear(Self.actionKey)
                 fail(
-                    "Couldn't send the request to the kernel's lead. Check the kernel rig is running, then Draft Role "
-                        + "again.", detail: detail)
+                    "Couldn't send the request to the kernel's lead. Check the kernel rig is running, then Draft "
+                        + "Again.", detail: detail)
                 return
             }
-            guard let created = RoleAsk.created(from: created.stdout) else {
+            let made = RoleAsk.created(from: created.stdout)
+            // Cancel (or Draft Again) ran while the request was being made and found nothing to withdraw: close it now.
+            if let late = ask.adopt(made ?? RoleAsk(), canceled: Task.isCancelled) {
+                closeRow(late)
+                return
+            }
+            if Task.isCancelled { return }
+            guard made != nil else {
                 // Without the row's id, Cancel can't withdraw it and a refusal can't show: say so now.
                 fail(
                     "The request reached the kernel's lead, but this panel can't follow it. Draft Again to send one it "
@@ -264,7 +275,6 @@ final class NewRoleStore {
                     detail: "rig queue create didn't return the row's id. The row is in \(Self.drafter)'s queue.")
                 return
             }
-            ask = created
             if let closed = await checkRow() {
                 failClosed(closed)
                 return

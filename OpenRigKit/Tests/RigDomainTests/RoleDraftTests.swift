@@ -216,6 +216,16 @@ import Yams
         #expect(ask.withdraw() == nil, "a second withdraw closes nothing")
     }
 
+    @Test func aRequestMadeAfterCancelIsHandedBackToClose() {
+        // Cancel ran while `rig queue create` was still running, so it found no row to withdraw.
+        var ask = RoleAsk()
+        #expect(ask.withdraw() == nil)
+        #expect(ask.adopt(RoleAsk(row: "q-late"), canceled: true) == "q-late")
+        #expect(ask.row == nil, "a canceled request is never followed")
+        #expect(ask.adopt(RoleAsk(row: "q-1"), canceled: false) == nil)
+        #expect(ask.row == "q-1")
+    }
+
     @Test func anAnsweredAskHasNothingToWithdraw() {
         var ask = RoleAsk(row: "qitem-1")
         ask.answered()

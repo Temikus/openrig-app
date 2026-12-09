@@ -366,6 +366,14 @@ public struct RoleAsk: Sendable, Equatable {
         return row
     }
 
+    /// Takes the row `rig queue create` made as the open request. When the person canceled while it was being made,
+    /// nothing is taken and the row comes back, to close: Cancel found no row to withdraw.
+    public mutating func adopt(_ created: RoleAsk, canceled: Bool) -> String? {
+        if canceled { return created.row }
+        self = created
+        return nil
+    }
+
     /// The ask is answered (a draft came back, or the lead closed it): nothing is left to withdraw.
     public mutating func answered() { row = nil }
 
