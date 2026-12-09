@@ -478,11 +478,21 @@ final class NewRigStore {
             .joined(separator: "\u{0}")
         guard force || key != detailReads?.key else { return }
         let guidance = draft.guidance(for: seat, project: folder, assets: assets)
-        let files = guidance.filter { !$0.isEditable }.flatMap(\.files)
         detailReads = DetailReads(
             key: key, guidance: guidance, roleSkills: draft.roleSkills(seat), summaries: draft.roleSkillSummaries(seat),
             choices: draft.skillChoices(for: seat, project: folder, catalog: openRigHome.appending(path: "skills")),
-            previews: Dictionary(files.map { ($0.url, FilePreview.read($0.url)) }) { first, _ in first })
+            previews: Self.previews(guidance))
+    }
+
+    /// Reads the shared files' first lines again, and nothing else: cheap enough for each return to the app.
+    func refreshPreviews() {
+        guard let reads = detailReads else { return }
+        detailReads?.previews = Self.previews(reads.guidance)
+    }
+
+    private static func previews(_ guidance: [GuidanceLayer]) -> [URL: FilePreview] {
+        let files = guidance.filter { !$0.isEditable }.flatMap(\.files)
+        return Dictionary(files.map { ($0.url, FilePreview.read($0.url)) }) { first, _ in first }
     }
 
     /// One undo per burst of typing, named "Typing" as Mac apps do. A pause of a second, focus leaving the notes, the

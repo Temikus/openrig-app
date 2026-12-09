@@ -47,7 +47,7 @@ struct SeatDetail: View {
         }
         // Back from an editor or Finder: the files may have changed.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            model.refreshDetail(force: true)
+            model.refreshPreviews()
         }
     }
 
@@ -133,7 +133,7 @@ private struct LayerBody: View {
             } else {
                 ForEach(layer.files, id: \.url) { file in
                     SharedFile(file: file, preview: model.detailReads?.previews[file.url] ?? .missing) {
-                        model.refreshDetail(force: true)
+                        model.refreshPreviews()
                     }
                 }
                 if layer.files.contains(where: { !$0.isOpenRigs }) {
