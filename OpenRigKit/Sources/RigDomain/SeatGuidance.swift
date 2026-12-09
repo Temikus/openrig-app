@@ -82,20 +82,28 @@ public struct GuidanceFile: Sendable, Equatable {
 /// A startup file's first lines, read from a bounded prefix so a large file costs little.
 public enum FilePreview: Sendable, Equatable {
     case text(String)
-    /// There, but not UTF-8 text.
+    /// There, but not UTF-8 text, or it couldn't be read.
     case notText
     case missing
 
     public var exists: Bool { self != .missing }
 
     public static func read(_ url: URL, lines: Int = 12, bytes: Int = 16_384) -> FilePreview {
+        read(url, lines: lines, bytes: bytes) { try $0.read(upToCount: $1) }
+    }
+
+    /// `prefix` reads up to that many bytes, nil at the end: a seam for tests to fail the read.
+    static func read(
+        _ url: URL, lines: Int, bytes: Int, prefix: (FileHandle, Int) throws -> Data?
+    ) -> FilePreview {
         let lines = max(0, lines)
         let bytes = max(0, bytes)
         guard let handle = try? FileHandle(forReadingFrom: url) else {
             return FileManager.default.fileExists(atPath: url.path) ? .notText : .missing
         }
         defer { try? handle.close() }
-        guard var data = try? handle.read(upToCount: bytes) else { return .text("") }
+        var data: Data
+        do { data = try prefix(handle, bytes) ?? Data() } catch { return .notText }
         // The cut may split a character: drop its few bytes.
         var text = String(data: data, encoding: .utf8)
         while text == nil, !data.isEmpty, data.count > max(0, bytes - 4) {

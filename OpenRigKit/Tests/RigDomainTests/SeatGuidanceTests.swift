@@ -311,6 +311,18 @@ import Yams
         let accented = dir.appending(path: "café.md")
         try "café".write(to: accented, atomically: true, encoding: .utf8)
         #expect(FilePreview.read(accented, bytes: 4) == .text("caf"), "a cut through é drops it")
+        let empty = dir.appending(path: "empty.md")
+        try Data().write(to: empty)
+        #expect(FilePreview.read(empty) == .text(""))
+    }
+
+    /// A read that fails (a disk error, a file revoked while open) isn't shown as an empty file.
+    @Test func aFailedReadIsNotAnEmptyFile() throws {
+        let file = root.appending(path: "previews-failed/notes.md")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "Notes.".write(to: file, atomically: true, encoding: .utf8)
+        #expect(FilePreview.read(file, lines: 12, bytes: 64) { _, _ in throw CocoaError(.fileReadUnknown) } == .notText)
+        #expect(FilePreview.read(file, lines: 12, bytes: 64) { _, _ in nil } == .text(""), "nil is the end")
     }
 
     /// A saved spec's seat file paths are untrusted: one that leaves the seat's own notes file or skills folder,
