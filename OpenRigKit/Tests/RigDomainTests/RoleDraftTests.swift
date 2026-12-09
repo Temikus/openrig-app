@@ -178,6 +178,17 @@ import Yams
         #expect(back.guidance == "# Role\n")
     }
 
+    @Test func onlyACleanValidReportLetsSaveGoOn() {
+        #expect(RoleDraft.validation(stdout: #"{"valid":true,"errors":[]}"#, status: 0) == .valid)
+        #expect(
+            RoleDraft.validation(stdout: #"{"valid":false,"errors":["name is required"]}"#, status: 1)
+                == .invalid(["name is required"]))
+        #expect(RoleDraft.validation(stdout: #"{"valid":true}"#, status: 1) == .noAnswer)
+        #expect(RoleDraft.validation(stdout: #"{"valid":false}"#, status: 1) == .noAnswer)
+        #expect(RoleDraft.validation(stdout: "Daemon not running", status: 1) == .noAnswer)
+        #expect(RoleDraft.validation(stdout: "", status: 0) == .noAnswer)
+    }
+
     @Test func badNamesAndClashesAreRefused() {
         #expect(RoleDraft.nameProblem("", roles: [], taken: []) == "Name the role.")
         #expect(RoleDraft.nameProblem("Migration Reviewer", roles: [], taken: []) != nil)

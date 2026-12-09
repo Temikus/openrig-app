@@ -377,16 +377,28 @@ final class NewRoleStore {
                 detail: error.localizedDescription)
         }
         let spec = staged.appending(path: RoleDraft.Files.agent).path(percentEncoded: false)
-        if let out = try? await cli.run(arguments: ["agent", "validate", spec, "--json"]) {
-            struct Check: Decodable {
-                var valid: Bool
-                var errors: [String]
-            }
-            if let check = try? JSONDecoder().decode(Check.self, from: Data(out.stdout.utf8)), !check.valid {
-                return failSave(
-                    "OpenRig found a problem in the role: \(check.errors.joined(separator: "; ")). Fix it above, "
-                        + "then save again.", detail: "rig agent validate \(spec)")
-            }
+        // Nothing is added to the library unless OpenRig checked the role and said it is valid.
+        let command = "rig agent validate \(spec) --json"
+        let out: CLIResult
+        do {
+            out = try await cli.run(arguments: ["agent", "validate", spec, "--json"])
+        } catch {
+            return failSave(
+                "OpenRig couldn't check the role, so it wasn't saved. Save again; if it fails again, check Settings › "
+                    + "Connection.", detail: "\(command): \(error.localizedDescription)")
+        }
+        switch RoleDraft.validation(stdout: out.stdout, status: out.status) {
+        case .valid: break
+        case .invalid(let errors):
+            return failSave(
+                "OpenRig found a problem in the role: \(errors.joined(separator: "; ")). Fix it above, then save "
+                    + "again.", detail: command)
+        case .noAnswer:
+            let said = [out.stderr, out.stdout].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            return failSave(
+                "OpenRig couldn't check the role, so it wasn't saved. Save again; if it fails again, check Settings › "
+                    + "Connection.",
+                detail: "\(command): " + (said.first { !$0.isEmpty } ?? "no output (exit \(out.status))"))
         }
         guard
             let added = await actions.result(

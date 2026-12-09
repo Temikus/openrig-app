@@ -275,6 +275,27 @@ public struct RoleDraft: Sendable, Equatable {
         return (try? Yams.serialize(node: .mapping(spec), width: -1)) ?? ""
     }
 
+    // MARK: OpenRig's check
+
+    /// What `rig agent validate --json` said. Only a clean exit with a report saying valid lets Save go on.
+    public enum Validation: Equatable {
+        case valid
+        case invalid([String])
+        /// It didn't run, or said nothing readable: Save stops, as the role wasn't checked.
+        case noAnswer
+    }
+
+    public static func validation(stdout: String, status: Int32) -> Validation {
+        struct Report: Decodable {
+            var valid: Bool
+            var errors: [String]?
+        }
+        guard let report = try? JSONDecoder().decode(Report.self, from: Data(stdout.utf8)) else { return .noAnswer }
+        if report.valid { return status == 0 ? .valid : .noAnswer }
+        let errors = report.errors ?? []
+        return errors.isEmpty ? .noAnswer : .invalid(errors)
+    }
+
     // MARK: The ask
 
     /// The queue row's body for the kernel's lead: the person's line, the project, the exact files and format, and
