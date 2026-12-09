@@ -244,7 +244,7 @@ public struct RigDraft: Sendable, Equatable {
             for key in ["model", "effort", "role", "permission_policy", "starter_ref", "session_source"] {
                 member[key] = nil
             }
-            return member
+            return withSeatFiles(member, of: seat)
         }
         member.set("runtime", seat.runtime, after: "agent_ref")
         member.set("model", seat.model, after: "runtime")
@@ -252,12 +252,17 @@ public struct RigDraft: Sendable, Equatable {
         if let ref = seat.agentRef, let absolute = Self.absolute(ref, in: folder) {
             member.set("agent_ref", absolute, after: "id")
         }
+        return withSeatFiles(member, of: seat)
+    }
+
+    /// The member with the startup files for the seat's notes and added skills.
+    private func withSeatFiles(_ member: Node.Mapping, of seat: Seat) -> Node.Mapping {
         let added = seatStartupFiles(seat)
-        if !added.isEmpty {
-            var startup = member["startup"]?.mapping ?? Node.Mapping([])
-            startup["files"] = Node((startup["files"]?.sequence.map(Array.init) ?? []) + added)
-            member["startup"] = .mapping(startup)
-        }
+        guard !added.isEmpty else { return member }
+        var member = member
+        var startup = member["startup"]?.mapping ?? Node.Mapping([])
+        startup["files"] = Node((startup["files"]?.sequence.map(Array.init) ?? []) + added)
+        member["startup"] = .mapping(startup)
         return member
     }
 

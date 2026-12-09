@@ -427,16 +427,33 @@ import Yams
     }
 
     /// A seat switched to Terminal keeps its notes and skills, but the spec doesn't ask for files a shell won't read.
-    @Test func aTerminalSeatWritesNoNotesOrSkills() throws {
+    /// A seat switched to Terminal keeps its notes and skills in the spec, for switching back; OpenRig delivers no
+    /// files to a shell. Saved and read back, they're still the seat's.
+    @Test func aTerminalSeatKeepsItsNotesAndSkillsInTheSpec() throws {
         var draft = try draft()
+        let tdd = try #require(
+            draft.skillChoices(for: draft.seats[0], project: nil, catalog: nil).first {
+                $0.id == "test-driven-development"
+            })
         draft.seats[0].notes = "Own the API."
-        draft.seats[0].addedSkills = [SkillChoice(id: "a", folder: URL(filePath: "/s/a"), source: .library)]
+        draft.seats[0].addedSkills = [tdd]
         draft.seats[0].runtime = Runtime.terminal
-        #expect(draft.seatFiles.isEmpty)
+        #expect(
+            Set(draft.seatFiles.keys) == ["seat-notes/dev.build.md", "seat-skills/dev.build/test-driven-development"])
         let spec = try #require(try Yams.compose(yaml: draft.yaml()))
-        let files = spec["pods"]?[0]?["members"]?[0]?["startup"]?["files"]?.sequence ?? []
-        #expect(files.map { $0["path"]?.string } == ["guidance/lead-first-move.md"])
-        #expect(draft.seats[0].hasNotes && draft.seats[0].addedSkills.count == 1, "kept for switching back")
+        let member = try #require(spec["pods"]?[0]?["members"]?[0])
+        #expect(member["runtime"]?.string == Runtime.terminal)
+        #expect(
+            member["startup"]?["files"]?.sequence?.map { $0["path"]?.string } == [
+                "guidance/lead-first-move.md", "seat-notes/dev.build.md",
+                "seat-skills/dev.build/test-driven-development/SKILL.md",
+            ])
+        let saved = root.appending(path: "library/shell")
+        try draft.writeSeatFiles(into: saved)
+        let again = try RigDraft(template: try draft.yaml(), folder: saved.path)
+        #expect(again.seats[0].runtime == Runtime.terminal)
+        #expect(again.seats[0].notes == "Own the API.")
+        #expect(again.seats[0].addedSkills.map(\.id) == ["test-driven-development"])
     }
 
     @Test func aSkillFolderThatWentAwaySaysWhichAndWhatToDo() throws {

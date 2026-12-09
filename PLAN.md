@@ -770,7 +770,7 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - Each layer says what it is and who shares it. The Role layer shows the role's description, and an empty layer says what's missing ("No CLAUDE.md in this project yet…", with Show Project in Finder).
   - The skill picker filters by name or description, names each source in plain words, and with no choices says where skills come from.
   - Open File's accessibility label starts with its visible words ("Open File, CLAUDE.md").
-  - A seat switched to Terminal keeps its notes and skills but the spec leaves them out; its caption says "(unused on Terminal)" (tested).
+  - A seat switched to Terminal keeps its notes and skills, in the spec too (OpenRig delivers no files to a shell), so a save and reload keeps them; its caption says "(unused on Terminal)" (tested).
   - A skill folder that can't be copied fails Review with the seat, the skill and what to do (`SeatFileFailure`, tested).
 - **UX review fixes (2026-12-09, round 2):**
   - The notes editor reports focus from the responder chain (an `NSTextView` subclass), so Return is always a new line there. Its border takes the accent colour while focused. Esc leaves the detail unless an input method is composing.

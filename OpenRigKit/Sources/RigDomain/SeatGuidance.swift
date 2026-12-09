@@ -291,8 +291,7 @@ extension RigDraft {
     /// lands in the instruction file every seat in that folder reads, and these are for this seat only.
     func seatStartupFiles(_ seat: Seat) -> [Node] {
         var files: [Node] = []
-        // A seat switched to Terminal keeps its notes and skills for switching back, but a shell reads neither.
-        guard seat.runtime != Runtime.terminal else { return files }
+        // A seat switched to Terminal keeps them too, for switching back: OpenRig delivers no files to a shell.
         if seat.hasNotes {
             files.append(Self.startupFile(Self.notesPath(seat), hint: "send_text"))
         }
@@ -314,7 +313,7 @@ extension RigDraft {
     /// The files beside rig.yaml that the seats' notes and added skills need, by path relative to the spec folder.
     public var seatFiles: [String: SeatFile] {
         var files: [String: SeatFile] = [:]
-        for seat in seats where seat.runtime != Runtime.terminal {
+        for seat in seats {
             let notes = seat.notes.trimmingCharacters(in: .whitespacesAndNewlines)
             if seat.hasNotes { files[Self.notesPath(seat)] = .text(notes + "\n") }
             for skill in seat.addedSkills {
@@ -329,7 +328,7 @@ extension RigDraft {
     public func writeSeatFiles(into folder: URL) throws {
         let fm = FileManager.default
         for dir in Self.seatFolders { try? fm.removeItem(at: folder.appending(path: dir)) }
-        for seat in seats where seat.runtime != Runtime.terminal {
+        for seat in seats {
             if seat.hasNotes {
                 do {
                     let target = folder.appending(path: Self.notesPath(seat))
