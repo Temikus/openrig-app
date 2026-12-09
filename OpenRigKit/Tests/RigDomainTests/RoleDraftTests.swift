@@ -221,33 +221,9 @@ import Yams
 
 /// The ask to the kernel's lead (review and QA of ffde632: an open ask was dropped without being closed).
 @Suite struct RoleAskTests {
-    @Test func anOpenAskIsWithdrawnOnce() {
-        var ask = RoleAsk(row: "qitem-1")
-        #expect(ask.withdraw() == "qitem-1", "Draft Again or the sheet closing closes it")
-        #expect(ask.withdraw() == nil, "a second withdraw closes nothing")
-    }
-
-    @Test func aRequestMadeAfterCancelIsHandedBackToClose() {
-        // Cancel ran while `rig queue create` was still running, so it found no row to withdraw.
-        var ask = RoleAsk()
-        #expect(ask.withdraw() == nil)
-        #expect(ask.adopt(RoleAsk(row: "q-late"), canceled: true) == "q-late")
-        #expect(ask.row == nil, "a canceled request is never followed")
-        #expect(ask.adopt(RoleAsk(row: "q-1"), canceled: false) == nil)
-        #expect(ask.row == "q-1")
-    }
-
-    @Test func anAnsweredAskHasNothingToWithdraw() {
-        var ask = RoleAsk(row: "qitem-1")
-        ask.answered()
-        #expect(ask.withdraw() == nil)
-        var none = RoleAsk()
-        #expect(none.withdraw() == nil)
-    }
-
     @Test func theRowComesFromCreatesJSON() {
         #expect(
-            RoleAsk.created(from: #"{"qitemId":"qitem-20261126-abc","state":"pending"}"#)?.row == "qitem-20261126-abc")
+            RoleAsk.created(from: #"{"qitemId":"qitem-20261126-abc","state":"pending"}"#) == "qitem-20261126-abc")
         #expect(RoleAsk.created(from: "Created qitem-1") == nil, "no JSON id: the sheet says it can't follow the ask")
     }
 
