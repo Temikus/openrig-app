@@ -357,6 +357,13 @@ public struct RoleDefault: Sendable, Equatable {
 public enum Runtime {
     public static let terminal = "terminal"
     public static let all = ["claude-code", "codex", "pi", "omp", "stub", terminal]
+    /// The daemon's own runtimes (`BUILT_IN_RUNTIMES`, rig 0.7.30). New Rig doesn't offer omp-tui.
+    static let builtIn: Set<String> = Set(all).union(["omp-tui"])
+
+    /// The daemon reads any other runtime name as a community harness preset of that name.
+    public static func isCommunity(_ runtime: String) -> Bool {
+        !runtime.isEmpty && !builtIn.contains(runtime)
+    }
 
     public static func label(_ runtime: String) -> String {
         switch runtime {

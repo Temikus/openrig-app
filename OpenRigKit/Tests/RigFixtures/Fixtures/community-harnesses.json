@@ -1,0 +1,28 @@
+{
+  "dir": "/Users/me/.openrig/community-harnesses",
+  "harnesses": [
+    {
+      "name": "agy-plain",
+      "usable": true,
+      "community": true,
+      "testedByOpenRig": false,
+      "maintainer": "Your name or team",
+      "limits": [
+        "checked with Antigravity CLI 1.5.13 and Gemini 4 Neon, once on an agy sign-in and once on a Gemini API key; not a Google-supported integration",
+        "a fresh launch spends one small headless model turn (about 9k input tokens on a key) to learn the conversation id, because agy allocates none before its first prompt; a resume doesn't",
+        "allowing command(rig) in agy's own settings.json covers only a lone rig command; anything with ;, &&, | or a redirect still prompts, and OpenRig relays no approvals",
+        "no guidance, skills or startup files are placed, and OpenRig reports the seat's model as unknown",
+        "activity and prompts are read from the screen only; in both checks the seat read working at rest and at agy's prompt",
+        "does not use agy acp; one agy home per seat"
+      ],
+      "command": "openrig-agy-launch --agy-home /path/to/seat-agy-home --agy /path/to/agy --key-file /path/to/gemini-api-key --model gemini-4-neon-high --rig-path /path/to/folder-with-rig",
+      "path": "/Users/me/.openrig/community-harnesses/agy-plain.yaml"
+    },
+    {
+      "name": "opencode",
+      "usable": false,
+      "path": "/Users/me/.openrig/community-harnesses/opencode.yaml",
+      "problem": "community harness \"opencode\": the preset at /Users/me/.openrig/community-harnesses/opencode.yaml can't be used: command must be a non-empty string"
+    }
+  ]
+}

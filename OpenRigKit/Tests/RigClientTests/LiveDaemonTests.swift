@@ -24,6 +24,15 @@ struct LiveDaemonTests {
         #expect(health.semver?.isEmpty == false)
     }
 
+    /// New Rig offers these as runtimes.
+    @Test func communityHarnessesDecode() async throws {
+        let found = try await client.communityHarnesses()
+        #expect(found.dir.hasSuffix("/community-harnesses"))
+        for harness in found.harnesses {
+            #expect(harness.usable == (harness.problem == nil), "\(harness.name)")
+        }
+    }
+
     @Test func everyRigAndItsGraphDecode() async throws {
         let rigs = try await client.rigs()
         for rig in rigs where !rig.isArchived {

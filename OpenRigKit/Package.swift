@@ -26,7 +26,7 @@ let package = Package(
         .testTarget(name: "RigTerminalTests", dependencies: ["RigTerminal"], resources: [.copy("Fixtures")]),
         .target(name: "RigFixtures", path: "Tests/RigFixtures", resources: [.copy("Fixtures")]),
         .testTarget(name: "RigModelTests", dependencies: ["RigModel", "RigFixtures"]),
-        .testTarget(name: "RigDomainTests", dependencies: ["RigDomain", "RigFixtures", "RigClient"]),
+        .testTarget(name: "RigDomainTests", dependencies: ["RigDomain", "RigFixtures", "RigClient", "Yams"]),
         .target(
             name: "RigCanvasLayout",
             dependencies: [.product(name: "HeapModule", package: "swift-collections")],

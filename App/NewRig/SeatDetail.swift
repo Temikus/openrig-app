@@ -15,6 +15,7 @@ struct SeatDetail: View {
 
     var body: some View {
         let role = model.roles[seat.id] ?? "role"
+        let community = Runtime.isCommunity(seat.runtime)
         let wide = width >= Self.sideBySide
         // One layout for both arrangements, so open layers, the skill list and the notes' focus survive a resize.
         let layout =
@@ -33,17 +34,29 @@ struct SeatDetail: View {
             }
             // At the top, not under the layers: it was below the fold when the detail opened.
             NewRoleLink(model: model)
+            if community {
+                Label(
+                    "\(seat.runtime) is a community harness. OpenRig doesn't write its instruction file or install "
+                        + "skills for it. Text startup files, such as Seat notes, reach it only in its first message, "
+                        + "as far as its preset allows.",
+                    systemImage: "info.circle"
+                )
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            }
             layout {
                 // Grouped, so VoiceOver reads one column, then the other, not across them line by line.
                 SeatGuidanceList(model: model, seat: seat)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("What \(seat.member) reads at startup")
-                SeatSkills(model: model, seat: seat, role: role)
-                    .frame(width: wide ? 260 : nil)
-                    .frame(maxWidth: wide ? nil : .infinity, alignment: .leading)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Skills")
+                if !community {
+                    SeatSkills(model: model, seat: seat, role: role)
+                        .frame(width: wide ? 260 : nil)
+                        .frame(maxWidth: wide ? nil : .infinity, alignment: .leading)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel("Skills")
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) {
