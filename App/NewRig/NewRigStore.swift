@@ -484,10 +484,13 @@ final class NewRigStore {
             previews: Self.previews(guidance))
     }
 
-    /// Reads the shared files' first lines again, and nothing else: cheap enough for each return to the app.
-    func refreshPreviews() {
-        guard let reads = detailReads else { return }
-        detailReads?.previews = Self.previews(reads.guidance)
+    /// Reads the layers (a file made in Finder shows) and their previews again, but not the skill folders: cheap
+    /// enough for each return to the app.
+    func refreshGuidance() {
+        guard detailReads != nil, let id = detailSeat, let seat = seat(id), let draft else { return }
+        let guidance = draft.guidance(for: seat, project: folder, assets: assets)
+        detailReads?.guidance = guidance
+        detailReads?.previews = Self.previews(guidance)
     }
 
     private static func previews(_ guidance: [GuidanceLayer]) -> [URL: FilePreview] {

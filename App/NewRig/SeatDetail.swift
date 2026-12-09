@@ -47,7 +47,7 @@ struct SeatDetail: View {
         }
         // Back from an editor or Finder: the files may have changed.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            model.refreshPreviews()
+            model.refreshGuidance()
         }
     }
 
@@ -126,14 +126,17 @@ private struct LayerBody: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if layer.kind == .project, let folder = model.folder {
-                    Button("Show Project in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
-                        .controlSize(.small)
-                        .help(folder.path(percentEncoded: false))
+                    Button("Show Project in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([folder])
+                        model.refreshGuidance()
+                    }
+                    .controlSize(.small)
+                    .help(folder.path(percentEncoded: false))
                 }
             } else {
                 ForEach(layer.files, id: \.url) { file in
                     SharedFile(file: file, preview: model.detailReads?.previews[file.url] ?? .missing) {
-                        model.refreshPreviews()
+                        model.refreshGuidance()
                     }
                 }
                 if layer.files.contains(where: { !$0.isOpenRigs }) {
@@ -296,7 +299,7 @@ private struct SharedFile: View {
     let file: GuidanceFile
     /// Read with the detail (`NewRigStore.detailReads`), not here: `body` runs on every keystroke.
     let preview: FilePreview
-    /// Reads the files again, after Open File.
+    /// Reads the layers and files again, after Open File or Show in Finder.
     let reread: () -> Void
 
     var body: some View {
@@ -307,11 +310,14 @@ private struct SharedFile: View {
                 Text(file.deliveryLabel).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if file.isOpenRigs {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.url]) }
-                        .controlSize(.small)
-                        .disabled(!preview.exists)
-                        .help(path)
-                        .accessibilityLabel("Show in Finder, \(file.path)")
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([file.url])
+                        reread()
+                    }
+                    .controlSize(.small)
+                    .disabled(!preview.exists)
+                    .help(path)
+                    .accessibilityLabel("Show in Finder, \(file.path)")
                 } else {
                     Button("Open File") {
                         NSWorkspace.shared.open(file.url)
