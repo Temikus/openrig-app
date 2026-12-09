@@ -441,7 +441,7 @@ extension RigDraft {
 
     /// A linked skill folder (a project's .claude/skills often links elsewhere) is copied as its target, and a linked
     /// SKILL.md as its text: a relative link would dangle beside rig.yaml.
-    private static func copySkill(_ source: URL, to target: URL, inside base: URL) throws {
+    fileprivate static func copySkill(_ source: URL, to target: URL, inside base: URL) throws {
         let fm = FileManager.default
         guard target.standardizedFileURL.path.hasPrefix(base.standardizedFileURL.path + "/") else {
             throw CocoaError(.fileWriteInvalidFileName)
@@ -456,7 +456,28 @@ extension RigDraft {
             try text.write(to: skill)
         }
     }
+}
 
+extension SeatFile {
+    /// Writes files by path relative to `folder`. A path that would land outside it is refused, as for seat skills.
+    public static func write(_ files: [String: SeatFile], into folder: URL) throws {
+        for (path, file) in files {
+            let target = folder.appending(path: path)
+            switch file {
+            case .text(let text):
+                guard target.standardizedFileURL.path.hasPrefix(folder.standardizedFileURL.path + "/") else {
+                    throw CocoaError(.fileWriteInvalidFileName)
+                }
+                try FileManager.default.createDirectory(
+                    at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try text.write(to: target, atomically: true, encoding: .utf8)
+            case .folder(let source): try RigDraft.copySkill(source, to: target, inside: folder)
+            }
+        }
+    }
+}
+
+extension RigDraft {
     // MARK: Layers
 
     /// The seat's guidance, top to bottom. `project` is the folder the seat works in; `assets` is OpenRig's

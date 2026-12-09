@@ -216,14 +216,17 @@ private final class NotesTextView: NSTextView {
     }
 }
 
-/// Plain text with no undo of its own. TextEditor keeps its own typing undo on the window's stack beside the draft's,
-/// so ⌘Z would need pressing twice and could replay into a stale editor. Here ⌘Z is the draft's (`setNotes`).
-private struct NotesEditor: NSViewRepresentable {
+/// Plain text that reports focus from the first click. TextEditor keeps its own typing undo on the window's stack
+/// beside the draft's, so ⌘Z would need pressing twice and could replay into a stale editor. With `ownUndo` off, ⌘Z is
+/// the draft's (`setNotes`); on, typing has an undo stack of its own that goes with the editor.
+struct NotesEditor: NSViewRepresentable {
     @Binding var text: String
     var label: String
     var placeholder: String
     var focused: (Bool) -> Void
     var escape: () -> Void
+    var ownUndo = false
+    var monospaced = false
 
     static let inset = NSSize(width: 4, height: 6)
 
@@ -238,10 +241,13 @@ private struct NotesEditor: NSViewRepresentable {
         view.autoresizingMask = [.width]
         view.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
         view.textContainer?.widthTracksTextView = true
-        view.allowsUndo = false
+        view.allowsUndo = ownUndo
         view.isRichText = false
         view.drawsBackground = false
-        view.font = .preferredFont(forTextStyle: .body)
+        view.font =
+            monospaced
+            ? .monospacedSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .regular)
+            : .preferredFont(forTextStyle: .body)
         view.textColor = .labelColor
         view.textContainerInset = Self.inset
         view.isContinuousSpellCheckingEnabled = true
@@ -259,8 +265,12 @@ private struct NotesEditor: NSViewRepresentable {
         guard let view = scroll.documentView as? NotesTextView else { return }
         view.onFocus = focused
         view.onEscape = escape
-        // Only on a change from outside (undo), so the caret stays put while typing.
-        if view.string != text { view.string = text }
+        // Only on a change from outside (undo, a new draft), so the caret stays put while typing. The editor's own
+        // undo steps were for the old text, so they go.
+        if view.string != text {
+            view.string = text
+            if ownUndo { context.coordinator.undo.removeAllActions() }
+        }
         view.setAccessibilityLabel(label)
         view.setAccessibilityPlaceholderValue(placeholder)
     }
@@ -269,8 +279,11 @@ private struct NotesEditor: NSViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: NotesEditor
+        let undo = UndoManager()
 
         init(parent: NotesEditor) { self.parent = parent }
+
+        func undoManager(for view: NSTextView) -> UndoManager? { parent.ownUndo ? undo : view.window?.undoManager }
 
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
@@ -358,12 +371,6 @@ private struct SeatSkills: View {
     let seat: RigDraft.Seat
     let role: String
     @State private var adding = false
-    @State private var filter = ""
-    @FocusState private var filterFocused: Bool
-
-    private static let sources: [(SkillChoice.Source, String)] = [
-        (.openRig, "OpenRig's shared skills"), (.project, "This project"), (.library, "Your skills, ~/.openrig/skills"),
-    ]
 
     var body: some View {
         let reads = model.detailReads
@@ -402,7 +409,16 @@ private struct SeatSkills: View {
                     }
                 }
             }
-            if adding { picker(reads?.choices ?? []) }
+            if adding {
+                SkillPicker(
+                    offered: reads?.choices ?? [], taken: Set(seat.addedSkills.map(\.id)),
+                    empty:
+                        "No other skills found. Skills come from the role's skill pools in OpenRig, this project's "
+                        + ".claude/skills and .agents/skills folders, and ~/.openrig/skills. Put a folder holding a "
+                        + "SKILL.md in one of those to offer it here.",
+                    add: { model.addSkill($0, to: seat.id) }, close: { adding = false },
+                    focused: { if model.filterFocused != $0 { model.filterFocused = $0 } })
+            }
             Text(
                 "Role skills come with every \(role) seat. Skills you add go to \(seat.member) only, installed when "
                     + "it starts. OpenRig installs a skill's SKILL.md, not the other files in its folder."
@@ -410,7 +426,6 @@ private struct SeatSkills: View {
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .onChange(of: filterFocused) { _, focused in model.filterFocused = focused }
         .onDisappear { model.filterFocused = false }
     }
 
@@ -428,85 +443,6 @@ private struct SeatSkills: View {
         Text(text).font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 10).padding(.vertical, 6)
-    }
-
-    private func picker(_ offered: [SkillChoice]) -> some View {
-        let added = Set(seat.addedSkills.map(\.id))
-        let all = offered.filter { !added.contains($0.id) }
-        let choices = all.filter {
-            filter.isEmpty || $0.id.localizedStandardContains(filter)
-                || ($0.summary?.localizedStandardContains(filter) ?? false)
-        }
-        return VStack(alignment: .leading, spacing: 6) {
-            filterField(choices)
-            if all.isEmpty {
-                Text(
-                    "No other skills found. Skills come from the role's skill pools in OpenRig, this project's "
-                        + ".claude/skills and .agents/skills folders, and ~/.openrig/skills. Put a folder holding a "
-                        + "SKILL.md in one of those to offer it here."
-                )
-                .font(.caption).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            } else if choices.isEmpty {
-                Text("No skills match \"\(filter)\".").font(.caption).foregroundStyle(.secondary)
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(Self.sources, id: \.0) { source, title in
-                        let inSource = choices.filter { $0.source == source }
-                        if !inSource.isEmpty {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(title).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                    .accessibilityAddTraits(.isHeader)
-                                ForEach(inSource) { skill in
-                                    HStack(alignment: .firstTextBaseline) {
-                                        described(skill.id, skill.summary)
-                                        Spacer()
-                                        Button("Add") { model.addSkill(skill, to: seat.id) }
-                                            .controlSize(.small)
-                                            .accessibilityLabel("Add \(skill.id)")
-                                    }
-                                    .padding(.vertical, 3)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(maxHeight: 240)
-        }
-    }
-
-    /// A search field's look; `.searchable` needs a toolbar. Return adds the only match; Esc clears, then closes.
-    private func filterField(_ choices: [SkillChoice]) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-            TextField("Filter skills", text: $filter, prompt: Text("Filter by name or description"))
-                .textFieldStyle(.plain)
-                .focused($filterFocused)
-                .onSubmit {
-                    if choices.count == 1, let only = choices.first {
-                        model.addSkill(only, to: seat.id)
-                        filter = ""
-                    }
-                }
-                .onKeyPress(.escape) {
-                    if filter.isEmpty { adding = false } else { filter = "" }
-                    return .handled
-                }
-            if !filter.isEmpty {
-                Button {
-                    filter = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel("Clear filter")
-            }
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 6))
     }
 
     /// The id, and what the skill does under it.

@@ -142,6 +142,14 @@ public struct RigDraft: Sendable, Equatable {
     /// The seats differ from the template's: one removed, or a runtime, model or effort changed.
     public var hasSeatEdits: Bool { seats != templateSeats }
 
+    /// Gives a seat another role (an agent spec folder) with its default profile. The seat keeps its name, runtime,
+    /// model, effort, notes, skills and links.
+    public mutating func useRole(_ folder: String, for id: Seat.ID) {
+        guard let i = seats.firstIndex(where: { $0.id == id }), !seats[i].isTerminal else { return }
+        seats[i].agentRef = "path:" + Role.plain(folder)
+        seats[i].profile = "default"
+    }
+
     public mutating func remove(_ id: Seat.ID) {
         seats.removeAll { $0.id == id }
         addedEdges.removeAll { $0.from == id || $0.to == id }
@@ -249,9 +257,11 @@ public struct RigDraft: Sendable, Equatable {
         member.set("runtime", seat.runtime, after: "agent_ref")
         member.set("model", seat.model, after: "runtime")
         member.set("effort", seat.effort, after: seat.model == nil ? "runtime" : "model")
-        if let ref = seat.agentRef, let absolute = Self.absolute(ref, in: folder) {
-            member.set("agent_ref", absolute, after: "id")
+        // A template's local: ref resolved against its folder, or a role chosen here (`useRole`).
+        if let ref = seat.agentRef, let written = Self.absolute(ref, in: folder) ?? ref.nilIf(member["agent_ref"]) {
+            member.set("agent_ref", written, after: "id")
         }
+        if let profile = seat.profile?.nilIf(member["profile"]) { member.set("profile", profile, after: "runtime") }
         return withSeatFiles(member, of: seat)
     }
 
@@ -378,4 +388,9 @@ extension Node.Mapping {
         pairs.insert((Node(key), Node(value)), at: at)
         self = Node.Mapping(pairs, tag, style, mark)
     }
+}
+
+extension String {
+    /// Nil when `node` already holds this text, so an unchanged key keeps the template's quoting.
+    fileprivate func nilIf(_ node: Node?) -> String? { node?.string == self ? nil : self }
 }

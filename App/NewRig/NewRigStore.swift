@@ -46,6 +46,7 @@ final class NewRigStore {
         didSet {
             if step.rawValue > furthest.rawValue { furthest = step }
             if step != .seats {
+                closeRole()
                 adding = nil
                 detailSeat = nil
             }
@@ -132,11 +133,22 @@ final class NewRigStore {
     }
     /// Called with the rig's name once `rig up` has started it.
     private let launched: (String) async -> Void
+    /// The kernel rig's state, read live from the app's rig list.
+    @ObservationIgnored private let kernelState: () -> DraftingKernel
+    /// Starts the kernel rig (its sidebar Start), for New role.
+    @ObservationIgnored let startKernel: () async -> Void
+    /// Why the last Start Kernel failed, in OpenRig's words; nil otherwise.
+    @ObservationIgnored private let kernelStartFailure: () -> String?
 
     init(
         client: DaemonHTTP, actions: ActionStore, openRigHome: URL, existingRigs: Set<String>, shellPath: [String],
-        folder: URL? = nil, launched: @escaping (String) async -> Void
+        folder: URL? = nil, kernel: @escaping () -> DraftingKernel = { .missing },
+        startKernel: @escaping () async -> Void = {}, kernelStartError: @escaping () -> String? = { nil },
+        launched: @escaping (String) async -> Void
     ) {
+        self.kernelStartFailure = kernelStartError
+        self.kernelState = kernel
+        self.startKernel = startKernel
         self.client = client
         self.actions = actions
         self.openRigHome = openRigHome
@@ -162,6 +174,7 @@ final class NewRigStore {
 
     /// Removes the staged folder and this sheet's undo items, which would otherwise outlive it in the window's menu.
     func close() {
+        closeRole()
         discardStaging()
         undoManager?.removeAllActions(withTarget: self)
     }
@@ -205,7 +218,9 @@ final class NewRigStore {
         let current = choice
         apply(state)
         register(current, action)
-        step = state.pickedID == current.pickedID && state.startsBlank == current.startsBlank ? .seats : .start
+        // New role stays open on Seats rather than lose its draft.
+        let sameTemplate = state.pickedID == current.pickedID && state.startsBlank == current.startsBlank
+        step = sameTemplate || makingRole != nil ? .seats : .start
     }
 
     private func apply(_ state: Choice) {
@@ -265,15 +280,93 @@ final class NewRigStore {
         rolesLoading = true
         defer { rolesLoading = false }
         do {
-            roleLibrary = try await client.agentSpecs()
-                .compactMap { Role.load(agentSpec: URL(filePath: $0.sourcePath), summary: $0.summary) }
+            let entries = try await client.agentSpecs()
+            roleLibrary = entries.compactMap { Role.load(agentSpec: URL(filePath: $0.sourcePath), summary: $0.summary) }
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            // OpenRig's shared resources, which the built-in roles import and a new role imports too.
+            sharedRoleFolder =
+                entries.first { $0.isBuiltin && $0.name == "shared" }
+                .map { URL(filePath: $0.sourcePath).deletingLastPathComponent().resolvingSymlinksInPath() }
             rolesError = nil
         } catch {
-            // The message says only Terminal is offered, so no stale roles either.
+            // The message says only Terminal is offered, so no stale roles either, and no new role: it imports the
+            // shared folder this read gives.
             roleLibrary = []
+            sharedRoleFolder = nil
             rolesError = error.userMessage
         }
+    }
+
+    // MARK: New role
+
+    /// New role's panel, in place of the Seats table (and of Add Seat or a seat's detail, which it goes back to).
+    private(set) var makingRole: NewRoleStore?
+    /// OpenRig's shared agent spec folder (its skill pool), once the library is read.
+    private(set) var sharedRoleFolder: URL?
+    /// The managed skill catalog `rig skill loadout` reads.
+    var skillCatalog: URL { openRigHome.appending(path: "skills") }
+    /// The folders already in the person's spec library: a new role can't take one's name.
+    var specFolderNames: Set<String> {
+        Set((try? FileManager.default.contentsOfDirectory(atPath: specsRoot.path)) ?? [])
+    }
+    /// The kernel rig, whose lead drafts new roles.
+    var kernel: DraftingKernel { kernelState() }
+    var kernelStartError: String? { kernelStartFailure() }
+
+    /// Why "Make a new role…" is off, for its tooltip; nil when it can open.
+    var newRoleUnavailable: String? {
+        if sharedRoleFolder == nil {
+            return rolesLoading ? "Reading OpenRig's roles…" : "OpenRig's roles couldn't be read. Try Again above."
+        }
+        return kernel.unavailable
+    }
+
+    /// Opens New role from Add Seat (its search becomes the request) or from a seat's detail (Save gives it that seat).
+    func makeRole() {
+        guard makingRole == nil, newRoleUnavailable == nil else { return }
+        let purpose: NewRoleStore.Purpose =
+            if adding == nil, let id = detailSeat { .seat(id) } else { .addSeat }
+        notesFocused = false
+        filterFocused = false
+        makingRole = NewRoleStore(rig: self, actions: actions, purpose: purpose, line: adding?.search ?? "")
+    }
+
+    /// Closes New role, withdrawing an open request. Back to Add Seat or the seat's detail.
+    func closeRole() {
+        makingRole?.discard()
+        makingRole = nil
+    }
+
+    /// Saves the role, then picks it in Add Seat (keeping what was typed there) or gives it to the detail's seat.
+    func saveRole() async {
+        guard let making = makingRole, let role = await making.save(), makingRole === making else { return }
+        switch making.purpose {
+        case .addSeat:
+            if let form = adding {
+                choose(.role(role), in: form)
+                // The list shows the new role, picked.
+                form.search = role.name
+            }
+            announce("\(role.name) is picked in Add Seat.")
+        case .seat(let id):
+            if let seat = seat(id) {
+                undoable("Change Role") { draft?.useRole(role.folder, for: id) }
+                announce("\(seat.member) now has the \(role.name) role.")
+            }
+        }
+        closeRole()
+    }
+
+    /// The role just saved at `saved` (its folder, or its agent.yaml), once the library lists it.
+    func addedRole(at saved: URL) async -> Role? {
+        let folder = saved.pathExtension.isEmpty ? saved : saved.deletingLastPathComponent()
+        let want = Role.plain(folder.resolvingSymlinksInPath().path(percentEncoded: false))
+        for attempt in 0..<5 {
+            await loadRoles()
+            if let role = roleLibrary.first(where: { $0.folder == want }) { return role }
+            if attempt < 4 { try? await Task.sleep(for: .milliseconds(400)) }
+        }
+        return nil
     }
 
     /// The built-in template offered as a good first rig.
@@ -576,7 +669,8 @@ final class NewRigStore {
 
     /// Back to any step, or forward to one reached before when every step on the way is complete.
     func canGo(to target: Step) -> Bool {
-        guard target != step, !isLaunching, adding == nil, target.rawValue <= furthest.rawValue else { return false }
+        guard target != step, !isLaunching, adding == nil, makingRole == nil, target.rawValue <= furthest.rawValue
+        else { return false }
         return target.rawValue < step.rawValue
             || Step.allCases[step.rawValue..<target.rawValue].allSatisfy { problem(at: $0) == nil }
     }

@@ -790,6 +790,51 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - A skill whose name isn't one safe name (a folder called "my skill") isn't written: Review says to rename its folder or remove it, so a save never keeps what a reload would drop (tested). `RigDraft.replaceSavedSpec` is tested by injecting a failed copy or move, which also fails under root.
   - Shared-file previews read at most 16 KB and 12 lines, with the detail's other reads, not in `body`. Open File and Show in Finder follow whether the file exists; one that isn't text or can't be read says so, and a failed read isn't shown as an empty file (`FilePreview`, tested). The layers and previews are read again after Open File or Show in Finder and when the app becomes active, so a project instruction file made in Finder shows; skill folders are scanned again only when Add Skill opens or the seat's role, runtime, profile or folder changes.
 
+### New role, 2026-11-26
+
+- **Who drafts:** the kernel's lead, `advisor-lead@kernel` (`advisor.lead` in the kernel spec). Its role is to pilot the person's intent and design topology with `openrig-architect`. The app sends the request as a queue row (`rig queue create`, from the human seat), so it survives a restart. The body (`RoleDraft.ask`) holds the person's line, the project folder, a staging folder the app owns, the exact files and their format, and the skill ids that exist.
+- **What comes back:** `agent.yaml` (name, description, defaults), `guidance/role.md`, `skills.json` (`[{id, why}]`), then an empty `READY`. The app treats these as a suggestion: `RoleDraft.read` takes the values, and a missing or malformed file is a plain failure. The app writes the agent spec itself, in the built-in roles' shape: it imports OpenRig's `shared` by `path:`, with the same plugins and runtime resources, and `guidance/role.md` as its role file.
+- **Waiting:** a file-system watch on the staging folder for `READY`, plus a check of the row's state every 15 s (`rig queue show`), so a refusal shows as one. It gives up after 10 minutes, saying the request is still queued. Cancel, Draft Again and the panel closing each withdraw an open request (they close the row as canceled), so the lead never holds a stale one. A quit mid-draft may not get that far, which leaves the row open until the lead reaches it, and its folder is gone then. The app never reads the lead's screen.
+- **Skills:** the ones that exist are OpenRig's shared pool, the project's `.claude/skills` and `.agents/skills`, and the managed catalog (`~/.openrig/skills`). An unknown suggestion is shown struck through and never written. A ticked shared skill goes in the profile by id. A ticked project or catalog skill is copied into the role (`skills/<id>`) and declared as its own resource, so the saved role works in any rig. `rig agent validate` doesn't check skill names, so the app does.
+- **Saving:** `rig agent validate` on the staged role, then `rig specs add <folder>`, which puts it in `~/.openrig/specs/<name>` and the agent library. Add Seat then lists it. A name is refused if it isn't `[a-z0-9-]`, a role already has it, or a folder in the spec library has it.
+- **`OPENRIG_DEBUG_NEWROLE_DRAFT=<folder>`** (DEBUG): a prepared draft folder stands in for the kernel's lead, so a test costs no tokens.
+- **Design review fixes (2026-12-09):**
+  - New role is a panel in place of the Seats table, not a sheet on the sheet; the footer is its action row (Cancel, Esc; Save, Return). The rail waits for it, and an undo keeps it open on Seats.
+  - From Add Seat, the role search becomes the request, and Save Role goes back to Add Seat with the new role picked and the typed name and pod kept. The runtime follows the new role's default.
+  - From a seat's detail, the link reads "Make a new role for build…", and "Save Role and Use for build" gives that seat the role (`RigDraft.useRole`, on Edit › Undo, tested). The seat keeps its runtime, model, effort, notes, skills and links.
+  - Return in the request field drafts only the first time. Draft Again on an edited draft asks "Replace your edits with a new draft?"; the fields are locked while a redraft runs.
+  - Cancel with a draft asks "Discard the new role?" first, and withdraws an open request.
+  - The link is off without a kernel rig, with the reason as its tooltip (`DraftingKernel`, tested). A stopped kernel leaves it on: the panel says "Drafting needs the kernel rig running." with Start Kernel, and Draft Role waits.
+  - Drafting shows "Drafting… 1:20 · picked up by the kernel's lead": the elapsed time each second and the row's state from each check, the first right after sending (`RoleAsk.progress`, tested).
+  - VoiceOver hears "Draft ready: <name>"; a failure or timeout is announced as urgent.
+  - Save shows "Saving <name> to your library…" with a spinner.
+  - Errors say what happened and what to do next. OpenRig's words and seat addresses are in the tooltip.
+  - Default runtime, model and effort are Add Seat's pop-ups with visible labels; Model has "Other…", and a runtime change drops what it doesn't list (tested). A drafted effort the runtime doesn't offer shows as "(not offered by Pi)".
+  - Each field says what it means and what Save does with it; skills say where each comes from and that a project or catalog skill is copied into the role. role.md is a bordered editor with its own undo; Return and Esc are its own while it has focus.
+- **UX review fixes (2026-12-09, round 2):**
+  - From a seat's detail, the subtitle says the seat keeps its name, runtime, model and effort choices, notes, added skills and links. Defaults read "For seats added later. build keeps Claude Code · opus." The button reads "Save and Give to build".
+  - The link sits under the detail with what it does ("build takes it in place of the reviewer role"), not in the footer.
+  - "Saves to" names the library folder before a save.
+  - A save the role list doesn't show yet is remembered: the footer offers Try Again (looks again, then picks the role or gives it to the seat) and Close, with no discard question; the fields lock.
+  - The timeout says the request is still queued and that Draft Again sends a new one and withdraws the old one. The button reads "Draft Again" after any failure.
+  - Add Skill… on the role's skills opens a filtered list of the skills OpenRig can install, grouped by source (`SkillPicker`, `RoleDraft.addSkill`, tested).
+  - With no kernel rig, the reason shows under the disabled link: run `rig` in Terminal, press k (Set up kernel) and start its operator. The link turns on once the kernel is listed.
+  - Esc or Cancel while the first draft is on its way asks first.
+  - Return in the request field never reaches Save: the default button's shortcut is off while the field has focus. The field grows to five lines; ⌥Return starts a new line.
+  - During a redraft the footer reads "Wait for the new draft, or Cancel Draft to keep this one."
+  - The subtitle explains the kernel's lead. A pending request reads "waiting for the kernel's lead to pick it up". A lost request id points to the kernel rig's Queue board. A refusal ends as a sentence (`RoleAsk.refusal`, tested). "role library", "From your OpenRig skills", "the draft is lost".
+  - Start Kernel says it usually takes under a minute, and a failed start shows in the panel with OpenRig's words as the tooltip.
+- **Merged #33's bot fixes (2026-12-09):** a seat's detail and New role share one Add Skill list (`SkillPicker`). A role's skills are offered and written only under one safe folder name, the pool's declared id first, and its files go through the seat detail's guarded copy, which refuses a path outside the role's folder (tested).
+- **Bot review fixes (2026-12-09):**
+  - Cancel while the request is being sent closes that request once the send returns (`RoleRequests`, tested).
+  - Save goes on only when `rig agent validate` exits cleanly with a report saying valid; anything else stops it before the library changes (`RoleDraft.validation`, tested).
+  - A failed read of the roles turns Make a new role off; Save reads them again first.
+  - A request still open after a timeout counts as work, so Cancel asks before withdrawing it.
+  - Each draft that comes back gets a fresh role.md editor, so its undo never replays the earlier text.
+  - Draft Again sends its request only once earlier withdrawals have finished; if the earlier request won't close, none is sent.
+  - Save checks the name after it reads the roles again, so a name taken there stops it with the usual message.
+  - One queue operation at a time: every `rig queue create` and close waits for the one before it (`OneAtATime`, tested). Draft Again is off while a request is being sent; Cancel then withdraws the row the send makes once it returns (`RoleRequests`, tested).
+
 ### Seats graph preview, 2026-11-27
 
 - **Draws like the rig canvas, with its engine:** `RigDraft.previewGraph` (RigDomain, tested) makes the draft a `RigGraph`: its pods, named by id as the table names them (not the template's `label`), its seats, and every edge whose two seats are still in the draft, except a seat's link to itself. The template's and the added seats' edges, with logical ids as ends. The preview then runs the canvas's own `layoutInput` → `layoutRig` → `routeCanvas`, with `previewWireRequests` (the canvas's wires, watch lines turned to run from the watcher), and draws with the canvas's `WireLayer`: delegates solid, watch lines dashed, other kinds dotted, each ending in an arrow but "works with".
