@@ -340,7 +340,7 @@ private struct SharedFile: View {
     private static func text(_ preview: FilePreview, path: String) -> String {
         switch preview {
         case .text(let text): text.isEmpty ? "(empty file)" : text
-        case .notText: "No preview: this file isn't plain text."
+        case .notText: "No preview: this file isn't plain text or can't be read."
         case .missing: "File not found: \(path)"
         }
     }
