@@ -1086,12 +1086,18 @@ struct SeatRow: View {
                             "A terminal seat runs a shell, so it reads no startup files. Its notes and skills are "
                                 + "kept for when you switch it back.")
                 } else {
-                    // Opens the seat's detail: its guidance, notes and skills.
+                    // Opens the seat's detail: its guidance, notes and skills. A community seat's has no skills.
+                    let community = Runtime.isCommunity(seat.runtime)
                     Button(seat.member) { model.detailSeat = seat.id }
                         .buttonStyle(.link)
                         .fontWeight(.semibold)
-                        .help("Show what \(seat.member) reads at startup, and give it notes or skills")
-                        .accessibilityHint("Shows what it reads at startup, its notes and its skills")
+                        .help(
+                            "Show what \(seat.member) reads at startup, and give it notes\(community ? "" : " or skills")"
+                        )
+                        .accessibilityHint(
+                            community
+                                ? "Shows what it reads at startup and its notes"
+                                : "Shows what it reads at startup, its notes and its skills")
                 }
                 Text(["\(seat.pod) pod", seat.extras].compactMap(\.self).joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)
@@ -1166,9 +1172,10 @@ struct SeatRow: View {
         }
     }
 
-    /// Stub, or a preset that isn't installed, only on a seat that already uses it.
+    /// Stub, or a preset that isn't installed, only on a seat that already uses it. Terminal stays last among
+    /// OpenRig's own, so an agent seat can become one.
     private var runtimes: [String] {
-        seat.isTerminal ? [Runtime.terminal] : model.runtimes(keeping: seat.runtime)
+        seat.isTerminal ? [Runtime.terminal] : model.runtimes(keeping: seat.runtime) + [Runtime.terminal]
     }
 
     private var removeItem: some View {

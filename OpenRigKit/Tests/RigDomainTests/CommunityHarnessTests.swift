@@ -176,6 +176,13 @@ import Yams
         #expect(opencode.presetCommand(path: "/Users/me/.local/bin/open-code_2+x") != nil)
     }
 
+    @Test func aLimitWithQuotesOrBreaksStaysOneString() throws {
+        let limit = "say \"hi\": a \\ b\nnext\tline"
+        let yaml = "limits:\n  - \(KnownHarness.quoted(limit))\n"
+        let loaded = try #require(try Yams.load(yaml: yaml) as? [String: [String]])
+        #expect(loaded["limits"] == [limit])
+    }
+
     @Test func onlyATestedHarnessGetsAPreset() throws {
         #expect(try harness("opencode").writesPreset)
         #expect(try harness("agy").writesPreset)

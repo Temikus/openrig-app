@@ -131,10 +131,9 @@ final class NewRigStore {
     var shellPath: [String] {
         didSet {
             guard shellPath != oldValue else { return }
-            Task {
-                await loadChoices()
-                scanHarnesses()
-            }
+            // The scan first: the model reads can take seconds.
+            scanHarnesses()
+            Task { await loadChoices() }
         }
     }
     /// Called with the rig's name once `rig up` has started it.
@@ -502,12 +501,19 @@ final class NewRigStore {
         harnessFolder = found.dir
         harnesses = found.harnesses.filter { Runtime.isCommunity($0.name) }
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        // A preset removed or broken since the last read keeps no model list.
+        for runtime in choices.keys where Runtime.isCommunity(runtime) { choices[runtime] = nil }
         for harness in harnesses where harness.usable {
-            let yaml = (try? String(contentsOf: URL(filePath: harness.path), encoding: .utf8)) ?? ""
+            // A remote daemon's path names its own file: without it, Model and Effort stay off.
+            let yaml =
+                daemonIsLocal ? (try? String(contentsOf: URL(filePath: harness.path), encoding: .utf8)) ?? "" : ""
             choices[harness.name] = ModelChoices.preset(yaml: yaml)
         }
         scanHarnesses()
     }
+
+    /// The daemon runs on this Mac, so the preset paths it names are files here.
+    private var daemonIsLocal: Bool { PairingCode.Reach.Kind.loopback.accepts(client.baseURL.host() ?? "") }
 
     /// Coding harnesses on the shell's PATH that no installed preset covers. Left empty when the daemon's preset list
     /// couldn't be read, as such a daemon may not run community harnesses at all.
@@ -531,7 +537,7 @@ final class NewRigStore {
     /// The preset Add Preset would write for `harness`, and where; nil when New Rig can't write one. Only for a
     /// daemon on this Mac, as the file goes in the folder that daemon reads.
     func presetFile(for harness: KnownHarness) -> (url: URL, yaml: String)? {
-        guard PairingCode.Reach.Kind.loopback.accepts(client.baseURL.host() ?? ""), let harnessFolder,
+        guard daemonIsLocal, let harnessFolder,
             let path = foundTools[harness.tool], let yaml = harness.preset(path: path)
         else { return nil }
         return (URL(filePath: harnessFolder).appending(path: "\(harness.name).yaml"), yaml)

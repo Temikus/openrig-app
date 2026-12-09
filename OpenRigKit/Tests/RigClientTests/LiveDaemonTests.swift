@@ -24,9 +24,14 @@ struct LiveDaemonTests {
         #expect(health.semver?.isEmpty == false)
     }
 
-    /// New Rig offers these as runtimes.
+    /// New Rig offers these as runtimes. A daemon older than the route has none, as New Rig reads it.
     @Test func communityHarnessesDecode() async throws {
-        let found = try await client.communityHarnesses()
+        let found: CommunityHarnesses
+        do {
+            found = try await client.communityHarnesses()
+        } catch .http(status: 404, _) {
+            return
+        }
         #expect(found.dir.hasSuffix("/community-harnesses"))
         for harness in found.harnesses {
             #expect(harness.usable == (harness.problem == nil), "\(harness.name)")

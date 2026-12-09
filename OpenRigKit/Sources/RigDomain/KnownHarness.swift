@@ -80,6 +80,13 @@ public struct KnownHarness: Sendable, Equatable, Identifiable {
 
     public var writesPreset: Bool { presetArguments != nil }
 
+    /// A YAML double-quoted scalar.
+    static func quoted(_ text: String) -> String {
+        let escaped = text.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
+            .replacing("\n", with: "\\n").replacing("\t", with: "\\t")
+        return "\"\(escaped)\""
+    }
+
     /// The command a written preset runs. Nil without a tested preset, or when `path` has a character the daemon
     /// would read as shell syntax or an argument break: it types the command into the pane's shell.
     public func presetCommand(path: String) -> String? {
@@ -92,8 +99,8 @@ public struct KnownHarness: Sendable, Equatable, Identifiable {
     /// `$OPENRIG_HOME/community-harnesses/<name>.yaml`, starting the tool at `path`.
     public func preset(path: String) -> String? {
         guard let command = presetCommand(path: path) else { return nil }
-        // Every value is quoted, so a colon in a limit stays text.
-        let limits = presetLimits.map { "  - \"\($0)\"" }.joined(separator: "\n")
+        // Every limit is a double-quoted scalar, so a colon stays text; escaped, so a quote or line break can't end it.
+        let limits = presetLimits.map { "  - \(Self.quoted($0))" }.joined(separator: "\n")
         return """
             # Written by OpenRig's New Rig. Edit or remove it as you like; New Rig won't change it.
             format: 1
