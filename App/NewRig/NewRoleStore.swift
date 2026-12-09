@@ -85,8 +85,11 @@ final class NewRoleStore {
     /// The person changed the draft since it came back: Draft Again and Cancel ask first.
     var isEdited: Bool { draft != nil && draft != received }
 
-    /// Cancel would lose a draft not yet saved, or a request still being drafted.
-    var hasWork: Bool { (draft != nil && saved == nil) || phase == .drafting }
+    /// Cancel would lose a draft not yet saved, or a request still being drafted or open.
+    var hasWork: Bool { (draft != nil && saved == nil) || phase == .drafting || requestOpen }
+
+    /// A request is still open in the lead's queue, also after the panel stopped waiting for it (a timeout).
+    var requestOpen: Bool { ask.row != nil }
 
     /// The footer's Return goes to a field instead of Save.
     var ownsReturn: Bool { guidanceFocused || filterFocused || requestFocused }

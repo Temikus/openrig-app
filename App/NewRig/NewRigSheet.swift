@@ -184,7 +184,8 @@ struct NewRigSheet: View {
         .help(
             role.saved != nil
                 ? "Go back. \(name) stays in your library."
-                : role.phase == .drafting ? "Withdraw the request and go back" : "Go back without saving the role"
+                : role.phase == .drafting || role.requestOpen
+                    ? "Withdraw the request and go back" : "Go back without saving the role"
         )
         .confirmationDialog("Discard the new role?", isPresented: $confirmingRoleDiscard) {
             Button("Discard Role", role: .destructive) { model.closeRole() }
@@ -202,8 +203,15 @@ struct NewRigSheet: View {
     }
 
     private func roleDiscardText(_ role: NewRoleStore) -> String {
-        let withdrawn = role.phase == .drafting ? " The request to the kernel's lead is withdrawn." : ""
-        guard role.draft != nil else { return "The draft on its way is lost." + withdrawn }
+        let open = role.phase == .drafting || role.requestOpen
+        let withdrawn = open ? " The request to the kernel's lead is withdrawn." : ""
+        guard role.draft != nil else {
+            return
+                (role.phase == .drafting
+                ? "The draft on its way is lost."
+                : "A draft the kernel's lead sends later "
+                    + "is lost.") + withdrawn
+        }
         let lost = role.isEdited ? "the draft and your edits are lost" : "the draft is lost"
         return "\(role.name) isn't saved, so \(lost)." + withdrawn
     }
