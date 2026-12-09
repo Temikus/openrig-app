@@ -55,6 +55,11 @@ public struct DaemonHTTP: Sendable {
         try await get("/api/specs/library", query: ["kind": "agent"])
     }
 
+    /// The community harness presets installed for the daemon: the runtimes a seat can name besides the built-in ones.
+    public func communityHarnesses() async throws(DaemonError) -> CommunityHarnesses {
+        try await get("/api/community-harnesses")
+    }
+
     /// `id` is one path component: a "/" or "?" in it is escaped, not read as part of the path. Errors name the
     /// escaped path, as sent.
     public func specReview(id: String) async throws(DaemonError) -> SpecReview {

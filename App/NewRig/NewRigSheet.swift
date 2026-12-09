@@ -287,7 +287,22 @@ extension Runtime {
 
     /// A runtime as the pop-ups name it.
     static func choiceLabel(_ runtime: String) -> String {
-        runtime == terminal ? "Terminal (no agent)" : label(runtime)
+        if runtime == terminal { return "Terminal (no agent)" }
+        return isCommunity(runtime) ? "\(runtime) (community)" : label(runtime)
+    }
+}
+
+/// A runtime pop-up's items: OpenRig's own, then a divider and the community harnesses.
+struct RuntimeItems: View {
+    let runtimes: [String]
+
+    var body: some View {
+        let community = runtimes.filter(Runtime.isCommunity)
+        ForEach(runtimes.filter { !Runtime.isCommunity($0) }, id: \.self) { Text(Runtime.choiceLabel($0)).tag($0) }
+        if !community.isEmpty {
+            Divider()
+            ForEach(community, id: \.self) { Text(Runtime.choiceLabel($0)).tag($0) }
+        }
     }
 }
 
@@ -511,6 +526,63 @@ struct TemplateCard: View {
     }
 }
 
+/// Harnesses found on the PATH without a preset, with Add Preset for those New Rig has a tested preset for.
+struct HarnessCaption: View {
+    let model: NewRigStore
+    @State private var pending: KnownHarness?
+
+    var body: some View {
+        let needing = model.needingPresets
+        VStack(alignment: .leading, spacing: 4) {
+            if !needing.isEmpty {
+                let one = needing.count == 1
+                Text(
+                    "\(model.needingPresetsList) \(one ? "is" : "are") on your PATH but can't be a seat's runtime "
+                        + "until \(one ? "it has" : "each has") a community harness preset in "
+                        + "\(model.harnessFolderShown)."
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack(spacing: 12) {
+                ForEach(needing.filter { model.presetFile(for: $0) != nil }) { harness in
+                    Button("Add \(harness.name) Preset…") { pending = harness }
+                        .buttonStyle(.link)
+                        .help("Write a preset so a seat can run \(harness.name)")
+                }
+                if let examples = model.examplePresets {
+                    Button("Show Example Presets") { NSWorkspace.shared.activateFileViewerSelecting([examples]) }
+                        .buttonStyle(.link)
+                        .help("OpenRig's example presets and launchers, with the setup each one needs")
+                }
+            }
+            if let failure = model.presetFailure {
+                Label(failure, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .confirmationDialog(
+            "Add a preset for \(pending?.name ?? "")?",
+            isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+            presenting: pending
+        ) { harness in
+            Button("Add Preset") { Task { await model.addPreset(for: harness) } }
+            Button("Cancel", role: .cancel) {}
+        } message: { harness in
+            Text(presetMessage(harness))
+        }
+    }
+
+    private func presetMessage(_ harness: KnownHarness) -> String {
+        guard let file = model.presetFile(for: harness) else { return "" }
+        let path = (file.url.path as NSString).abbreviatingWithTildeInPath
+        let command = file.yaml.split(separator: "\n").first { $0.hasPrefix("command: ") }?.dropFirst(9) ?? ""
+        let limits = harness.presetLimits.map { $0.prefix(1).uppercased() + $0.dropFirst() + "." }
+        return
+            (["New Rig writes \(path), which starts \(command) in a seat."] + limits
+            + ["You can edit or remove the file later."]).joined(separator: " ")
+    }
+}
+
 // MARK: - Seats
 
 struct NewRigSeats: View {
@@ -607,6 +679,7 @@ struct NewRigSeats: View {
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+        if !model.needingPresets.isEmpty || model.presetFailure != nil { HarnessCaption(model: model) }
     }
 
     /// Always on: Terminal needs no role, so a missing role library doesn't block it.
@@ -846,29 +919,26 @@ struct AddSeatPanel: View {
                 "Runtime",
                 help: form.isTerminal
                     ? "A terminal seat runs no agent."
-                    : "The program that runs the seat's agent."
+                    : "The program that runs the seat's agent. " + model.harnessHelp
             ) {
                 Picker(
                     "Runtime",
                     selection: Binding(
                         get: { form.runtime }, set: { form.setRuntime($0, models: model.choices(for: $0)) })
                 ) {
-                    ForEach(
-                        form.isTerminal ? [Runtime.terminal] : Runtime.offered.filter { $0 != Runtime.terminal },
-                        id: \.self
-                    ) {
-                        Text(Runtime.choiceLabel($0)).tag($0)
-                    }
+                    RuntimeItems(runtimes: form.isTerminal ? [Runtime.terminal] : model.agentRuntimes)
                 }
                 .labelsHidden()
                 .disabled(!picked || form.isTerminal)
             }
             field(
                 "Model",
-                help: form.runsAgent
-                    ? "The model the agent uses. The first choice leaves it to the role, or to the runtime if the "
-                        + "role names none."
-                    : "Only an agent seat has a model."
+                help: !form.runsAgent
+                    ? "Only an agent seat has a model."
+                    : form.picksModel
+                        ? "The model the agent uses. The first choice leaves it to the role, or to the runtime if "
+                            + "the role names none."
+                        : NewRigStore.noModelHelp(form.runtime)
             ) {
                 VStack(alignment: .leading, spacing: 6) {
                     Picker(
@@ -890,8 +960,8 @@ struct AddSeatPanel: View {
                         Text("Other…").tag(Optional(Self.other))
                     }
                     .labelsHidden()
-                    .disabled(!form.runsAgent)
-                    if form.typesModel, form.runsAgent {
+                    .disabled(!form.picksModel)
+                    if form.typesModel, form.picksModel {
                         TextField(
                             "Model ID", text: $form.typedModel,
                             prompt: Text(
@@ -904,9 +974,11 @@ struct AddSeatPanel: View {
             }
             field(
                 "Effort",
-                help: form.runsAgent
-                    ? "How long the model thinks before it acts. Higher is slower and more careful."
-                    : "Only an agent seat has an effort level."
+                help: !form.runsAgent
+                    ? "Only an agent seat has an effort level."
+                    : form.picksEffort
+                        ? "How long the model thinks before it acts. Higher is slower and more careful."
+                        : NewRigStore.noEffortHelp(form.runtime)
             ) {
                 Picker("Effort", selection: $form.effort) {
                     Text(form.runsAgent ? "\(Runtime.label(form.runtime)) default" : "None").tag(String?.none)
@@ -915,7 +987,7 @@ struct AddSeatPanel: View {
                     }
                 }
                 .labelsHidden()
-                .disabled(!form.runsAgent)
+                .disabled(!form.picksEffort)
             }
             if let links = model.links(adding: form) {
                 field(
@@ -1034,7 +1106,7 @@ struct SeatRow: View {
                 "Runtime for \(seat.id)",
                 selection: Binding(get: { seat.runtime }, set: { model.setRuntime($0, for: seat.id) })
             ) {
-                ForEach(runtimes, id: \.self) { Text(Runtime.choiceLabel($0)).tag($0) }
+                RuntimeItems(runtimes: runtimes)
             }
             .labelsHidden()
             .disabled(seat.isTerminal)
@@ -1058,7 +1130,8 @@ struct SeatRow: View {
                 Text("Other…").tag(Optional(Self.other))
             }
             .labelsHidden()
-            .disabled(!agentSeat)
+            .disabled(!agentSeat || !choices.takesModel)
+            .help(agentSeat && !choices.takesModel ? NewRigStore.noModelHelp(seat.runtime) : "")
             .popover(isPresented: $typing, arrowEdge: .bottom) { otherModel }
             Picker(
                 "Effort for \(seat.id)",
@@ -1068,7 +1141,8 @@ struct SeatRow: View {
                 ForEach(levels(choices), id: \.self) { Text(ModelChoices.effortLabel($0)).tag(Optional($0)) }
             }
             .labelsHidden()
-            .disabled(!agentSeat)
+            .disabled(!agentSeat || !choices.takesEffort)
+            .help(agentSeat && !choices.takesEffort ? NewRigStore.noEffortHelp(seat.runtime) : "")
             Button {
                 model.remove(seat.id)
             } label: {
@@ -1092,10 +1166,10 @@ struct SeatRow: View {
         }
     }
 
-    /// Stub only on a seat that already uses it, outside DEBUG builds.
+    /// Stub, or a preset that isn't installed, only on a seat that already uses it. Terminal stays last among
+    /// OpenRig's own, so an agent seat can become one.
     private var runtimes: [String] {
-        if seat.isTerminal { return [Runtime.terminal] }
-        return Runtime.all.filter { Runtime.offered.contains($0) || $0 == seat.runtime }
+        seat.isTerminal ? [Runtime.terminal] : model.runtimes(keeping: seat.runtime) + [Runtime.terminal]
     }
 
     private var removeItem: some View {

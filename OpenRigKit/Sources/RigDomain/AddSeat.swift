@@ -127,6 +127,8 @@ public final class AddSeatForm {
     public var typesModel = false
     public var typedModel = ""
     public var effort: String?
+    /// What the runtime takes, from its choices: a community harness may take no model, and takes no effort.
+    private var takes = (model: true, effort: true)
     /// The name and pod last filled in: a later pick replaces them only while the person hasn't typed over them.
     @ObservationIgnored private var suggested: (member: String, pod: String)?
 
@@ -139,6 +141,8 @@ public final class AddSeatForm {
     public var isTerminal: Bool { pick == .terminal }
     /// A terminal or stub seat runs no model.
     public var runsAgent: Bool { pick != nil && !isTerminal && runtime != "stub" }
+    public var picksModel: Bool { runsAgent && takes.model }
+    public var picksEffort: Bool { runsAgent && takes.effort }
 
     /// Picks a row: the suggested name and pod fill fields that are blank or still hold the last suggestion.
     public func choose(_ pick: Pick, suggestion: (member: String, pod: String), runtime: String, models: ModelChoices) {
@@ -152,6 +156,7 @@ public final class AddSeatForm {
     /// Keeps the model and effort only when the new runtime lists them.
     public func setRuntime(_ new: String, models: ModelChoices) {
         runtime = new
+        takes = (models.takesModel, models.takesEffort)
         if let id = model, !models.models.contains(where: { $0.id == id }) { model = nil }
         if let level = effort, !models.efforts(for: model).contains(level) { effort = nil }
     }
@@ -166,7 +171,7 @@ public final class AddSeatForm {
     /// What stops Add Seat, or nil. `taken` is the rig's member ids.
     public func problem(taken: Set<String>) -> String? {
         guard pick != nil else { return "Pick the role this seat plays, or Terminal." }
-        if runsAgent, typesModel, ModelChoices.typed(typedModel) == nil { return "Type a model ID, or pick a model." }
+        if picksModel, typesModel, ModelChoices.typed(typedModel) == nil { return "Type a model ID, or pick a model." }
         return SeatName.problem(member, taken: taken) ?? SeatName.podProblem(pod)
     }
 
@@ -177,8 +182,8 @@ public final class AddSeatForm {
         case .terminal: return .terminal(pod: pod, member: member)
         case .role(let role):
             var seat = RigDraft.Seat.added(pod: pod, member: member, role: role.folder, runtime: runtime)
-            seat.model = runsAgent ? (typesModel ? ModelChoices.typed(typedModel) : model) : nil
-            seat.effort = runsAgent ? effort : nil
+            seat.model = picksModel ? (typesModel ? ModelChoices.typed(typedModel) : model) : nil
+            seat.effort = picksEffort ? effort : nil
             return seat
         }
     }

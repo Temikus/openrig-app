@@ -129,7 +129,12 @@ final class NewRigStore {
     /// The shell's PATH folders. AppStore reads them after launch, so they can arrive after the sheet opened: the
     /// model lists are then read again, for runtimes found only on that PATH.
     var shellPath: [String] {
-        didSet { if shellPath != oldValue { Task { await loadChoices() } } }
+        didSet {
+            guard shellPath != oldValue else { return }
+            // The scan first: the model reads can take seconds.
+            scanHarnesses()
+            Task { await loadChoices() }
+        }
     }
     /// Called with the rig's name once `rig up` has started it.
     private let launched: (String) async -> Void
@@ -240,6 +245,7 @@ final class NewRigStore {
     func load() async {
         await loadTemplates()
         await loadChoices()
+        await loadHarnesses()
     }
 
     func loadTemplates() async {
@@ -478,7 +484,132 @@ final class NewRigStore {
         return await ToolLocator.output(of: found.url, arguments: arguments, path: shellPath, timeout: .seconds(10))
     }
 
-    func choices(for runtime: String) -> ModelChoices { choices[runtime] ?? ModelChoices() }
+    /// A community harness that isn't installed is passed nothing.
+    func choices(for runtime: String) -> ModelChoices {
+        choices[runtime]
+            ?? (Runtime.isCommunity(runtime) ? ModelChoices(takesModel: false, takesEffort: false) : ModelChoices())
+    }
+
+    /// The installed community harness presets, usable or not. An older daemon without the route has none.
+    private(set) var harnesses: [CommunityHarness] = []
+    /// The folder the daemon reads presets from, for the Runtime field's help.
+    private(set) var harnessFolder: String?
+
+    /// Reads each usable preset's file for what OpenRig passes it: the daemon's list leaves that out.
+    func loadHarnesses() async {
+        guard let found = try? await client.communityHarnesses() else { return }
+        harnessFolder = found.dir
+        harnesses = found.harnesses.filter { Runtime.isCommunity($0.name) }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        // A preset removed or broken since the last read keeps no model list.
+        for runtime in choices.keys where Runtime.isCommunity(runtime) { choices[runtime] = nil }
+        for harness in harnesses where harness.usable {
+            // A remote daemon's path names its own file: without it, Model and Effort stay off.
+            let yaml =
+                daemonIsLocal ? (try? String(contentsOf: URL(filePath: harness.path), encoding: .utf8)) ?? "" : ""
+            choices[harness.name] = ModelChoices.preset(yaml: yaml)
+        }
+        scanHarnesses()
+    }
+
+    /// The daemon runs on this Mac, so the preset paths it names are files here.
+    private var daemonIsLocal: Bool { PairingCode.Reach.Kind.loopback.accepts(client.baseURL.host() ?? "") }
+
+    /// Coding harnesses on the shell's PATH that no installed preset covers. Left empty when the daemon's preset list
+    /// couldn't be read, as such a daemon may not run community harnesses at all.
+    private(set) var needingPresets: [KnownHarness] = []
+    /// Each found tool's path as found on the PATH, links kept, so a preset keeps working after an upgrade.
+    private var foundTools: [String: String] = [:]
+    /// Why the last Add Preset failed; nil otherwise.
+    private(set) var presetFailure: String?
+
+    private func scanHarnesses() {
+        guard harnessFolder != nil else { return }
+        foundTools = [:]
+        for tool in KnownHarness.all.map(\.tool) {
+            let paths = ToolLocator.searchPaths(
+                for: tool, shellPath: shellPath, fallback: ["/opt/homebrew/bin/\(tool)", "/usr/local/bin/\(tool)"])
+            if let found = ToolLocator.resolve(override: nil, searchPaths: paths) { foundTools[tool] = found.url.path }
+        }
+        needingPresets = KnownHarness.needingPresets(found: Set(foundTools.keys), installed: harnesses)
+    }
+
+    /// The preset Add Preset would write for `harness`, and where; nil when New Rig can't write one. Only for a
+    /// daemon on this Mac, as the file goes in the folder that daemon reads.
+    func presetFile(for harness: KnownHarness) -> (url: URL, yaml: String)? {
+        guard daemonIsLocal, let harnessFolder,
+            let path = foundTools[harness.tool], let yaml = harness.preset(path: path)
+        else { return nil }
+        return (URL(filePath: harnessFolder).appending(path: "\(harness.name).yaml"), yaml)
+    }
+
+    /// Writes the preset, never over an existing file, then reads the daemon's list again so the harness is offered.
+    func addPreset(for harness: KnownHarness) async {
+        guard let file = presetFile(for: harness) else { return }
+        do {
+            try FileManager.default.createDirectory(
+                at: file.url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(file.yaml.utf8).write(to: file.url, options: .withoutOverwriting)
+            presetFailure = nil
+        } catch {
+            presetFailure = "Couldn't write \(file.url.lastPathComponent): \(error.localizedDescription)"
+        }
+        await loadHarnesses()
+    }
+
+    /// The daemon's example presets, beside its assets; nil when none of `needingPresets` has one here.
+    var examplePresets: URL? {
+        guard needingPresets.contains(where: \.hasExample),
+            let docs = assets?.deletingLastPathComponent().appending(path: "docs/reference/community-harness-examples"),
+            FileManager.default.fileExists(atPath: docs.path)
+        else { return nil }
+        return docs
+    }
+
+    /// "agy and opencode", for the captions.
+    var needingPresetsList: String {
+        ListFormatter.localizedString(byJoining: needingPresets.map(\.name))
+    }
+
+    /// The runtimes an agent seat can take: OpenRig's own, then the usable community harnesses.
+    var agentRuntimes: [String] {
+        Runtime.offered.filter { $0 != Runtime.terminal } + harnesses.filter(\.usable).map(\.name)
+    }
+
+    /// The preset folder as the captions name it ("~/.openrig/community-harnesses").
+    var harnessFolderShown: String {
+        harnessFolder.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "OpenRig's folder"
+    }
+
+    /// Where the pop-up's community harnesses come from, and which installed presets it leaves out.
+    var harnessHelp: String {
+        var text = "Community harnesses are listed after OpenRig's own: add one as a preset in \(harnessFolderShown)."
+        if !needingPresets.isEmpty {
+            text += " Found on your PATH without a preset: \(needingPresetsList)."
+        }
+        let unusable = harnesses.filter { !$0.usable }.map(\.name)
+        if !unusable.isEmpty {
+            text +=
+                " Not listed, as their presets can't be used: \(unusable.joined(separator: ", ")). "
+                + "rig community-harness list says why."
+        }
+        return text
+    }
+
+    static func noModelHelp(_ runtime: String) -> String {
+        "OpenRig doesn't pass a model to \(runtime): its preset doesn't take one. Set the model in \(runtime)'s own "
+            + "settings."
+    }
+
+    static func noEffortHelp(_ runtime: String) -> String {
+        "OpenRig doesn't pass an effort level to a community harness. Set it in \(runtime)'s own settings."
+    }
+
+    /// A seat's runtime pop-up: `current` stays listed when it isn't offered (stub outside DEBUG, or a preset that
+    /// isn't installed).
+    func runtimes(keeping current: String) -> [String] {
+        agentRuntimes.contains(current) ? agentRuntimes : agentRuntimes + [current]
+    }
 
     /// Runtime changes keep a model only when the new runtime lists it.
     func setRuntime(_ runtime: String, for id: RigDraft.Seat.ID) {
@@ -637,7 +768,7 @@ final class NewRigStore {
             let seat = RigDraft.Seat.added(
                 pod: suggestion.pod, member: suggestion.member, role: role.folder, runtime: "")
             let usual = draft?.roleDefault(seat).runtime ?? "claude-code"
-            let runtime = Runtime.offered.contains(usual) && usual != Runtime.terminal ? usual : "claude-code"
+            let runtime = agentRuntimes.contains(usual) ? usual : "claude-code"
             form.choose(pick, suggestion: suggestion, runtime: runtime, models: choices(for: runtime))
         }
     }

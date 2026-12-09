@@ -149,3 +149,19 @@ func fixture<T: Decodable>(_ name: String, as type: T.Type = T.self) throws -> T
         #expect(DaemonHealth(status: "ok", semver: "dev").compatibility == .unknown)
     }
 }
+
+@Suite struct CommunityHarnessDecoding {
+    /// The daemon's own route (rig 0.7.30) over agy-plain's example preset and a preset with no command.
+    @Test func recordedCommunityHarnesses() throws {
+        let found: CommunityHarnesses = try fixture("community-harnesses")
+        #expect(found.dir == "/Users/me/.openrig/community-harnesses")
+        #expect(found.harnesses.map(\.name) == ["agy-plain", "opencode"])
+        let agy = try #require(found.harnesses.first)
+        #expect(agy.usable && agy.problem == nil)
+        #expect(agy.path == "/Users/me/.openrig/community-harnesses/agy-plain.yaml")
+        #expect(agy.limits?.count == 6)
+        let broken = try #require(found.harnesses.last)
+        #expect(!broken.usable)
+        #expect(broken.problem?.hasSuffix("can't be used: command must be a non-empty string") == true)
+    }
+}

@@ -1,4 +1,5 @@
 import Foundation
+import Yams
 
 /// The models and effort levels a seat can pick, read from each runtime's own CLI rather than typed into the app:
 /// Codex prints its model catalogue (`codex debug models`, local, no model call); Claude Code names its aliases
@@ -19,10 +20,29 @@ public struct ModelChoices: Sendable, Equatable {
 
     public var models: [Model]
     public var efforts: [String]
+    /// False when OpenRig doesn't pass a model to the runtime: a community harness whose preset doesn't take one.
+    public var takesModel: Bool
+    /// False when OpenRig doesn't pass an effort level: every community harness.
+    public var takesEffort: Bool
 
-    public init(models: [Model] = [], efforts: [String] = []) {
+    public init(models: [Model] = [], efforts: [String] = [], takesModel: Bool = true, takesEffort: Bool = true) {
         self.models = models
         self.efforts = efforts
+        self.takesModel = takesModel
+        self.takesEffort = takesEffort
+    }
+
+    /// A community harness preset: OpenRig passes the seat's model only with `passes_model: true`, and never an
+    /// effort. Its `model_catalog` lists models by id; their `effort_levels` are left out, as effort isn't passed.
+    public static func preset(yaml: String) -> ModelChoices {
+        guard let preset = (try? Yams.compose(yaml: yaml))?.mapping, preset["passes_model"]?.bool == true else {
+            return ModelChoices(takesModel: false, takesEffort: false)
+        }
+        let models = (preset["model_catalog"]?["models"]?.sequence ?? []).compactMap { entry -> Model? in
+            guard let id = entry["id"]?.string, !id.isEmpty else { return nil }
+            return Model(id: id, label: id)
+        }
+        return ModelChoices(models: models, takesEffort: false)
     }
 
     /// Levels for `model` (nil: the role default).
@@ -44,11 +64,11 @@ public struct ModelChoices: Sendable, Equatable {
     }
 
     /// The label for leaving the model out of the spec: the role's model when it sets one ("Opus (role's model)"),
-    /// on any runtime, as OpenRig passes it on; else the runtime's own default ("Claude Code default"). A stub or
-    /// terminal seat runs no model.
+    /// on any runtime that takes a model, as OpenRig passes it on; else the runtime's own default ("Claude Code
+    /// default"). A stub or terminal seat runs no model.
     public func roleDefault(model: String?, runtime: String) -> String {
         if ["stub", Runtime.terminal].contains(runtime) { return "No model" }
-        if let model { return "\(models.first { $0.id == model }?.label ?? model) (role's model)" }
+        if takesModel, let model { return "\(models.first { $0.id == model }?.label ?? model) (role's model)" }
         return "\(Runtime.label(runtime)) default"
     }
 
