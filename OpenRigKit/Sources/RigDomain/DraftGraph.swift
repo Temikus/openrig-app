@@ -23,12 +23,13 @@ extension RigDraft {
         return RigGraph(pods: pods, seats: seats, edges: edges)
     }
 
-    /// The template's and the added seats' edges whose two seats are still in the draft, each once.
+    /// The template's and the added seats' edges whose two seats are still in the draft, each once. A seat's link to
+    /// itself is left out, as `specWireRequests` draws no wire for it.
     public var previewEdges: [Edge] {
         let ids = Set(seats.map(\.id))
         var seen: Set<Edge> = []
         return (templateEdges + addedEdges).filter {
-            ids.contains($0.from) && ids.contains($0.to) && seen.insert($0).inserted
+            $0.from != $0.to && ids.contains($0.from) && ids.contains($0.to) && seen.insert($0).inserted
         }
     }
 

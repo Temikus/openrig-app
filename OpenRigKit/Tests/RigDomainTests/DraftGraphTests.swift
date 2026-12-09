@@ -121,6 +121,19 @@ import Testing
         #expect(draft.previewEdges.last == .init(kind: "delegates_to", from: "dev.build", to: "dev.qa2"))
     }
 
+    /// The wires drop a seat's link to itself, so the graph, VoiceOver and the key do too.
+    @Test func aLinkToItselfIsLeftOut() throws {
+        var draft = try factory()
+        let seat = RigDraft.Seat.added(pod: "dev", member: "solo", role: "/roles/implementer", runtime: "codex")
+        draft.add(seat, edges: [.init(kind: "escalates_to", from: "dev.solo", to: "dev.solo")])
+        #expect(!draft.previewEdges.contains { $0.from == "dev.solo" })
+        #expect(!draft.previewGraph.edges.contains { $0.source == "dev.solo" })
+        #expect(!draft.previewLinksText.contains("solo"))
+        #expect(!draft.previewKey.contains { $0.verbs.contains("takes problems to") })
+        let graph = draft.previewGraph
+        #expect(specWireRequests(for: graph).count == graph.edges.count)
+    }
+
     /// A card's lines, in the table's words: the model's label, never its bare id.
     @Test func aCardNamesRuntimeAndModelAsTheTableDoes() {
         let claude = ModelChoices(models: [.init(id: "opus", label: "Opus"), .init(id: "sonnet", label: "Sonnet")])
