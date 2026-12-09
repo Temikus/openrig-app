@@ -734,9 +734,11 @@ struct AddSeatPanel: View {
     /// A field with a search field's look. `.searchable` needs a toolbar, which the sheet has none of.
     private var searchField: some View {
         HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField("Search roles", text: $form.search, prompt: Text("Search by name or what it does"))
                 .textFieldStyle(.plain)
+                .accessibilityLabel("Search roles")
+                .accessibilityAddTraits(.isSearchField)
                 .focused($focus, equals: .search)
                 .onSubmit { if form.pick == nil { choose(firstRow) } }
                 .onKeyPress(.downArrow) {
@@ -814,6 +816,7 @@ struct AddSeatPanel: View {
                     + "- and _."
             ) {
                 TextField("Seat name", text: $form.member, prompt: Text("build")).labelsHidden().disabled(!picked)
+                    .accessibilityLabel("Seat name")
             }
             field("Pod", help: "The group the seat joins, such as dev. A pod's seats show together on the canvas.") {
                 pod.disabled(!picked)
@@ -916,7 +919,7 @@ struct AddSeatPanel: View {
         let pods = model.draft?.pods ?? []
         if newPod {
             HStack {
-                TextField("Pod", text: $form.pod, prompt: Text("review")).labelsHidden()
+                TextField("Pod", text: $form.pod, prompt: Text("review")).labelsHidden().accessibilityLabel("Pod")
                 if !pods.isEmpty {
                     Button("Use Existing") {
                         newPod = false

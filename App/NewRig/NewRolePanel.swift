@@ -59,7 +59,7 @@ struct NewRolePanel: View {
 
     private var request: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("What should the new role do?").font(.headline)
+            Text("What should the new role do?").font(.headline).accessibilityHidden(true)
             HStack(alignment: .top, spacing: 8) {
                 // Grows to five lines; ⌥Return starts a new line.
                 TextField(
@@ -68,6 +68,7 @@ struct NewRolePanel: View {
                 )
                 .lineLimit(1...5)
                 .labelsHidden()
+                .accessibilityLabel("What should the new role do?")
                 .textFieldStyle(.roundedBorder)
                 .focused($requestFocused)
                 // Return drafts only the first time: later it would replace a draft without asking. It never

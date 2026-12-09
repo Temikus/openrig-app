@@ -78,9 +78,11 @@ struct SkillPicker: View {
     /// A search field's look; `.searchable` needs a toolbar. Return adds the only match; Esc clears, then closes.
     private func filterField(_ choices: [SkillChoice]) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField("Filter skills", text: $filter, prompt: Text("Filter by name or description"))
                 .textFieldStyle(.plain)
+                .accessibilityLabel("Filter skills")
+                .accessibilityAddTraits(.isSearchField)
                 .focused($filterFocused)
                 .onSubmit {
                     if choices.count == 1, let only = choices.first {
