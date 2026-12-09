@@ -825,3 +825,9 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - The subtitle explains the kernel's lead. A pending request reads "waiting for the kernel's lead to pick it up". A lost request id points to the kernel rig's Queue board. A refusal ends as a sentence (`RoleAsk.refusal`, tested). "role library", "From your OpenRig skills", "the draft is lost".
   - Start Kernel says it usually takes under a minute, and a failed start shows in the panel with OpenRig's words as the tooltip.
 - **Merged #33's bot fixes (2026-12-09):** a seat's detail and New role share one Add Skill list (`SkillPicker`). A role's skills are offered and written only under one safe folder name, the pool's declared id first, and its files go through the seat detail's guarded copy, which refuses a path outside the role's folder (tested).
+- **Bot review fixes (2026-12-09):**
+  - Cancel or Draft Again while the request is still being made closes that request once it exists (`RoleAsk.adopt`, tested).
+  - Save goes on only when `rig agent validate` exits cleanly with a report saying valid; anything else stops it before the library changes (`RoleDraft.validation`, tested).
+  - A failed read of the roles turns Make a new role off; Save reads them again first.
+  - A request still open after a timeout counts as work, so Cancel asks before withdrawing it.
+  - Each draft that comes back gets a fresh role.md editor, so its undo never replays the earlier text.
