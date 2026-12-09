@@ -45,6 +45,10 @@ struct SeatDetail: View {
                 width = $0
             }
         }
+        // Back from an editor or Finder: the files may have changed.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshDetail(force: true)
+        }
     }
 
     private func subtitle(role: String) -> String {
@@ -128,7 +132,9 @@ private struct LayerBody: View {
                 }
             } else {
                 ForEach(layer.files, id: \.url) { file in
-                    SharedFile(file: file, preview: model.detailReads?.previews[file.url] ?? .missing)
+                    SharedFile(file: file, preview: model.detailReads?.previews[file.url] ?? .missing) {
+                        model.refreshDetail(force: true)
+                    }
                 }
                 if layer.files.contains(where: { !$0.isOpenRigs }) {
                     Text(
@@ -290,6 +296,8 @@ private struct SharedFile: View {
     let file: GuidanceFile
     /// Read with the detail (`NewRigStore.detailReads`), not here: `body` runs on every keystroke.
     let preview: FilePreview
+    /// Reads the files again, after Open File.
+    let reread: () -> Void
 
     var body: some View {
         let path = file.url.path(percentEncoded: false)
@@ -305,11 +313,14 @@ private struct SharedFile: View {
                         .help(path)
                         .accessibilityLabel("Show in Finder, \(file.path)")
                 } else {
-                    Button("Open File") { NSWorkspace.shared.open(file.url) }
-                        .controlSize(.small)
-                        .disabled(!preview.exists)
-                        .help(preview.exists ? "Open \(path) in its default app" : "Not found: \(path)")
-                        .accessibilityLabel("Open File, \(file.path)")
+                    Button("Open File") {
+                        NSWorkspace.shared.open(file.url)
+                        reread()
+                    }
+                    .controlSize(.small)
+                    .disabled(!preview.exists)
+                    .help(preview.exists ? "Open \(path) in its default app" : "Not found: \(path)")
+                    .accessibilityLabel("Open File, \(file.path)")
                 }
             }
             Text(Self.text(preview, path: path))
