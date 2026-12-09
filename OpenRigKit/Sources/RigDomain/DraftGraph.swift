@@ -144,3 +144,28 @@ public func previewBounds(_ layout: CanvasLayout, routes: RouteResult, padding: 
     }
     return bounds
 }
+
+/// A laid-out preview moved so `previewBounds` starts at the origin. The wires are drawn in a view that starts there,
+/// so a wire routed past the margin, at a negative x or y, would otherwise be cut off.
+public struct PlacedPreview: Sendable, Equatable {
+    public var layout: CanvasLayout
+    public var routes: RouteResult
+    public var size: CGSize
+
+    public init(_ layout: CanvasLayout, routes: RouteResult, padding: CGFloat = 8) {
+        let bounds = previewBounds(layout, routes: routes, padding: padding)
+        let dx = -bounds.minX
+        let dy = -bounds.minY
+        func move(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x + dx, y: p.y + dy) }
+        var layout = layout
+        layout.pods = layout.pods.mapValues { $0.offsetBy(dx: dx, dy: dy) }
+        layout.seats = layout.seats.mapValues { $0.offsetBy(dx: dx, dy: dy) }
+        layout.bounds = layout.bounds.offsetBy(dx: dx, dy: dy)
+        var routes = routes
+        for i in routes.wires.indices { routes.wires[i].points = routes.wires[i].points.map(move) }
+        routes.junctions = routes.junctions.map(move)
+        self.layout = layout
+        self.routes = routes
+        size = bounds.size
+    }
+}
