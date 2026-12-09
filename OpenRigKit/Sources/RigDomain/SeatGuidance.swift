@@ -141,14 +141,21 @@ public struct SeatFileFailure: Error, Equatable {
     /// Nil for the seat's notes.
     public var skill: String?
     public var reason: String
+    /// The skill's name can't be a folder name beside rig.yaml (`RigDraft.isSafeName`).
+    public var unsafeName = false
 
-    public init(seat: String, skill: String?, reason: String) {
+    public init(seat: String, skill: String?, reason: String, unsafeName: Bool = false) {
         self.seat = seat
         self.skill = skill
         self.reason = reason
+        self.unsafeName = unsafeName
     }
 
     public var message: String {
+        if let skill, unsafeName {
+            return "Couldn't copy the \(skill) skill for \(seat): a skill's name can only use letters, digits, \".\", "
+                + "\"_\" and \"-\". Rename its folder, or remove the skill in \(seat)'s detail, then Check Again."
+        }
         guard let skill else {
             return "Couldn't save \(seat)'s seat notes beside the spec: \(reason) Check Again, and if it still "
                 + "fails, check there's free disk space."
@@ -210,9 +217,10 @@ extension RigDraft {
     public static func notesPath(_ seat: Seat) -> String { "seat-notes/\(seat.id).md" }
     /// Where an added skill is copied, beside rig.yaml: one folder per seat, so two seats' skills with the same name
     /// (a project's and the catalog's) don't overwrite each other. OpenRig installs it under the folder's name.
-    /// Nil when the name would leave `seat-skills/<seat>`: a skill's id comes from a pool's YAML.
+    /// Nil unless the skill's and the seat's names are safe names (`isSafeName`), the rule `seatFileEntry` reads
+    /// them back by: a skill's id comes from a pool's YAML or a folder's name.
     public static func skillPath(_ id: String, for seat: Seat) -> String? {
-        guard !id.isEmpty, id != ".", id != "..", !id.contains("/") else { return nil }
+        guard isSafeName(id), isSafeName(seat.pod), isSafeName(seat.member) else { return nil }
         let path = "seat-skills/\(seat.id)/\(id)"
         let spec = URL(filePath: "/spec")
         let base = spec.appending(path: "seat-skills/\(seat.id)").standardizedFileURL.path
@@ -342,11 +350,13 @@ extension RigDraft {
             for skill in seat.addedSkills {
                 do {
                     guard let path = Self.skillPath(skill.id, for: seat) else {
-                        throw CocoaError(.fileWriteInvalidFileName)
+                        throw SeatFileFailure(seat: seat.member, skill: skill.id, reason: "", unsafeName: true)
                     }
                     try Self.copySkill(
                         skill.folder, to: folder.appending(path: path),
                         inside: folder.appending(path: "seat-skills/\(seat.id)"))
+                } catch let failure as SeatFileFailure {
+                    throw failure
                 } catch {
                     throw SeatFileFailure(seat: seat.member, skill: skill.id, reason: error.localizedDescription)
                 }

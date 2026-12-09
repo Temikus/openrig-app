@@ -179,9 +179,10 @@ import Yams
         #expect(draft.roleSkillSummaries(build)["debugging"] == "Does process/systematic-debugging")
     }
 
-    /// A pool's id becomes a folder name, so only one safe path component is taken; anything else falls back to the
-    /// skill's folder, and a path that would leave `seat-skills/<seat>` is refused.
-    @Test(arguments: ["../x", "a/b", "..", ""])
+    /// A pool's id becomes a folder name, so only one safe name is taken; anything else falls back to the skill's
+    /// folder. A skill whose name isn't safe ("my skill", a folder's) isn't written, so a save never keeps what a
+    /// reload can't read back.
+    @Test(arguments: ["../x", "a/b", "..", "", "my skill"])
     func anUnsafeSkillIDIsNotAPath(_ id: String) throws {
         let dir = specs.appending(path: "agents/shared/skills/process/test-driven-development")
         #expect(!RigDraft.isSafeName(id))
@@ -190,8 +191,16 @@ import Yams
         #expect(RigDraft.skillPath(id, for: draft.seats[0]) == nil)
         draft.seats[0].addedSkills = [SkillChoice(id: id, folder: dir, source: .openRig)]
         #expect(draft.seatFiles.isEmpty)
-        #expect(throws: SeatFileFailure.self) { try draft.writeSeatFiles(into: root.appending(path: "unsafe")) }
-        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "unsafe/seat-skills/x").path))
+        let unsafe = root.appending(path: "unsafe")
+        #expect {
+            try draft.writeSeatFiles(into: unsafe)
+        } throws: { error in
+            (error as? SeatFileFailure)?.message.contains("a skill's name can only use letters, digits") == true
+        }
+        #expect(!FileManager.default.fileExists(atPath: unsafe.path), "nothing written")
+        let spec = try #require(try Yams.compose(yaml: draft.yaml()))
+        let files = spec["pods"]?[0]?["members"]?[0]?["startup"]?["files"]?.sequence ?? []
+        #expect(files.map { $0["path"]?.string } == ["guidance/lead-first-move.md"])
     }
 
     @Test func aSafeSkillIDIsTheFolderName() throws {
