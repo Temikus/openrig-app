@@ -45,6 +45,10 @@ struct SeatDetail: View {
                 width = $0
             }
         }
+        // Back from an editor or Finder: the files may have changed.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshGuidance()
+        }
     }
 
     private func subtitle(role: String) -> String {
@@ -122,13 +126,18 @@ private struct LayerBody: View {
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if layer.kind == .project, let folder = model.folder {
-                    Button("Show Project in Finder") { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
-                        .controlSize(.small)
-                        .help(folder.path(percentEncoded: false))
+                    Button("Show Project in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([folder])
+                        model.refreshGuidance()
+                    }
+                    .controlSize(.small)
+                    .help(folder.path(percentEncoded: false))
                 }
             } else {
                 ForEach(layer.files, id: \.url) { file in
-                    SharedFile(file: file, preview: model.detailReads?.previews[file.url] ?? .missing)
+                    SharedFile(file: file, preview: model.detailReads?.previews[file.url] ?? .missing) {
+                        model.refreshGuidance()
+                    }
                 }
                 if layer.files.contains(where: { !$0.isOpenRigs }) {
                     Text(
@@ -299,6 +308,8 @@ private struct SharedFile: View {
     let file: GuidanceFile
     /// Read with the detail (`NewRigStore.detailReads`), not here: `body` runs on every keystroke.
     let preview: FilePreview
+    /// Reads the layers and files again, after Open File or Show in Finder.
+    let reread: () -> Void
 
     var body: some View {
         let path = file.url.path(percentEncoded: false)
@@ -308,17 +319,23 @@ private struct SharedFile: View {
                 Text(file.deliveryLabel).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if file.isOpenRigs {
-                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.url]) }
-                        .controlSize(.small)
-                        .disabled(!preview.exists)
-                        .help(path)
-                        .accessibilityLabel("Show in Finder, \(file.path)")
+                    Button("Show in Finder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([file.url])
+                        reread()
+                    }
+                    .controlSize(.small)
+                    .disabled(!preview.exists)
+                    .help(path)
+                    .accessibilityLabel("Show in Finder, \(file.path)")
                 } else {
-                    Button("Open File") { NSWorkspace.shared.open(file.url) }
-                        .controlSize(.small)
-                        .disabled(!preview.exists)
-                        .help(preview.exists ? "Open \(path) in its default app" : "Not found: \(path)")
-                        .accessibilityLabel("Open File, \(file.path)")
+                    Button("Open File") {
+                        NSWorkspace.shared.open(file.url)
+                        reread()
+                    }
+                    .controlSize(.small)
+                    .disabled(!preview.exists)
+                    .help(preview.exists ? "Open \(path) in its default app" : "Not found: \(path)")
+                    .accessibilityLabel("Open File, \(file.path)")
                 }
             }
             Text(Self.text(preview, path: path))
@@ -338,7 +355,7 @@ private struct SharedFile: View {
     private static func text(_ preview: FilePreview, path: String) -> String {
         switch preview {
         case .text(let text): text.isEmpty ? "(empty file)" : text
-        case .notText: "No preview: this file isn't plain text."
+        case .notText: "No preview: this file isn't plain text or can't be read."
         case .missing: "File not found: \(path)"
         }
     }

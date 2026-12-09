@@ -770,7 +770,7 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - Each layer says what it is and who shares it. The Role layer shows the role's description, and an empty layer says what's missing ("No CLAUDE.md in this project yet…", with Show Project in Finder).
   - The skill picker filters by name or description, names each source in plain words, and with no choices says where skills come from.
   - Open File's accessibility label starts with its visible words ("Open File, CLAUDE.md").
-  - A seat switched to Terminal keeps its notes and skills but the spec leaves them out; its caption says "(unused on Terminal)" (tested).
+  - A seat switched to Terminal keeps its notes and skills, in the spec too (OpenRig delivers no files to a shell), so a save and reload keeps them; its caption says "(unused on Terminal)" (tested).
   - A skill folder that can't be copied fails Review with the seat, the skill and what to do (`SeatFileFailure`, tested).
 - **UX review fixes (2026-12-09, round 2):**
   - The notes editor reports focus from the responder chain (an `NSTextView` subclass), so Return is always a new line there. Its border takes the accent colour while focused. Esc leaves the detail unless an input method is composing.
@@ -787,7 +787,8 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - The detail reads its layers and skills when it opens, and again when its seat's role, runtime or the folder change (undo included), or the skill list opens; typing doesn't read the disk.
 - **Bot review fixes (2026-12-09):**
   - A spec New Rig saved, picked as a template, brings its seat notes and skills back as the draft's, and its rig.yaml lists each once (`RigDraft.seatExtras`, tested). Their paths are untrusted: only the seat's own notes file and `seat-skills/<seat>` folders, links resolved, are read; anything else stays an ordinary startup file (tested). A pool's skill id is used as a folder name only when it is one safe name (tested).
-  - Shared-file previews read at most 16 KB and 12 lines, with the detail's other reads, not in `body`. Open File and Show in Finder follow whether the file exists; one that isn't text says so (`FilePreview`, tested).
+  - A skill whose name isn't one safe name (a folder called "my skill") isn't written: Review says to rename its folder or remove it, so a save never keeps what a reload would drop (tested). `RigDraft.replaceSavedSpec` is tested by injecting a failed copy or move, which also fails under root.
+  - Shared-file previews read at most 16 KB and 12 lines, with the detail's other reads, not in `body`. Open File and Show in Finder follow whether the file exists; one that isn't text or can't be read says so, and a failed read isn't shown as an empty file (`FilePreview`, tested). The layers and previews are read again after Open File or Show in Finder and when the app becomes active, so a project instruction file made in Finder shows; skill folders are scanned again only when Add Skill opens or the seat's role, runtime, profile or folder changes.
 
 ### New role, 2026-11-26
 

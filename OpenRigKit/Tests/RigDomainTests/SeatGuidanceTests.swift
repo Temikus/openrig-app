@@ -179,9 +179,10 @@ import Yams
         #expect(draft.roleSkillSummaries(build)["debugging"] == "Does process/systematic-debugging")
     }
 
-    /// A pool's id becomes a folder name, so only one safe path component is taken; anything else falls back to the
-    /// skill's folder, and a path that would leave `seat-skills/<seat>` is refused.
-    @Test(arguments: ["../x", "a/b", "..", ""])
+    /// A pool's id becomes a folder name, so only one safe name is taken; anything else falls back to the skill's
+    /// folder. A skill whose name isn't safe ("my skill", a folder's) isn't written, so a save never keeps what a
+    /// reload can't read back.
+    @Test(arguments: ["../x", "a/b", "..", "", "my skill"])
     func anUnsafeSkillIDIsNotAPath(_ id: String) throws {
         let dir = specs.appending(path: "agents/shared/skills/process/test-driven-development")
         #expect(!RigDraft.isSafeName(id))
@@ -190,8 +191,16 @@ import Yams
         #expect(RigDraft.skillPath(id, for: draft.seats[0]) == nil)
         draft.seats[0].addedSkills = [SkillChoice(id: id, folder: dir, source: .openRig)]
         #expect(draft.seatFiles.isEmpty)
-        #expect(throws: SeatFileFailure.self) { try draft.writeSeatFiles(into: root.appending(path: "unsafe")) }
-        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "unsafe/seat-skills/x").path))
+        let unsafe = root.appending(path: "unsafe")
+        #expect {
+            try draft.writeSeatFiles(into: unsafe)
+        } throws: { error in
+            (error as? SeatFileFailure)?.message.contains("a skill's name can only use letters, digits") == true
+        }
+        #expect(!FileManager.default.fileExists(atPath: unsafe.path), "nothing written")
+        let spec = try #require(try Yams.compose(yaml: draft.yaml()))
+        let files = spec["pods"]?[0]?["members"]?[0]?["startup"]?["files"]?.sequence ?? []
+        #expect(files.map { $0["path"]?.string } == ["guidance/lead-first-move.md"])
     }
 
     @Test func aSafeSkillIDIsTheFolderName() throws {
@@ -292,6 +301,9 @@ import Yams
         try (1...40).map { "line \($0)" }.joined(separator: "\n").write(to: long, atomically: true, encoding: .utf8)
         #expect(FilePreview.read(long, lines: 2) == .text("line 1\nline 2"))
         #expect(FilePreview.read(long, bytes: 9) == .text("line 1\nli"), "only the first bytes are read")
+        #expect(FilePreview.read(long, lines: -1) == .text(""), "a negative limit reads nothing")
+        #expect(FilePreview.read(long, bytes: -1) == .text(""))
+        #expect(FilePreview.read(long, lines: 0, bytes: 0) == .text(""))
         let binary = dir.appending(path: "logo.png")
         try Data([0x89, 0x50, 0x4E, 0x47, 0xFF, 0xFE, 0x00, 0xC3]).write(to: binary)
         #expect(FilePreview.read(binary) == .notText)
@@ -299,6 +311,18 @@ import Yams
         let accented = dir.appending(path: "café.md")
         try "café".write(to: accented, atomically: true, encoding: .utf8)
         #expect(FilePreview.read(accented, bytes: 4) == .text("caf"), "a cut through é drops it")
+        let empty = dir.appending(path: "empty.md")
+        try Data().write(to: empty)
+        #expect(FilePreview.read(empty) == .text(""))
+    }
+
+    /// A read that fails (a disk error, a file revoked while open) isn't shown as an empty file.
+    @Test func aFailedReadIsNotAnEmptyFile() throws {
+        let file = root.appending(path: "previews-failed/notes.md")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "Notes.".write(to: file, atomically: true, encoding: .utf8)
+        #expect(FilePreview.read(file, lines: 12, bytes: 64) { _, _ in throw CocoaError(.fileReadUnknown) } == .notText)
+        #expect(FilePreview.read(file, lines: 12, bytes: 64) { _, _ in nil } == .text(""), "nil is the end")
     }
 
     /// A saved spec's seat file paths are untrusted: one that leaves the seat's own notes file or skills folder,
@@ -427,16 +451,33 @@ import Yams
     }
 
     /// A seat switched to Terminal keeps its notes and skills, but the spec doesn't ask for files a shell won't read.
-    @Test func aTerminalSeatWritesNoNotesOrSkills() throws {
+    /// A seat switched to Terminal keeps its notes and skills in the spec, for switching back; OpenRig delivers no
+    /// files to a shell. Saved and read back, they're still the seat's.
+    @Test func aTerminalSeatKeepsItsNotesAndSkillsInTheSpec() throws {
         var draft = try draft()
+        let tdd = try #require(
+            draft.skillChoices(for: draft.seats[0], project: nil, catalog: nil).first {
+                $0.id == "test-driven-development"
+            })
         draft.seats[0].notes = "Own the API."
-        draft.seats[0].addedSkills = [SkillChoice(id: "a", folder: URL(filePath: "/s/a"), source: .library)]
+        draft.seats[0].addedSkills = [tdd]
         draft.seats[0].runtime = Runtime.terminal
-        #expect(draft.seatFiles.isEmpty)
+        #expect(
+            Set(draft.seatFiles.keys) == ["seat-notes/dev.build.md", "seat-skills/dev.build/test-driven-development"])
         let spec = try #require(try Yams.compose(yaml: draft.yaml()))
-        let files = spec["pods"]?[0]?["members"]?[0]?["startup"]?["files"]?.sequence ?? []
-        #expect(files.map { $0["path"]?.string } == ["guidance/lead-first-move.md"])
-        #expect(draft.seats[0].hasNotes && draft.seats[0].addedSkills.count == 1, "kept for switching back")
+        let member = try #require(spec["pods"]?[0]?["members"]?[0])
+        #expect(member["runtime"]?.string == Runtime.terminal)
+        #expect(
+            member["startup"]?["files"]?.sequence?.map { $0["path"]?.string } == [
+                "guidance/lead-first-move.md", "seat-notes/dev.build.md",
+                "seat-skills/dev.build/test-driven-development/SKILL.md",
+            ])
+        let saved = root.appending(path: "library/shell")
+        try draft.writeSeatFiles(into: saved)
+        let again = try RigDraft(template: try draft.yaml(), folder: saved.path)
+        #expect(again.seats[0].runtime == Runtime.terminal)
+        #expect(again.seats[0].notes == "Own the API.")
+        #expect(again.seats[0].addedSkills.map(\.id) == ["test-driven-development"])
     }
 
     @Test func aSkillFolderThatWentAwaySaysWhichAndWhatToDo() throws {
@@ -544,20 +585,46 @@ import Yams
         #expect(try fm.contentsOfDirectory(atPath: saved.path).sorted() == ["rig.yaml", "seat-notes"], "no leftovers")
     }
 
-    /// A copy that fails leaves the saved spec as it was: rig.yaml and seat files together.
-    @Test func aFailedReplaceLeavesTheSavedSpecWhole() throws {
+    /// The saved spec as it was before a failed replace: rig.yaml and seat files together, and no leftovers.
+    private func expectUnchanged(_ saved: URL) throws {
         let fm = FileManager.default
-        let (saved, staged) = try savedAndStaged()
-        let unreadable = staged.appending(path: "seat-notes/dev.build.md")
-        try fm.setAttributes([.posixPermissions: 0o000], ofItemAtPath: unreadable.path)
-        defer { try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: unreadable.path) }
-        #expect(throws: (any Error).self) { try RigDraft.replaceSavedSpec(saved, from: staged) }
         #expect(try String(contentsOf: saved.appending(path: "rig.yaml"), encoding: .utf8) == "old: true\n")
         #expect(try String(contentsOf: saved.appending(path: "seat-notes/dev.build.md"), encoding: .utf8) == "Old.\n")
         #expect(fm.fileExists(atPath: saved.appending(path: "seat-skills/dev.build/house/SKILL.md").path))
         #expect(
             try fm.contentsOfDirectory(atPath: saved.path).sorted() == ["rig.yaml", "seat-notes", "seat-skills"],
             "no leftovers")
+    }
+
+    struct Injected: Error {}
+
+    /// A copy that fails (the seat notes, after rig.yaml) leaves the saved spec as it was.
+    @Test func aFailedCopyLeavesTheSavedSpecWhole() throws {
+        let (saved, staged) = try savedAndStaged()
+        #expect(throws: Injected.self) {
+            try RigDraft.replaceSavedSpec(
+                saved, from: staged,
+                copy: { from, to in
+                    if from.lastPathComponent == "seat-notes" { throw Injected() }
+                    try FileManager.default.copyItem(at: from, to: to)
+                },
+                move: { try FileManager.default.moveItem(at: $0, to: $1) })
+        }
+        try expectUnchanged(saved)
+    }
+
+    /// A swap that fails part way (moving the new seat notes in, after rig.yaml went in) puts the old ones back.
+    @Test func aFailedSwapPutsTheOldSpecBack() throws {
+        let (saved, staged) = try savedAndStaged()
+        #expect(throws: Injected.self) {
+            try RigDraft.replaceSavedSpec(
+                saved, from: staged, copy: { try FileManager.default.copyItem(at: $0, to: $1) },
+                move: { from, to in
+                    if to.lastPathComponent == "seat-notes" { throw Injected() }
+                    try FileManager.default.moveItem(at: from, to: to)
+                })
+        }
+        try expectUnchanged(saved)
     }
 
     private func root(appending path: String) -> URL { root.appending(path: path) }

@@ -569,11 +569,24 @@ final class NewRigStore {
             .joined(separator: "\u{0}")
         guard force || key != detailReads?.key else { return }
         let guidance = draft.guidance(for: seat, project: folder, assets: assets)
-        let files = guidance.filter { !$0.isEditable }.flatMap(\.files)
         detailReads = DetailReads(
             key: key, guidance: guidance, roleSkills: draft.roleSkills(seat), summaries: draft.roleSkillSummaries(seat),
             choices: draft.skillChoices(for: seat, project: folder, catalog: openRigHome.appending(path: "skills")),
-            previews: Dictionary(files.map { ($0.url, FilePreview.read($0.url)) }) { first, _ in first })
+            previews: Self.previews(guidance))
+    }
+
+    /// Reads the layers (a file made in Finder shows) and their previews again, but not the skill folders: cheap
+    /// enough for each return to the app.
+    func refreshGuidance() {
+        guard detailReads != nil, let id = detailSeat, let seat = seat(id), let draft else { return }
+        let guidance = draft.guidance(for: seat, project: folder, assets: assets)
+        detailReads?.guidance = guidance
+        detailReads?.previews = Self.previews(guidance)
+    }
+
+    private static func previews(_ guidance: [GuidanceLayer]) -> [URL: FilePreview] {
+        let files = guidance.filter { !$0.isEditable }.flatMap(\.files)
+        return Dictionary(files.map { ($0.url, FilePreview.read($0.url)) }) { first, _ in first }
     }
 
     /// One undo per burst of typing, named "Typing" as Mac apps do. A pause of a second, focus leaving the notes, the
