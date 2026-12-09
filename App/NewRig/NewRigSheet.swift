@@ -31,7 +31,7 @@ struct NewRigSheet: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
-        .frame(width: Self.side(960, room?.width, floor: 600), height: Self.side(640, room?.height, floor: 380))
+        .frame(width: Self.side(1120, room?.width, floor: 600), height: Self.side(640, room?.height, floor: 380))
         .background(ParentWindowSize(size: $room))
         .task { await model.load() }
         .onChange(of: undoManager, initial: true) { model.undoManager = undoManager }
@@ -469,40 +469,48 @@ struct NewRigSeats: View {
                     addButton
                 }
             } else if let draft = model.draft {
-                ScrollView(.horizontal) {
-                    Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                        GridRow {
-                            Text("Seat")
-                            Text("Role")
-                            Text("Runtime")
-                            Text("Model")
-                            Text("Effort")
-                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        Divider()
-                        ForEach(draft.seats) { seat in
-                            SeatRow(model: model, seat: seat)
-                        }
-                    }
+                table(draft)
+                captions(draft)
+                // Always under the table: the table is about 1040 pt wide, wider than the step at the sheet's 1120.
+                SeatsPreview(model: model, draft: draft)
+            }
+        }
+    }
+
+    private func table(_ draft: RigDraft) -> some View {
+        ScrollView(.horizontal) {
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                GridRow {
+                    Text("Seat")
+                    Text("Role")
+                    Text("Runtime")
+                    Text("Model")
+                    Text("Effort")
+                    Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
                 }
-                Text(
-                    "The first model choice follows the seat's role, or the runtime's default if the role names none. "
-                        + "Pick a model to set it for this rig. ⌘Z undoes any change."
-                )
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                Divider()
+                ForEach(draft.seats) { seat in
+                    SeatRow(model: model, seat: seat)
+                }
             }
-            if let draft = model.draft, !draft.addedEdges.isEmpty {
-                Text(
-                    "Links for the seats you added, from how the templates use their roles: "
-                        + draft.addedEdges.map(\.plainWords).joined(separator: "; ") + "."
-                )
+        }
+    }
+
+    @ViewBuilder private func captions(_ draft: RigDraft) -> some View {
+        Text(
+            "The first model choice follows the seat's role, or the runtime's default if the role names none. "
+                + "Pick a model to set it for this rig. ⌘Z undoes any change."
+        )
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+        // The preview draws each link; this says where an added seat's come from.
+        if !draft.addedEdges.isEmpty {
+            Text("Links for added seats come from how the templates use their roles.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 

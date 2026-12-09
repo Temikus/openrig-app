@@ -225,16 +225,19 @@ extension RigDraft.Edge {
     public var plainWords: String {
         let from = String(from.drop { $0 != "." }.dropFirst())
         let to = String(to.drop { $0 != "." }.dropFirst())
-        let verb =
-            switch kind {
-            case "delegates_to": "hands work to"
-            case "escalates_to": "takes problems to"
-            case "can_observe": "can watch"
-            case "collaborates_with": "works with"
-            case "spawned_by": "is started by"
-            default: kind.replacingOccurrences(of: "_", with: " ")
-            }
         return "\(from.isEmpty ? self.from : from) \(verb) \(to.isEmpty ? self.to : to)"
+    }
+
+    /// The kind in plain words: "hands work to".
+    public var verb: String {
+        switch kind {
+        case "delegates_to": "hands work to"
+        case "escalates_to": "takes problems to"
+        case "can_observe": "can watch"
+        case "collaborates_with": "works with"
+        case "spawned_by": "is started by"
+        default: kind.replacingOccurrences(of: "_", with: " ")
+        }
     }
 }
 

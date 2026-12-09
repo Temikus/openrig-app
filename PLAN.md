@@ -789,3 +789,34 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - A spec New Rig saved, picked as a template, brings its seat notes and skills back as the draft's, and its rig.yaml lists each once (`RigDraft.seatExtras`, tested). Their paths are untrusted: only the seat's own notes file and `seat-skills/<seat>` folders, links resolved, are read; anything else stays an ordinary startup file (tested). A pool's skill id is used as a folder name only when it is one safe name (tested).
   - A skill whose name isn't one safe name (a folder called "my skill") isn't written: Review says to rename its folder or remove it, so a save never keeps what a reload would drop (tested). `RigDraft.replaceSavedSpec` is tested by injecting a failed copy or move, which also fails under root.
   - Shared-file previews read at most 16 KB and 12 lines, with the detail's other reads, not in `body`. Open File and Show in Finder follow whether the file exists; one that isn't text or can't be read says so, and a failed read isn't shown as an empty file (`FilePreview`, tested). The layers and previews are read again after Open File or Show in Finder and when the app becomes active, so a project instruction file made in Finder shows; skill folders are scanned again only when Add Skill opens or the seat's role, runtime, profile or folder changes.
+
+### Seats graph preview, 2026-11-27
+
+- **Draws like the rig canvas, with its engine:** `RigDraft.previewGraph` (RigDomain, tested) makes the draft a `RigGraph`: its pods, named by id as the table names them (not the template's `label`), its seats, and every edge whose two seats are still in the draft, except a seat's link to itself. The template's and the added seats' edges, with logical ids as ends. The preview then runs the canvas's own `layoutInput` → `layoutRig` → `routeCanvas`, with `previewWireRequests` (the canvas's wires, watch lines turned to run from the watcher), and draws with the canvas's `WireLayer`: delegates solid, watch lines dashed, other kinds dotted, each ending in an arrow but "works with".
+- **What isn't the canvas's:** `CanvasView` and `SeatNode` read a live rig (status, prompts, queue work, selection), so the preview draws its own small pod and seat boxes in the canvas's style. A card shows the seat's member name, its runtime, and its model when it names one, in the table's labels ("Opus", "Opus (role's model)"; with neither, "Claude Code default"). It passes the layout tighter `LayoutMetrics` at fixed font sizes, and a graph wider than its space scrolls sideways. `previewBounds` takes in every wire point, since the router can send a wire around a pod past the margin. That was seen live: the wire was cut off at the edge.
+- **Where it goes:** always under the table and its captions, inside the step's scroll area. The footer stays visible (slice 1's rule). The sheet's ideal width grew from 960 to 1120, the mock's width, still capped by the window.
+- **Accessibility:** each pod and seat card is an element ("Pod dev"; "build in pod dev, Claude Code, Opus"). The wires are drawn, not elements, so the diagram's value is `RigDraft.previewLinksText`: every link in the table's plain words ("lead hands work to build; …").
+- Seen in a background copy (AX and window captures):
+  - code-review: 3 seats, lead delegating to r1 and r2;
+  - Add Seat implementer: build in a new pod dev, with the lead's delegate wire and the observe wires from the lead, r1 and r2;
+  - removing r2: its wires went with it;
+  - factory: all 7 seats and their delegate, observe and collaborate wires;
+  - 820×520: the preview stacked under the table, with the footer at the bottom.
+- **Review fixes (2026-12-09):**
+  - Merged #32's review fixes: the preview hides while the Add Seat panel replaces the table, and a rig with no seats shows No Seats Yet instead of an empty preview.
+  - Text is never scaled: a graph wider than its space scrolls sideways. Pod names are `.caption2` semibold; seat cards are 150 × 52.
+  - Pods are named by id, as the table's caption names them, not by the template's `label`, and not in capitals.
+  - A card names the runtime and the model in the table's words (`ModelChoices.seatCard`, tested): "Claude Code" and "Opus" or "Opus (role's model)", "Claude Code default", or "Terminal".
+  - VoiceOver lists every link in the table's plain words ("lead hands work to build; …", `RigDraft.previewLinksText`, tested); a card reads "build in pod dev, Claude Code, Opus".
+  - The preview comes after the table's captions and takes the step's width; it scrolls only sideways, so the step keeps one vertical scroll.
+- **UX review fixes (2026-12-09, round 2):**
+  - Arrows: a wire ends in a 7 pt arrowhead instead of a dot (`WireLayer.arrowheads`, opt-in; the live canvas is unchanged), on every link but "works with". A watch line runs from the watcher to the watched seat (`previewWireRequests`, tested), so every arrow reads as the table's words. Layout still ranks columns as the canvas does.
+  - The key lists only the line styles present, named by their verbs ("hands work to", "can watch", "takes problems to / is started by", "works with" without an arrow; `RigDraft.previewKey`, tested), with arrow swatches. No links shows "No links between these seats yet."
+  - Lines draw at `WireStyle.legible`: full `.secondary`, 2 pt delegates, 1.5 pt others, the key's own style. Computed on the panel and pod tints from the system colours: about 3.8:1 in light and 5.2:1 in dark (the canvas's resting delegates are 2.4:1 in light).
+  - Cards put the runtime and the model on their own lines, each one line, cut in the middle.
+  - The preview is always under the table: the beside layout never fit at the 1120 default, and it jumped as model labels changed the table's width.
+  - When the graph is wider than its space, its right edge fades until scrolled to the end, and "Scroll sideways to see every pod." shows under it.
+  - The title is "How these seats work together", a headline; VoiceOver uses the same words. The diagram's tooltip is gone (the cards have their own).
+  - The caption under the table reads "Links for added seats come from how the templates use their roles." The graph shows each link.
+  - Not checked in the running app: the arrows' look, the fade, and the layout at 600×380.
+- **Merged #32 and #33 from main (2026-12-09):** the preview also hides while a seat's detail replaces the table.
