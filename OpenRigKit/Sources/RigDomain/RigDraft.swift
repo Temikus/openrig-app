@@ -22,6 +22,10 @@ public struct RigDraft: Sendable, Equatable {
         public let templateRuntime: String
         /// The agent spec profile the seat uses; OpenRig's default is "default".
         public var profile: String? = nil
+        /// Extra startup text for this seat only (New Rig's seat detail).
+        public var notes = ""
+        /// Skills for this seat only, on top of its role's.
+        public var addedSkills: [SkillChoice] = []
 
         /// Added in New Rig rather than read from the template.
         public var isAdded = false
@@ -85,10 +89,13 @@ public struct RigDraft: Sendable, Equatable {
             return (pod["members"]?.sequence ?? []).compactMap { member in
                 guard let id = member["id"]?.string else { return nil }
                 let runtime = member["runtime"]?.string ?? ""
-                return Seat(
+                var seat = Seat(
                     pod: podID, member: id, agentRef: member["agent_ref"]?.string, runtime: runtime,
                     model: member["model"]?.string, effort: member["effort"]?.string, templateRuntime: runtime,
                     profile: member["profile"]?.string)
+                // A spec New Rig saved before: its seat notes and skills come back as the draft's.
+                (seat.notes, seat.addedSkills) = Self.seatExtras(member, of: seat, in: folder)
+                return seat
             }
         }
     }
@@ -227,7 +234,7 @@ public struct RigDraft: Sendable, Equatable {
     private func member(of id: String) -> String { String(id.drop { $0 != "." }.dropFirst()) }
 
     private func edited(_ member: Node.Mapping, as seat: Seat) -> Node.Mapping {
-        var member = member
+        var member = withoutSeatFiles(member, of: seat)
         if let cwd { member.set("cwd", Self.cwd(member["cwd"]?.string, in: cwd), after: "profile") }
         if seat.runtime == Runtime.terminal {
             // The schema's terminal triple; the keys only an agent seat may carry go.
@@ -237,7 +244,7 @@ public struct RigDraft: Sendable, Equatable {
             for key in ["model", "effort", "role", "permission_policy", "starter_ref", "session_source"] {
                 member[key] = nil
             }
-            return member
+            return withSeatFiles(member, of: seat)
         }
         member.set("runtime", seat.runtime, after: "agent_ref")
         member.set("model", seat.model, after: "runtime")
@@ -245,6 +252,17 @@ public struct RigDraft: Sendable, Equatable {
         if let ref = seat.agentRef, let absolute = Self.absolute(ref, in: folder) {
             member.set("agent_ref", absolute, after: "id")
         }
+        return withSeatFiles(member, of: seat)
+    }
+
+    /// The member with the startup files for the seat's notes and added skills.
+    private func withSeatFiles(_ member: Node.Mapping, of seat: Seat) -> Node.Mapping {
+        let added = seatStartupFiles(seat)
+        guard !added.isEmpty else { return member }
+        var member = member
+        var startup = member["startup"]?.mapping ?? Node.Mapping([])
+        startup["files"] = Node((startup["files"]?.sequence.map(Array.init) ?? []) + added)
+        member["startup"] = .mapping(startup)
         return member
     }
 

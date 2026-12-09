@@ -133,6 +133,18 @@ import Yams
         #expect(draft.hasSeatEdits)
     }
 
+    @Test func seatNotesAndAddedSkillsAreWorkToLose() throws {
+        var draft = try draft()
+        draft.seats[0].notes = "Run the linter before every commit."
+        #expect(draft.hasSeatEdits)
+        #expect(NewRigWork.wouldLose(folder: nil, startFolder: nil, name: "", draft: draft))
+        draft.seats[0].notes = ""
+        #expect(!draft.hasSeatEdits, "notes cleared")
+        draft.seats[0].addedSkills = [SkillChoice(id: "tdd", folder: URL(filePath: "/s/tdd"), source: .library)]
+        #expect(draft.hasSeatEdits)
+        #expect(NewRigWork.wouldLose(folder: nil, startFolder: nil, name: "", draft: draft))
+    }
+
     @Test func closingLosesAChosenFolderATypedNameOrASeatEdit() throws {
         let lose = { NewRigWork.wouldLose(folder: $0, startFolder: $1, name: $2, draft: $3) }
         #expect(!lose(nil, nil, "", nil), "a fresh sheet")

@@ -45,7 +45,10 @@ final class NewRigStore {
     var step = Step.start {
         didSet {
             if step.rawValue > furthest.rawValue { furthest = step }
-            if step != .seats { adding = nil }
+            if step != .seats {
+                adding = nil
+                detailSeat = nil
+            }
         }
     }
     /// Add Seat's fields while its panel shows in place of the Seats table. The footer becomes its action row.
@@ -55,6 +58,7 @@ final class NewRigStore {
     /// The project folder. Until the spec is saved, an untyped name follows it; after, the name is fixed.
     var folder: URL? {
         didSet {
+            refreshDetail()
             guard let folder else { return }
             draft?.cwd = folder.path
             name = RigName.afterPicking(
@@ -83,6 +87,12 @@ final class NewRigStore {
     private(set) var edgeRules = EdgeRules(learningFrom: [])
     var draft: RigDraft? {
         didSet {
+            // An undo can take away the seat whose detail shows, or make it a terminal, which has no detail.
+            if let id = detailSeat {
+                let shown = draft?.seats.first { $0.id == id }
+                if shown == nil || shown?.runtime == Runtime.terminal { detailSeat = nil }
+            }
+            refreshDetail()
             // Read from the seats on every change, undo included, so a reused name never keeps another seat's role.
             let seats = { (draft: RigDraft?) in
                 draft?.seats.map { "\($0.id) \($0.agentRef ?? "") \($0.profile ?? "")" }
@@ -184,6 +194,7 @@ final class NewRigStore {
     }
 
     private func register(_ state: Choice, _ action: String) {
+        typing.end()
         guard let undoManager else { return }
         undoManager.registerUndo(withTarget: self) { $0.restore(state, action) }
         undoManager.setActionName(action)
@@ -278,8 +289,23 @@ final class NewRigStore {
     func pick(_ template: Template) {
         guard template.id != pickedID || startsBlank else { return }
         undoable("Choose Template") {
-            apply(Choice(pickedID: template.id, startsBlank: false, draft: template.draft, setAside: setAside))
+            apply(
+                Choice(
+                    pickedID: template.id, startsBlank: false, draft: Self.debugRuntime(template.draft),
+                    setAside: setAside))
         }
+    }
+
+    /// OPENRIG_DEBUG_NEWRIG_RUNTIME=stub puts every agent seat on that runtime, since a pop-up menu can't be chosen
+    /// from in a background copy.
+    private static func debugRuntime(_ draft: RigDraft) -> RigDraft {
+        var draft = draft
+        #if DEBUG
+            if let runtime = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_NEWRIG_RUNTIME"] {
+                for i in draft.seats.indices where !draft.seats[i].isTerminal { draft.seats[i].runtime = runtime }
+            }
+        #endif
+        return draft
     }
 
     /// Template | Blank Rig. The side left is set aside and the other comes back as it was left; a first blank rig
@@ -394,7 +420,109 @@ final class NewRigStore {
         undoable("Change Effort") { draft?.seats[i].effort = effort }
     }
 
-    func remove(_ id: RigDraft.Seat.ID) { undoable("Remove Seat") { draft?.remove(id) } }
+    func remove(_ id: RigDraft.Seat.ID) {
+        undoable("Remove Seat") { draft?.remove(id) }
+        if detailSeat == id { detailSeat = nil }
+    }
+
+    // MARK: Seat detail
+
+    /// The seat whose detail shows in place of the Seats table. The footer becomes the detail's.
+    var detailSeat: RigDraft.Seat.ID? {
+        didSet {
+            typing.end()
+            notesFocused = false
+            filterFocused = false
+            refreshDetail()
+        }
+    }
+    /// The notes editor has focus: Return and Esc are its own, not the footer's Done or All Seats.
+    var notesFocused = false {
+        didSet { if !notesFocused { typing.end() } }
+    }
+    /// The skill filter has focus: Return and Esc are its own.
+    var filterFocused = false
+    var detailTyping: Bool { notesFocused || filterFocused }
+    @ObservationIgnored private var typing = TypingBurst()
+
+    func seat(_ id: RigDraft.Seat.ID) -> RigDraft.Seat? { draft?.seats.first { $0.id == id } }
+
+    /// OpenRig's `daemon/assets`, found beside a built-in template.
+    var assets: URL? { templates.lazy.compactMap { RigDraft.assets(besideShippedSpec: $0.path.path) }.first }
+
+    /// What the open detail reads from disk.
+    struct DetailReads {
+        /// The seat, role, runtime and folder they were read for.
+        var key: String
+        var guidance: [GuidanceLayer]
+        var roleSkills: [String]
+        /// The role skills' descriptions, by id.
+        var summaries: [String: String]
+        /// Every skill Add Skill can offer, the seat's added ones included.
+        var choices: [SkillChoice]
+        /// Each shared file's first lines.
+        var previews: [URL: FilePreview]
+    }
+
+    /// Read when the detail opens and when its seat's role, runtime or the folder change (an undo included), not on
+    /// each keystroke.
+    private(set) var detailReads: DetailReads?
+
+    /// `force` reads the skill folders again, for when the Add Skill list opens.
+    func refreshDetail(force: Bool = false) {
+        guard let id = detailSeat, let seat = seat(id), let draft else {
+            if detailReads != nil { detailReads = nil }
+            return
+        }
+        let key = [seat.id, seat.runtime, seat.agentRef ?? "", seat.profile ?? "", folder?.path ?? ""]
+            .joined(separator: "\u{0}")
+        guard force || key != detailReads?.key else { return }
+        let guidance = draft.guidance(for: seat, project: folder, assets: assets)
+        detailReads = DetailReads(
+            key: key, guidance: guidance, roleSkills: draft.roleSkills(seat), summaries: draft.roleSkillSummaries(seat),
+            choices: draft.skillChoices(for: seat, project: folder, catalog: openRigHome.appending(path: "skills")),
+            previews: Self.previews(guidance))
+    }
+
+    /// Reads the layers (a file made in Finder shows) and their previews again, but not the skill folders: cheap
+    /// enough for each return to the app.
+    func refreshGuidance() {
+        guard detailReads != nil, let id = detailSeat, let seat = seat(id), let draft else { return }
+        let guidance = draft.guidance(for: seat, project: folder, assets: assets)
+        detailReads?.guidance = guidance
+        detailReads?.previews = Self.previews(guidance)
+    }
+
+    private static func previews(_ guidance: [GuidanceLayer]) -> [URL: FilePreview] {
+        let files = guidance.filter { !$0.isEditable }.flatMap(\.files)
+        return Dictionary(files.map { ($0.url, FilePreview.read($0.url)) }) { first, _ in first }
+    }
+
+    /// One undo per burst of typing, named "Typing" as Mac apps do. A pause of a second, focus leaving the notes, the
+    /// detail closing, or any other edit, undo or redo ends the burst.
+    func setNotes(_ notes: String, for id: RigDraft.Seat.ID) {
+        guard let i = draft?.seats.firstIndex(where: { $0.id == id }), draft?.seats[i].notes != notes else { return }
+        let now = Date.now
+        if typing.joins(id, at: now) {
+            draft?.seats[i].notes = notes
+            return
+        }
+        undoable("Typing") { draft?.seats[i].notes = notes }
+        // register() ended the burst; this change starts the next one.
+        _ = typing.joins(id, at: now)
+    }
+
+    func addSkill(_ skill: SkillChoice, to id: RigDraft.Seat.ID) {
+        guard let i = draft?.seats.firstIndex(where: { $0.id == id }),
+            draft?.seats[i].addedSkills.contains(where: { $0.id == skill.id }) == false
+        else { return }
+        undoable("Add Skill") { draft?.seats[i].addedSkills.append(skill) }
+    }
+
+    func removeSkill(_ skillID: SkillChoice.ID, from id: RigDraft.Seat.ID) {
+        guard let i = draft?.seats.firstIndex(where: { $0.id == id }) else { return }
+        undoable("Remove Skill") { draft?.seats[i].addedSkills.removeAll { $0.id == skillID } }
+    }
 
     /// Picks a row of Add Seat's role list: the usual name and pod, and the role's own runtime.
     func choose(_ pick: AddSeatForm.Pick, in form: AddSeatForm) {
@@ -471,6 +599,11 @@ final class NewRigStore {
         do {
             yaml = try draft.yaml()
             staged = try stage(yaml, from: template)
+            // Seat notes and added skills: member startup files beside rig.yaml.
+            if let staged { try draft.writeSeatFiles(into: staged) }
+        } catch let failure as SeatFileFailure {
+            finish(Preflight(errors: [failure.message]), revision)
+            return
         } catch {
             finish(Preflight(errors: ["Couldn't write the spec: \(error.localizedDescription)"]), revision)
             return
@@ -530,7 +663,14 @@ final class NewRigStore {
 
     private var launchPlan: SpecLaunch? {
         guard let staged else { return nil }
-        return SpecLaunch(staged: staged.path, saved: savedSpec?.path, library: destination.path)
+        // Read from disk, as `RigDraft.replaceSavedSpec` will, so the shown commands match what Launch does.
+        let fm = FileManager.default
+        let has = { (folder: URL?, name: String) in folder.map { fm.fileExists(atPath: $0.appending(path: name).path) }
+        }
+        return SpecLaunch(
+            staged: staged.path, saved: savedSpec?.path, library: destination.path,
+            copiedFolders: RigDraft.seatFolders.filter { has(staged, $0) == true },
+            removedFolders: RigDraft.seatFolders.filter { has(savedSpec, $0) == true && has(staged, $0) != true })
     }
 
     /// After a save, the spec's name and folder are fixed: Start can't change the name or the template.
@@ -600,10 +740,13 @@ final class NewRigStore {
             plan.saved = savedSpec?.path
         } else if let update = plan.update {
             do {
-                try Data(contentsOf: URL(filePath: update.from)).write(to: URL(filePath: update.to), options: .atomic)
+                try RigDraft.replaceSavedSpec(
+                    URL(filePath: update.to).deletingLastPathComponent(),
+                    from: URL(filePath: update.from).deletingLastPathComponent())
             } catch {
                 actions.fail(
-                    "Couldn't update \(name) in your library: \(error.localizedDescription)", key: Self.actionKey)
+                    "Couldn't update \(name) in your library: \(error.localizedDescription) It's unchanged; "
+                        + "Launch Rig tries again.", key: Self.actionKey)
                 return false
             }
         }
