@@ -65,6 +65,8 @@ final class NewRoleStore {
     private let actions: ActionStore
     private var folder: URL?
     private var waiting: Task<Void, Never>?
+    /// Ends once every withdrawal started so far has finished.
+    private var closing: Task<Void, Never>?
 
     init(rig: NewRigStore, actions: ActionStore, purpose: Purpose, line: String = "") {
         self.rig = rig
@@ -160,14 +162,31 @@ final class NewRoleStore {
     func draftRole() {
         let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
         guard draftBlocker == nil, phase != .drafting else { return }
-        // A request left open by a timeout is withdrawn first, so the lead never holds two.
-        withdraw()
         stopWaiting()
+        let earlier = ask.withdraw().map(closeRow)
+        let closing = closing
         phase = .drafting
         saveError = nil
         started = .now
         askState = nil
-        waiting = Task { await self.run(line) }
+        waiting = Task {
+            // Earlier requests (one left open by a timeout, or a Cancel just made) close before the new one goes, so
+            // the lead never holds two.
+            await closing?.value
+            if let earlier, !(await earlier.task.value) {
+                // Kept, so the next Draft Again or Cancel tries to withdraw it again.
+                self.ask = RoleAsk(row: earlier.row)
+                if Task.isCancelled { return }
+                var detail: String?
+                if case .failed(let said)? = self.actions.status[Self.actionKey] { detail = said }
+                self.fail(
+                    "Couldn't withdraw the earlier request, so no new one was sent. Draft Again to try again.",
+                    detail: detail)
+                return
+            }
+            if Task.isCancelled { return }
+            await self.run(line)
+        }
     }
 
     /// Cancel Draft: withdraws the request and keeps any earlier draft.
@@ -190,13 +209,21 @@ final class NewRoleStore {
         if let row = ask.withdraw() { closeRow(row) }
     }
 
-    private func closeRow(_ row: String) {
+    /// Closes `row` as canceled. The task's value is true once it closed.
+    @discardableResult
+    private func closeRow(_ row: String) -> (row: String, task: Task<Bool, Never>) {
         let actions = actions
-        Task {
+        let close = Task {
             await actions.perform(
                 .close(id: row, reason: .canceled, target: nil, resolution: "The person withdrew the request."),
                 key: Self.actionKey, success: "Withdrew the request to the kernel's lead")
         }
+        let before = closing
+        closing = Task {
+            await before?.value
+            _ = await close.value
+        }
+        return (row, close)
     }
 
     private func stopWaiting() {
