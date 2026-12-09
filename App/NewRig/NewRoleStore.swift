@@ -396,9 +396,15 @@ final class NewRoleStore {
     func save() async -> Role? {
         guard let draft else { return nil }
         if let saved { return await find(saved, draft.name) }
-        guard problems.isEmpty, let cli = actions.cli else { return nil }
-        // A failed read of the roles clears the shared folder a new role imports; read them again first.
+        guard let cli = actions.cli else { return nil }
+        // A failed read of the roles clears the shared folder a new role imports; read them again first. The name is
+        // checked after, against the roles that read finds.
         if rig.sharedRoleFolder == nil { await rig.loadRoles() }
+        if let problem = problems.first {
+            // The footer shows it, and Save stays off until it is fixed.
+            announce(problem, urgent: true)
+            return nil
+        }
         guard let shared = rig.sharedRoleFolder else {
             return failSave(
                 "OpenRig's roles couldn't be read, so the role can't be saved yet. Save again; if it fails again, check "
