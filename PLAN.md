@@ -691,10 +691,11 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - The rig and the spec were then deleted.
 - **Not seen:** real clicks and keys, the folder panel, and a launch with claude-code or codex seats (never in a test).
 - **Design review fixes (2026-12-09):**
-  - Clicking the picked template does nothing. Another template, with seat edits, asks "Switch to the <template> template?" first (⌘Z brings the seats back).
+  - Clicking the picked template does nothing. Another template, with seat edits, replaces the seats at once and says "Your seat changes to <template> were replaced. ⌘Z brings them back." It asked first until the second review (2026-12-09): undo already restores them. The arrow keys pick the template before or after once Tab reaches the grid.
   - Cancel and Esc ask "Close without launching?" when there is work to lose, saying nothing on disk changes (or, once saved, that the spec stays in the library): a chosen folder, a name the folder doesn't suggest, or seat edits (`NewRigWork`, `RigDraft.hasSeatEdits`, tested). Cancel is disabled while launching.
   - Every draft edit (template, runtime, model, effort, typed model ID, remove) is on Edit › Undo, named ("Undo Remove Seat"). Undo shows the step it changes. The sheet's undo items go when it closes or the spec is saved.
   - The remove × has a 22 pt target; right-clicking a seat's name or role offers Remove Seat.
+  - Quit, logout and restart can't lose the draft: AppKit blocks termination while the sheet is up ("App termination blocked by modal sheet" in the log, 2026-12-09), so no quit guard is needed.
   - The model pop-up's first item reads "Opus (role's model)" on any runtime; for a role with no model, "<runtime> default" ("Claude Code default", "Codex default", "Pi default"); "No model" on stub and terminal.
   - Finished steps in the rail are buttons back to them, with a checkmark; later steps wait for Continue.
   - A taken or invalid rig name shows in red under the field. A failed check says what to do, keeps OpenRig's words as a tooltip, and Review offers Check Again. A failed template load offers Try Again.
