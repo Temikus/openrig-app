@@ -1086,18 +1086,12 @@ struct SeatRow: View {
                             "A terminal seat runs a shell, so it reads no startup files. Its notes and skills are "
                                 + "kept for when you switch it back.")
                 } else {
-                    // Opens the seat's detail: its guidance, notes and skills. A community seat's has no skills.
-                    let community = Runtime.isCommunity(seat.runtime)
+                    // Opens the seat's detail: its guidance, notes and skills.
                     Button(seat.member) { model.detailSeat = seat.id }
                         .buttonStyle(.link)
                         .fontWeight(.semibold)
-                        .help(
-                            "Show what \(seat.member) reads at startup, and give it notes\(community ? "" : " or skills")"
-                        )
-                        .accessibilityHint(
-                            community
-                                ? "Shows what it reads at startup and its notes"
-                                : "Shows what it reads at startup, its notes and its skills")
+                        .help("Show what \(seat.member) reads at startup, and give it notes or skills")
+                        .accessibilityHint("Shows what it reads at startup, its notes and its skills")
                 }
                 Text(["\(seat.pod) pod", seat.extras].compactMap(\.self).joined(separator: " · "))
                     .font(.caption).foregroundStyle(.secondary)

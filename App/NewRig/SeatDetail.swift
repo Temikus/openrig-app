@@ -50,13 +50,12 @@ struct SeatDetail: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .contain)
                     .accessibilityLabel("What \(seat.member) reads at startup")
-                if !community {
-                    SeatSkills(model: model, seat: seat, role: role)
-                        .frame(width: wide ? 260 : nil)
-                        .frame(maxWidth: wide ? nil : .infinity, alignment: .leading)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel("Skills")
-                }
+                // Shown for a community seat too, so skills added before a runtime change can be removed.
+                SeatSkills(model: model, seat: seat, role: role)
+                    .frame(width: wide ? 260 : nil)
+                    .frame(maxWidth: wide ? nil : .infinity, alignment: .leading)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Skills")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) {
