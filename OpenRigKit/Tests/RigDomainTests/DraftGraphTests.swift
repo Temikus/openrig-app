@@ -87,6 +87,25 @@ import Testing
         #expect(bounds.minY == layout.bounds.minY - 38)
     }
 
+    /// The bounds were right, but the wires were drawn from the layout's origin: a wire past the margin, at a
+    /// negative x, fell outside the drawing and its outer leg went missing.
+    @Test func thePlacedPreviewStartsAtTheOrigin() throws {
+        let graph = try factory().previewGraph
+        let layout = layoutRig(layoutInput(for: graph))
+        var routes = routeCanvas(layout, spec: specWireRequests(for: graph), work: [])
+        routes.wires[0].points.append(CGPoint(x: layout.bounds.minX - 40, y: layout.bounds.minY - 30))
+        let placed = PlacedPreview(layout, routes: routes, padding: 8)
+        let area = CGRect(origin: .zero, size: placed.size)
+        #expect(placed.size == previewBounds(layout, routes: routes, padding: 8).size)
+        #expect(placed.routes.wires.flatMap(\.points).allSatisfy { area.contains($0) })
+        #expect(placed.routes.junctions.allSatisfy { area.contains($0) })
+        #expect(placed.layout.seats.values.allSatisfy { area.contains($0) })
+        #expect(placed.layout.pods.values.allSatisfy { area.contains($0) })
+        // Moved together: a wire still leaves its seat's out port.
+        let wire = placed.routes.wires[0]
+        #expect(wire.points.first == placed.layout.outPort(wire.source))
+    }
+
     /// The table names a pod by its id, so the preview does too, not by the template's `label`.
     @Test func aPodIsNamedByItsIdAsInTheTable() throws {
         let yaml = RigDraftTests.template.replacingOccurrences(

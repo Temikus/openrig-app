@@ -139,7 +139,9 @@ struct NewRigSheet: View {
     /// While Add Seat shows, the footer is its action row: Cancel (Esc) closes the panel, not the sheet.
     @ViewBuilder private func addSeatActions(_ form: AddSeatForm) -> some View {
         let problem = model.problem(adding: form)
-        Text(problem ?? "").foregroundStyle(.secondary)
+        // The Links row sits below the fold on a short sheet: the footer says them where Add Seat is pressed.
+        let links = model.links(adding: form).map { "Links: " + AddSeatPanel.linksText($0, form: form, model: model) }
+        Text(problem ?? links ?? "").foregroundStyle(.secondary)
         Spacer(minLength: 8)
         Button("Cancel") { model.adding = nil }
             // Esc with a search typed clears it first (AddSeatPanel).
@@ -367,6 +369,14 @@ struct NewRigStart: View {
                         .disabled(model.isSaved && template.id != model.pickedID)
                     }
                 }
+                // The arrow keys pick the template before or after; Return is Continue.
+                .focusable(!model.isSaved)
+                .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                    step(press.key == .leftArrow ? -1 : 1)
+                    return .handled
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Templates")
             }
         }
         .confirmationDialog(
@@ -429,6 +439,14 @@ struct NewRigStart: View {
         guard template.id != model.pickedID else { return }
         if model.draft?.hasSeatEdits == true { replacing = template } else { model.pick(template) }
     }
+
+    /// Picks the template `by` places from the picked one, as the arrow keys do.
+    private func step(_ by: Int) {
+        let usable = model.templates.filter { !model.isSaved || $0.id == model.pickedID }
+        guard !usable.isEmpty else { return }
+        let at = usable.firstIndex { $0.id == model.pickedID }.map { $0 + by } ?? 0
+        choose(usable[min(max(at, 0), usable.count - 1)])
+    }
 }
 
 struct TemplateCard: View {
@@ -463,7 +481,12 @@ struct TemplateCard: View {
                     Text(source).foregroundStyle(.secondary)
                     if suggested {
                         Spacer()
-                        Label("Good first rig", systemImage: "star.fill").foregroundStyle(.tint)
+                        // The tint on the picked card's fill is under 3:1, too faint for caption text.
+                        Label {
+                            Text("Good first rig").foregroundStyle(.secondary)
+                        } icon: {
+                            Image(systemName: "star.fill").foregroundStyle(.tint)
+                        }
                     }
                 }
                 .font(.caption)
@@ -502,11 +525,7 @@ struct NewRigSeats: View {
             } else if let form = model.adding {
                 AddSeatPanel(model: model, form: form)
             } else if let id = model.detailSeat, let seat = model.seat(id) {
-                VStack(alignment: .leading, spacing: 14) {
-                    SeatDetail(model: model, seat: seat)
-                    Divider()
-                    NewRoleLink(model: model)
-                }
+                SeatDetail(model: model, seat: seat)
             } else {
                 seats
             }
@@ -593,8 +612,9 @@ struct NewRigSeats: View {
     /// Always on: Terminal needs no role, so a missing role library doesn't block it.
     private var addButton: some View {
         Button("Add Seat…", systemImage: "plus") { model.adding = AddSeatForm() }
+            .keyboardShortcut("a", modifiers: [.command, .shift])
             .focused($addFocused)
-            .help("Add a seat and pick the role it plays")
+            .help("Add a seat and pick the role it plays (⇧⌘A)")
     }
 }
 
@@ -716,6 +736,7 @@ struct AddSeatPanel: View {
                 }
                 ForEach(shown) { role in row(role.name, role.summary).tag(role.id) }
             }
+            .listStyle(.bordered)
             .frame(height: 168)
             .focused($focus, equals: .list)
             .overlay {
@@ -734,9 +755,11 @@ struct AddSeatPanel: View {
     /// A field with a search field's look. `.searchable` needs a toolbar, which the sheet has none of.
     private var searchField: some View {
         HStack(spacing: 4) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
             TextField("Search roles", text: $form.search, prompt: Text("Search by name or what it does"))
                 .textFieldStyle(.plain)
+                .accessibilityLabel("Search roles")
+                .accessibilityAddTraits(.isSearchField)
                 .focused($focus, equals: .search)
                 .onSubmit { if form.pick == nil { choose(firstRow) } }
                 .onKeyPress(.downArrow) {
@@ -814,6 +837,7 @@ struct AddSeatPanel: View {
                     + "- and _."
             ) {
                 TextField("Seat name", text: $form.member, prompt: Text("build")).labelsHidden().disabled(!picked)
+                    .accessibilityLabel("Seat name")
             }
             field("Pod", help: "The group the seat joins, such as dev. A pod's seats show together on the canvas.") {
                 pod.disabled(!picked)
@@ -898,13 +922,13 @@ struct AddSeatPanel: View {
                     "Links",
                     help: "Set from how OpenRig's templates use this role. Links can't be chosen here."
                 ) {
-                    Text(linksText(links)).fixedSize(horizontal: false, vertical: true)
+                    Text(Self.linksText(links, form: form, model: model)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
     }
 
-    private func linksText(_ links: [RigDraft.Edge]) -> String {
+    static func linksText(_ links: [RigDraft.Edge], form: AddSeatForm, model: NewRigStore) -> String {
         if !links.isEmpty { return links.map(\.plainWords).joined(separator: "; ") + "." }
         guard let role = form.role else { return "None: a terminal seat has no role, so it has no links." }
         if model.draft?.seats.isEmpty ?? true { return "None yet: this is the rig's first seat." }
@@ -916,7 +940,7 @@ struct AddSeatPanel: View {
         let pods = model.draft?.pods ?? []
         if newPod {
             HStack {
-                TextField("Pod", text: $form.pod, prompt: Text("review")).labelsHidden()
+                TextField("Pod", text: $form.pod, prompt: Text("review")).labelsHidden().accessibilityLabel("Pod")
                 if !pods.isEmpty {
                     Button("Use Existing") {
                         newPod = false
@@ -1134,9 +1158,12 @@ struct NewRigReview: View {
     var body: some View {
         Group {
             if width >= Self.sideBySide {
+                // Grouped, so VoiceOver reads the checks, then the spec, not across them.
                 HStack(alignment: .top, spacing: 24) {
                     summary.frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .contain)
                     spec(height: 420).frame(width: 320)
+                        .accessibilityElement(children: .contain)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 20) {

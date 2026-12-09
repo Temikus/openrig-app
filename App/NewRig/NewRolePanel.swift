@@ -59,7 +59,7 @@ struct NewRolePanel: View {
 
     private var request: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("What should the new role do?").font(.headline)
+            Text("What should the new role do?").font(.headline).accessibilityHidden(true)
             HStack(alignment: .top, spacing: 8) {
                 // Grows to five lines; ⌥Return starts a new line.
                 TextField(
@@ -68,6 +68,7 @@ struct NewRolePanel: View {
                 )
                 .lineLimit(1...5)
                 .labelsHidden()
+                .accessibilityLabel("What should the new role do?")
                 .textFieldStyle(.roundedBorder)
                 .focused($requestFocused)
                 // Return drafts only the first time: later it would replace a draft without asking. It never
@@ -203,6 +204,9 @@ private struct DraftEditor: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Grouped, so VoiceOver reads one column, then the other.
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Role")
                 VStack(alignment: .leading, spacing: 18) {
                     skills(draft)
                     defaults(draft)
@@ -219,6 +223,8 @@ private struct DraftEditor: View {
                 }
                 .frame(width: wide ? 290 : nil, alignment: .leading)
                 .frame(maxWidth: wide ? nil : .infinity, alignment: .leading)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Skills and defaults")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) {
@@ -280,7 +286,7 @@ private struct DraftEditor: View {
                                 .foregroundStyle(.orange)
                         } else {
                             if !skill.why.isEmpty { Text(skill.why).foregroundStyle(.secondary) }
-                            if let source { Text(source).foregroundStyle(.tertiary) }
+                            if let source { Text(source).foregroundStyle(.secondary) }
                         }
                     }
                     .font(.caption)

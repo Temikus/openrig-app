@@ -35,12 +35,12 @@ struct SeatsPreview: View {
         let graph = draft.previewGraph
         let layout = layoutRig(layoutInput(for: graph), metrics: Self.metrics)
         let routes = routeCanvas(layout, spec: previewWireRequests(for: graph), work: [])
-        // Wires can run around a pod past the layout's margin: the frame takes them in too.
-        let bounds = previewBounds(layout, routes: routes)
-        let overflows = room > 0 && bounds.width > room + 0.5
+        // Wires can run around a pod past the layout's margin: the placed preview takes them in too.
+        let placed = PlacedPreview(layout, routes: routes)
+        let overflows = room > 0 && placed.size.width > room + 0.5
         VStack(alignment: .leading, spacing: 8) {
             Text(Self.title).font(.headline)
-            diagram(graph, layout: layout, routes: routes, bounds: bounds, fades: overflows && !atEnd)
+            diagram(graph, placed: placed, fades: overflows && !atEnd)
             if overflows {
                 Text("Scroll sideways to see every pod.").font(.caption).foregroundStyle(.secondary)
             }
@@ -54,10 +54,10 @@ struct SeatsPreview: View {
         }
     }
 
-    private func diagram(
-        _ graph: RigGraph, layout: CanvasLayout, routes: RouteResult, bounds: CGRect, fades: Bool
-    ) -> some View {
-        ScrollView(.horizontal) {
+    private func diagram(_ graph: RigGraph, placed: PlacedPreview, fades: Bool) -> some View {
+        let layout = placed.layout
+        let size = placed.size
+        return ScrollView(.horizontal) {
             ZStack(alignment: .topLeading) {
                 ForEach(graph.pods) { pod in
                     if let frame = layout.pods[pod.id] {
@@ -65,7 +65,8 @@ struct SeatsPreview: View {
                             .offset(x: frame.minX, y: frame.minY)
                     }
                 }
-                WireLayer(routes: routes, selectedQItem: nil, arrowheads: previewArrowheads(for: graph), legible: true)
+                WireLayer(
+                    routes: placed.routes, selectedQItem: nil, arrowheads: previewArrowheads(for: graph), legible: true)
                 ForEach(draft.seats) { seat in
                     if let frame = layout.seats[seat.id] {
                         PreviewSeat(name: seat.member, pod: seat.pod, lines: lines(seat))
@@ -74,8 +75,7 @@ struct SeatsPreview: View {
                     }
                 }
             }
-            .frame(width: bounds.width, height: bounds.height, alignment: .topLeading)
-            .offset(x: -bounds.minX, y: -bounds.minY)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .onScrollGeometryChange(for: Bool.self) {
@@ -94,8 +94,8 @@ struct SeatsPreview: View {
             }
         }
         // No wider than the graph, so a small one keeps a snug background.
-        .frame(maxWidth: bounds.width, alignment: .leading)
-        .frame(height: bounds.height)
+        .frame(maxWidth: size.width, alignment: .leading)
+        .frame(height: size.height)
         .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 10))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Self.title)
