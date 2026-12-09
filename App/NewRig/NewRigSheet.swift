@@ -295,8 +295,8 @@ extension Runtime {
 
 struct NewRigStart: View {
     @Bindable var model: NewRigStore
-    /// After a switch that replaced seat edits: what ⌘Z brings back, until the pick changes again.
-    @State private var replaced: (note: String, for: NewRigStore.Template.ID)?
+    /// A different template, picked while the seats have edits: waits for "Switch Template".
+    @State private var replacing: NewRigStore.Template?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -343,8 +343,6 @@ struct NewRigStart: View {
                 }
                 if let note = model.setAsideNote {
                     Label(note, systemImage: "tray.full").font(.caption).foregroundStyle(.secondary)
-                } else if let replaced, replaced.for == model.pickedID, !model.startsBlank {
-                    Label(replaced.note, systemImage: "arrow.uturn.backward").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if model.startsBlank {
@@ -380,6 +378,23 @@ struct NewRigStart: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Templates")
             }
+        }
+        .confirmationDialog(
+            "Switch to the \(replacing?.entry.name ?? "") template?",
+            isPresented: Binding {
+                replacing != nil
+            } set: {
+                if !$0 { replacing = nil }
+            },
+            presenting: replacing
+        ) { template in
+            Button("Switch Template", role: .destructive) { model.pick(template) }
+            Button("Keep Seats", role: .cancel) {}
+                .keyboardShortcut(.defaultAction)
+        } message: { template in
+            Text(
+                "Your seat changes to \(model.picked?.entry.name ?? "the template") will be replaced. ⌘Z brings them back."
+            )
         }
     }
 
@@ -419,18 +434,10 @@ struct NewRigStart: View {
         }
     }
 
-    /// The picked card does nothing. Another one replaces the seats at once: ⌘Z brings edited ones back, so it
-    /// doesn't ask first, but says so.
+    /// The picked card does nothing; another one asks first when the seats have edits.
     private func choose(_ template: NewRigStore.Template) {
         guard template.id != model.pickedID else { return }
-        // A switch with nothing to bring back leaves no caption from an earlier one.
-        replaced = nil
-        if model.draft?.hasSeatEdits == true, let old = model.picked {
-            let note = "Your seat changes to \(old.entry.name) were replaced. ⌘Z brings them back."
-            replaced = (note, template.id)
-            announce("Switched to \(template.entry.name). Undo brings back your changes to \(old.entry.name).")
-        }
-        model.pick(template)
+        if model.draft?.hasSeatEdits == true { replacing = template } else { model.pick(template) }
     }
 
     /// Picks the template `by` places from the picked one, as the arrow keys do.
