@@ -118,7 +118,8 @@ struct ContentView: View {
             updateWidthLimits()
             if let fits = detailWidth.map(ToolbarFit.init), fit != fits { fit = fits }
         }
-        .focusedSceneValue(\.windowActions, windowActions)
+        // Under New Rig the window's own commands would act behind the sheet.
+        .focusedSceneValue(\.windowActions, store.newRigWindow == windowID && store.newRig != nil ? nil : windowActions)
         .sheet(isPresented: $showsGoTo) { GoToPalette().environment(store) }
         #if DEBUG
             // OPENRIG_DEBUG_GOTO=1 opens Go To once launch has settled, for screenshots without ⌘K.

@@ -107,27 +107,28 @@ struct OpenRigCommands: Commands {
                 // Menu items are title case ("Queue Board"); the picker keeps the design's "Queue board".
                 Button(mode.title.capitalized) { store.viewMode = mode }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                    .disabled(sheetInFront)
             }
             Divider()
             Button("Zoom In") { zoom?.zoomIn() }
                 .keyboardShortcut("=")
-                .disabled(zoom == nil)
+                .disabled(zoom == nil || sheetInFront)
             Button("Zoom Out") { zoom?.zoomOut() }
                 .keyboardShortcut("-")
-                .disabled(zoom == nil)
+                .disabled(zoom == nil || sheetInFront)
             Button("Zoom to Fit") { zoom?.fit() }
                 .keyboardShortcut("0")
-                .disabled(zoom == nil)
+                .disabled(zoom == nil || sheetInFront)
             Divider()
             Button("Next Tile") { terminal?.next() }
                 .keyboardShortcut("]")
-                .disabled(terminal == nil)
+                .disabled(terminal == nil || sheetInFront)
             Button("Previous Tile") { terminal?.previous() }
                 .keyboardShortcut("[")
-                .disabled(terminal == nil)
+                .disabled(terminal == nil || sheetInFront)
             Button(terminal?.typing == true ? "Stop Typing" : "Type into Terminal") { terminal?.toggleTyping?() }
                 .keyboardShortcut("t")
-                .disabled(terminal?.toggleTyping == nil)
+                .disabled(terminal?.toggleTyping == nil || sheetInFront)
             Divider()
             Button("Search Queue") {
                 store.viewMode = .queue
@@ -135,12 +136,15 @@ struct OpenRigCommands: Commands {
             }
             .keyboardShortcut("f")
             // With no rig there's no board to focus, and the request would linger for a later visit.
-            .disabled(store.rig == nil)
+            .disabled(store.rig == nil || sheetInFront)
         }
     }
 
+    /// New Rig's sheet is over the front main window: its view, zoom and tile commands would act behind the sheet.
+    private var sheetInFront: Bool { store.newRig != nil && store.newRigWindow == store.frontWindow }
+
     private var canStart: Bool {
-        guard let rig = store.selectedRig, store.isUp, store.rigOps[rig.id] == nil else { return false }
+        guard !sheetInFront, let rig = store.selectedRig, store.isUp, store.rigOps[rig.id] == nil else { return false }
         return isStopped(rig)
     }
 }

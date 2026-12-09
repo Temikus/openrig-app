@@ -31,12 +31,19 @@ struct SeatDetail: View {
                 Text(seat.member).font(.title2.bold())
                 Text(subtitle(role: role)).foregroundStyle(.secondary)
             }
+            // At the top, not under the layers: it was below the fold when the detail opened.
+            NewRoleLink(model: model)
             layout {
+                // Grouped, so VoiceOver reads one column, then the other, not across them line by line.
                 SeatGuidanceList(model: model, seat: seat)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("What \(seat.member) reads at startup")
                 SeatSkills(model: model, seat: seat, role: role)
                     .frame(width: wide ? 260 : nil)
                     .frame(maxWidth: wide ? nil : .infinity, alignment: .leading)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Skills")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) {

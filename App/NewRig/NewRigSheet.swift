@@ -139,7 +139,9 @@ struct NewRigSheet: View {
     /// While Add Seat shows, the footer is its action row: Cancel (Esc) closes the panel, not the sheet.
     @ViewBuilder private func addSeatActions(_ form: AddSeatForm) -> some View {
         let problem = model.problem(adding: form)
-        Text(problem ?? "").foregroundStyle(.secondary)
+        // The Links row sits below the fold on a short sheet: the footer says them where Add Seat is pressed.
+        let links = model.links(adding: form).map { "Links: " + AddSeatPanel.linksText($0, form: form, model: model) }
+        Text(problem ?? links ?? "").foregroundStyle(.secondary)
         Spacer(minLength: 8)
         Button("Cancel") { model.adding = nil }
             // Esc with a search typed clears it first (AddSeatPanel).
@@ -293,8 +295,8 @@ extension Runtime {
 
 struct NewRigStart: View {
     @Bindable var model: NewRigStore
-    /// A different template, picked while the seats have edits: waits for "Switch Template".
-    @State private var replacing: NewRigStore.Template?
+    /// After a switch that replaced seat edits: what ⌘Z brings back, until the pick changes again.
+    @State private var replaced: (note: String, for: NewRigStore.Template.ID)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -341,6 +343,8 @@ struct NewRigStart: View {
                 }
                 if let note = model.setAsideNote {
                     Label(note, systemImage: "tray.full").font(.caption).foregroundStyle(.secondary)
+                } else if let replaced, replaced.for == model.pickedID, !model.startsBlank {
+                    Label(replaced.note, systemImage: "arrow.uturn.backward").font(.caption).foregroundStyle(.secondary)
                 }
             }
             if model.startsBlank {
@@ -367,24 +371,15 @@ struct NewRigStart: View {
                         .disabled(model.isSaved && template.id != model.pickedID)
                     }
                 }
+                // The arrow keys pick the template before or after; Return is Continue.
+                .focusable(!model.isSaved)
+                .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                    step(press.key == .leftArrow ? -1 : 1)
+                    return .handled
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Templates")
             }
-        }
-        .confirmationDialog(
-            "Switch to the \(replacing?.entry.name ?? "") template?",
-            isPresented: Binding {
-                replacing != nil
-            } set: {
-                if !$0 { replacing = nil }
-            },
-            presenting: replacing
-        ) { template in
-            Button("Switch Template", role: .destructive) { model.pick(template) }
-            Button("Keep Seats", role: .cancel) {}
-                .keyboardShortcut(.defaultAction)
-        } message: { template in
-            Text(
-                "Your seat changes to \(model.picked?.entry.name ?? "the template") will be replaced. ⌘Z brings them back."
-            )
         }
     }
 
@@ -424,10 +419,24 @@ struct NewRigStart: View {
         }
     }
 
-    /// The picked card does nothing; another one asks first when the seats have edits.
+    /// The picked card does nothing. Another one replaces the seats at once: ⌘Z brings edited ones back, so it
+    /// doesn't ask first, but says so.
     private func choose(_ template: NewRigStore.Template) {
         guard template.id != model.pickedID else { return }
-        if model.draft?.hasSeatEdits == true { replacing = template } else { model.pick(template) }
+        if model.draft?.hasSeatEdits == true, let old = model.picked {
+            let note = "Your seat changes to \(old.entry.name) were replaced. ⌘Z brings them back."
+            replaced = (note, template.id)
+            announce("Switched to \(template.entry.name). Undo brings back your changes to \(old.entry.name).")
+        }
+        model.pick(template)
+    }
+
+    /// Picks the template `by` places from the picked one, as the arrow keys do.
+    private func step(_ by: Int) {
+        let usable = model.templates.filter { !model.isSaved || $0.id == model.pickedID }
+        guard !usable.isEmpty else { return }
+        let at = usable.firstIndex { $0.id == model.pickedID }.map { $0 + by } ?? 0
+        choose(usable[min(max(at, 0), usable.count - 1)])
     }
 }
 
@@ -463,7 +472,12 @@ struct TemplateCard: View {
                     Text(source).foregroundStyle(.secondary)
                     if suggested {
                         Spacer()
-                        Label("Good first rig", systemImage: "star.fill").foregroundStyle(.tint)
+                        // The tint on the picked card's fill is under 3:1, too faint for caption text.
+                        Label {
+                            Text("Good first rig").foregroundStyle(.secondary)
+                        } icon: {
+                            Image(systemName: "star.fill").foregroundStyle(.tint)
+                        }
                     }
                 }
                 .font(.caption)
@@ -502,11 +516,7 @@ struct NewRigSeats: View {
             } else if let form = model.adding {
                 AddSeatPanel(model: model, form: form)
             } else if let id = model.detailSeat, let seat = model.seat(id) {
-                VStack(alignment: .leading, spacing: 14) {
-                    SeatDetail(model: model, seat: seat)
-                    Divider()
-                    NewRoleLink(model: model)
-                }
+                SeatDetail(model: model, seat: seat)
             } else {
                 seats
             }
@@ -593,8 +603,9 @@ struct NewRigSeats: View {
     /// Always on: Terminal needs no role, so a missing role library doesn't block it.
     private var addButton: some View {
         Button("Add Seat…", systemImage: "plus") { model.adding = AddSeatForm() }
+            .keyboardShortcut("a", modifiers: [.command, .shift])
             .focused($addFocused)
-            .help("Add a seat and pick the role it plays")
+            .help("Add a seat and pick the role it plays (⇧⌘A)")
     }
 }
 
@@ -716,6 +727,7 @@ struct AddSeatPanel: View {
                 }
                 ForEach(shown) { role in row(role.name, role.summary).tag(role.id) }
             }
+            .listStyle(.bordered)
             .frame(height: 168)
             .focused($focus, equals: .list)
             .overlay {
@@ -901,13 +913,13 @@ struct AddSeatPanel: View {
                     "Links",
                     help: "Set from how OpenRig's templates use this role. Links can't be chosen here."
                 ) {
-                    Text(linksText(links)).fixedSize(horizontal: false, vertical: true)
+                    Text(Self.linksText(links, form: form, model: model)).fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
     }
 
-    private func linksText(_ links: [RigDraft.Edge]) -> String {
+    static func linksText(_ links: [RigDraft.Edge], form: AddSeatForm, model: NewRigStore) -> String {
         if !links.isEmpty { return links.map(\.plainWords).joined(separator: "; ") + "." }
         guard let role = form.role else { return "None: a terminal seat has no role, so it has no links." }
         if model.draft?.seats.isEmpty ?? true { return "None yet: this is the rig's first seat." }
@@ -1137,9 +1149,12 @@ struct NewRigReview: View {
     var body: some View {
         Group {
             if width >= Self.sideBySide {
+                // Grouped, so VoiceOver reads the checks, then the spec, not across them.
                 HStack(alignment: .top, spacing: 24) {
                     summary.frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .contain)
                     spec(height: 420).frame(width: 320)
+                        .accessibilityElement(children: .contain)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 20) {

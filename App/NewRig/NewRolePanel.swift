@@ -204,6 +204,9 @@ private struct DraftEditor: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                // Grouped, so VoiceOver reads one column, then the other.
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Role")
                 VStack(alignment: .leading, spacing: 18) {
                     skills(draft)
                     defaults(draft)
@@ -220,6 +223,8 @@ private struct DraftEditor: View {
                 }
                 .frame(width: wide ? 290 : nil, alignment: .leading)
                 .frame(maxWidth: wide ? nil : .infinity, alignment: .leading)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Skills and defaults")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) {
@@ -281,7 +286,7 @@ private struct DraftEditor: View {
                                 .foregroundStyle(.orange)
                         } else {
                             if !skill.why.isEmpty { Text(skill.why).foregroundStyle(.secondary) }
-                            if let source { Text(source).foregroundStyle(.tertiary) }
+                            if let source { Text(source).foregroundStyle(.secondary) }
                         }
                     }
                     .font(.caption)

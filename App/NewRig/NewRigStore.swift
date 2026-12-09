@@ -514,8 +514,10 @@ final class NewRigStore {
     }
 
     func remove(_ id: RigDraft.Seat.ID) {
+        let member = seat(id)?.member
         undoable("Remove Seat") { draft?.remove(id) }
         if detailSeat == id { detailSeat = nil }
+        if let member { announce("Removed the \(member) seat. Undo puts it back.") }
     }
 
     // MARK: Seat detail
@@ -610,11 +612,13 @@ final class NewRigStore {
             draft?.seats[i].addedSkills.contains(where: { $0.id == skill.id }) == false
         else { return }
         undoable("Add Skill") { draft?.seats[i].addedSkills.append(skill) }
+        if let member = draft?.seats[i].member { announce("Added \(skill.id) for \(member)") }
     }
 
     func removeSkill(_ skillID: SkillChoice.ID, from id: RigDraft.Seat.ID) {
         guard let i = draft?.seats.firstIndex(where: { $0.id == id }) else { return }
         undoable("Remove Skill") { draft?.seats[i].addedSkills.removeAll { $0.id == skillID } }
+        announce("Removed \(skillID)")
     }
 
     /// Picks a row of Add Seat's role list: the usual name and pod, and the role's own runtime.
