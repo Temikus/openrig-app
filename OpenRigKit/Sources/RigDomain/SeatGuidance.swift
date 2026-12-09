@@ -89,6 +89,8 @@ public enum FilePreview: Sendable, Equatable {
     public var exists: Bool { self != .missing }
 
     public static func read(_ url: URL, lines: Int = 12, bytes: Int = 16_384) -> FilePreview {
+        let lines = max(0, lines)
+        let bytes = max(0, bytes)
         guard let handle = try? FileHandle(forReadingFrom: url) else {
             return FileManager.default.fileExists(atPath: url.path) ? .notText : .missing
         }
