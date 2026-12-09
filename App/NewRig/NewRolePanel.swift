@@ -228,6 +228,8 @@ private struct DraftEditor: View {
             // Esc leaves the editor, so the next Esc reaches the footer's Cancel.
             escape: { NSApp.keyWindow?.makeFirstResponder(nil) }, ownUndo: true, monospaced: true
         )
+        // A new draft is a new editor, with no undo steps from the last one.
+        .id(role.draftNumber)
         .frame(minHeight: 240, maxHeight: 420)
         .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 6))
         .overlay {

@@ -265,8 +265,12 @@ struct NotesEditor: NSViewRepresentable {
         guard let view = scroll.documentView as? NotesTextView else { return }
         view.onFocus = focused
         view.onEscape = escape
-        // Only on a change from outside (undo), so the caret stays put while typing.
-        if view.string != text { view.string = text }
+        // Only on a change from outside (undo, a new draft), so the caret stays put while typing. The editor's own
+        // undo steps were for the old text, so they go.
+        if view.string != text {
+            view.string = text
+            if ownUndo { context.coordinator.undo.removeAllActions() }
+        }
         view.setAccessibilityLabel(label)
         view.setAccessibilityPlaceholderValue(placeholder)
     }
@@ -275,7 +279,7 @@ struct NotesEditor: NSViewRepresentable {
 
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: NotesEditor
-        private let undo = UndoManager()
+        let undo = UndoManager()
 
         init(parent: NotesEditor) { self.parent = parent }
 

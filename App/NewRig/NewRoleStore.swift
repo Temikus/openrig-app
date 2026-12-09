@@ -41,6 +41,8 @@ final class NewRoleStore {
     var draft: RoleDraft?
     /// The draft as it came back, to tell whether the person has edited it.
     private var received: RoleDraft?
+    /// Counts drafts that came back: role.md's editor starts afresh, its undo steps gone, for each.
+    private(set) var draftNumber = 0
     private(set) var phase = Phase.idle
     /// When the current request went out, for the elapsed time.
     private(set) var started: Date?
@@ -291,6 +293,9 @@ final class NewRoleStore {
                     let read = try RoleDraft.read(from: folder)
                     draft = read
                     received = read
+                    draftNumber += 1
+                    // The old editor goes without resigning focus.
+                    guidanceFocused = false
                     phase = .drafted
                     announce("Draft ready: \(read.name.isEmpty ? "unnamed role" : read.name)")
                 } catch {
