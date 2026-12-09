@@ -119,6 +119,8 @@ struct NewRigSheet: View {
         HStack(spacing: 8) {
             if let form = model.adding {
                 addSeatActions(form)
+            } else if let seat = model.detailSeat.flatMap(model.seat) {
+                detailActions(seat)
             } else {
                 stepActions
             }
@@ -142,6 +144,20 @@ struct NewRigSheet: View {
         Button("Add Seat") { model.add(form) }
             .keyboardShortcut(.defaultAction)
             .disabled(problem != nil)
+    }
+
+    /// While a seat's detail shows, the footer is its own: Done (Return) and the detail's All Seats (Esc) go back to
+    /// the list, not to another step or out of the sheet.
+    @ViewBuilder private func detailActions(_ seat: RigDraft.Seat) -> some View {
+        Text(
+            "Changes here are for \(seat.member) only. The \(model.roles[seat.id] ?? "seat's") role and its files "
+                + "don't change."
+        )
+        .foregroundStyle(.secondary)
+        Spacer(minLength: 8)
+        Button("Done") { model.detailSeat = nil }
+            // Return in the notes is a new line; in the skill filter it adds the only match.
+            .keyboardShortcut(model.detailTyping ? nil : .defaultAction)
     }
 
     @ViewBuilder private var stepActions: some View {
@@ -413,6 +429,8 @@ struct NewRigSeats: View {
         Group {
             if let form = model.adding {
                 AddSeatPanel(model: model, form: form)
+            } else if let id = model.detailSeat, let seat = model.seat(id) {
+                SeatDetail(model: model, seat: seat)
             } else {
                 seats
             }
@@ -431,10 +449,13 @@ struct NewRigSeats: View {
                     if model.draft?.seats.isEmpty == false { addButton }
                 }
                 Text(
-                    model.startsBlank
+                    (model.startsBlank
                         ? "Add the seats this rig needs."
                         : "From \(model.picked?.entry.name ?? "the template"). Change a runtime, model or effort, "
-                            + "or add and remove seats."
+                            + "or add and remove seats.")
+                        + (model.draft?.seats.contains { $0.runtime != Runtime.terminal } == true
+                            ? " Click a seat's name to see what it reads at startup and give it notes or skills."
+                            : "")
                 )
                 .foregroundStyle(.secondary)
             }
@@ -856,8 +877,21 @@ struct SeatRow: View {
         let agentSeat = seat.runtime != Runtime.terminal && seat.runtime != "stub"
         GridRow {
             VStack(alignment: .leading, spacing: 0) {
-                Text(seat.member).fontWeight(.semibold)
-                Text(seat.pod).font(.caption).foregroundStyle(.secondary)
+                if seat.runtime == Runtime.terminal {
+                    Text(seat.member).fontWeight(.semibold)
+                        .help(
+                            "A terminal seat runs a shell, so it reads no startup files. Its notes and skills are "
+                                + "kept for when you switch it back.")
+                } else {
+                    // Opens the seat's detail: its guidance, notes and skills.
+                    Button(seat.member) { model.detailSeat = seat.id }
+                        .buttonStyle(.link)
+                        .fontWeight(.semibold)
+                        .help("Show what \(seat.member) reads at startup, and give it notes or skills")
+                        .accessibilityHint("Shows what it reads at startup, its notes and its skills")
+                }
+                Text(["\(seat.pod) pod", seat.extras].compactMap(\.self).joined(separator: " · "))
+                    .font(.caption).foregroundStyle(.secondary)
             }
             .contentShape(.rect)
             .contextMenu { removeItem }

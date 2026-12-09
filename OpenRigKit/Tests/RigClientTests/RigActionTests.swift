@@ -135,6 +135,20 @@ import Testing
                 "cp /tmp/x/pay/rig.yaml /h/.openrig/specs/pay-2/rig.yaml   # the checked copy",
                 "rig up /h/.openrig/specs/pay-2/rig.yaml",
             ])
+
+        // Seat notes and skills beside rig.yaml: the checked ones replace the saved spec's; one removed since goes.
+        launch.copiedFolders = ["seat-notes"]
+        launch.removedFolders = ["seat-skills"]
+        #expect(
+            launch.userCommands() == [
+                "cp /tmp/x/pay/rig.yaml /h/.openrig/specs/pay-2/rig.yaml   # the checked copy",
+                "rm -rf /h/.openrig/specs/pay-2/seat-notes && cp -R /tmp/x/pay/seat-notes "
+                    + "/h/.openrig/specs/pay-2/seat-notes   # the checked copy",
+                "rm -rf /h/.openrig/specs/pay-2/seat-skills   # gone since the save",
+                "rig up /h/.openrig/specs/pay-2/rig.yaml",
+            ])
+        launch.saved = nil
+        #expect(launch.userCommands().count == 2, "before the save, rig specs add takes the whole folder")
     }
 
     @Test func newRigFromASpec() {

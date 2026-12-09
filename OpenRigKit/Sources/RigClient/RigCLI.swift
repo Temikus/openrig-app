@@ -257,11 +257,20 @@ public struct SpecLaunch: Sendable, Equatable {
     public var saved: String?
     /// Where `rig specs add` will put it: `~/.openrig/specs/<name>`.
     public var library: String
+    /// After a save: folders beside rig.yaml (seat notes, seat skills) the staged copy has, which replace the saved
+    /// spec's, and ones only the saved spec has, which go.
+    public var copiedFolders: [String]
+    public var removedFolders: [String]
 
-    public init(staged: String, saved: String? = nil, library: String) {
+    public init(
+        staged: String, saved: String? = nil, library: String, copiedFolders: [String] = [],
+        removedFolders: [String] = []
+    ) {
         self.staged = staged
         self.saved = saved
         self.library = library
+        self.copiedFolders = copiedFolders
+        self.removedFolders = removedFolders
     }
 
     /// The folder whose rig.yaml preflight checks.
@@ -277,8 +286,21 @@ public struct SpecLaunch: Sendable, Equatable {
 
     /// The launch as shell commands, for showing. The staged folder is temporary, so its line says so.
     public func userCommands() -> [String] {
-        let update = update.map { "cp \(shellQuote($0.from)) \(shellQuote($0.to))   # the checked copy" }
-        return [update].compactMap { $0 }
+        var commands: [String] = []
+        if let update {
+            commands.append("cp \(shellQuote(update.from)) \(shellQuote(update.to))   # the checked copy")
+        }
+        if let saved {
+            for folder in copiedFolders {
+                let from = shellQuote(staged + "/" + folder)
+                let to = shellQuote(saved + "/" + folder)
+                commands.append("rm -rf \(to) && cp -R \(from) \(to)   # the checked copy")
+            }
+            for folder in removedFolders {
+                commands.append("rm -rf \(shellQuote(saved + "/" + folder))   # gone since the save")
+            }
+        }
+        return commands
             + steps().map { step in
                 if case .addSpec = step { return step.userCommand + "   # a temporary copy" }
                 return step.userCommand

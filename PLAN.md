@@ -742,6 +742,54 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - A failed role reload clears the role list, matching "only Terminal is offered".
   - `EdgeRules` equality counts the usual names too (tested).
 
+### New Rig seat detail, 2026-11-26
+
+On Seats, a seat's name opens its detail (a terminal seat has none: it runs a shell). Mocks: the Rig Builder canvas, board SeatDetail.
+- **Layers come from OpenRig, not the mock.** The daemon's `resolveStartup` and the startup guide's layering model give the order: agent spec startup files, then its profile's (Role); OpenRig's `CULTURE-default.md`, then the rig's `culture_file` (Culture); the rig's, then the pod's startup files; the member's own (Seat startup, the template's); then OpenRig's start files (`openrig-start.md`, `openrig-context-entry.md` and, on a fresh start, the two onboarding files). Project instructions aren't one of OpenRig's layers. The harness reads them itself, with the merged layers inside, before anything is sent, so they're shown first. The mock had culture before role; OpenRig delivers role first. Empty rig, pod and seat layers are left out.
+- **Each file says how it arrives.** `auto` is resolved as the daemon resolves it: a role file (`orientation: role` or `guidance/role.md`) is sent, a SKILL.md is installed, other Markdown is merged into the instruction file, and anything else is sent. Claude merges into the rig's `managed_blocks` file (default CLAUDE.md); Codex, Pi, OMP and the stub merge into AGENTS.md.
+- **Shared layers are read-only:** a 12-line preview and Open File (`NSWorkspace.open`, the person's default app). OpenRig's own files are found from a built-in template's path (`…/daemon/specs/…` → `…/daemon/assets`).
+- **Seat notes** become the member startup file `seat-notes/<pod>.<member>.md`, beside rig.yaml, with `delivery_hint: send_text`. Not merged: a merged block lands in the instruction file every seat in that folder reads.
+- **Added skills:** a rig spec member has no skills field. A member startup file `seat-skills/<pod>.<member>/<id>/SKILL.md` with `skill_install` is how one seat gets one. The skill's folder is copied beside rig.yaml, one folder per seat, so two seats' same-named skills don't overwrite each other. A linked folder or a linked SKILL.md is copied as its target, since a relative link would dangle (found by QA and review). OpenRig installs only that SKILL.md, not the folder's other files, and the detail says so. The role's skills are its profile's `uses.skills`. The choices are the skill pools of the role's agent spec and the specs it imports (OpenRig's shared pool, for the built-in roles), the project's `.claude/skills` and `.agents/skills`, and `~/.openrig/skills`. The role's own skills, and ones already added, are left out. The context library holds context packs, not skills, so it isn't a source.
+- Nothing writes to the agent spec. Review writes the notes and skill folders into the staged spec folder before `rig up --plan`. After a save, Launch puts them over the saved spec's with the checked rig.yaml, all or nothing: copied beside the saved ones first, then swapped in, with the old ones put back if a swap fails (`RigDraft.replaceSavedSpec`, tested). Review's command list shows that copy, and any seat folder removed since the save (`SpecLaunch`, tested).
+- **`OPENRIG_DEBUG_NEWRIG_RUNTIME=<runtime>`** (DEBUG) puts every agent seat on that runtime when a template is picked. A pop-up menu can't be chosen from in a background copy.
+- **Seen in a background copy** (AX, starter template with stub seats, rig `openrig-apptest-sd1`):
+  - the layers in that order, from the seat link;
+  - seat notes set through AX (the TextEditor's binding took it);
+  - test-driven-development added from OpenRig's pool;
+  - Review's rig.yaml with both startup entries;
+  - `rig spec validate` valid, and preflight passed;
+  - Launch brought up 2 stub seats. The notes were typed into build's pane and not review's. `.openrig/stub/skills/test-driven-development/SKILL.md` matched the spec's copy, and neither role uses that skill.
+  - The rig was deleted and the spec removed.
+- **Not seen:** real clicks and typing, Open File (it brings an editor to the front), the filter field, and a Claude or Codex seat's `rig skill loadout --seat` (never launched in a test).
+- **Merged #31 and #32 (2026-12-09):** seat notes, Add Skill and Remove Skill are on Edit › Undo; one burst of typing in the notes is one undo. Notes and added skills count as work to lose (`RigDraft.hasSeatEdits`, tested). Add Seat's panel and a seat's detail never show together.
+- **Design review fixes (2026-12-09):**
+  - While a detail shows, the footer is its own: what the edits change, and Done (Return, except in the notes). Back, Continue and Cancel hide. "All Seats" at the top takes Esc. The in-scroll Done row is gone, and leaving Seats closes the detail.
+  - Seats' step text says a seat's name opens its startup files, notes and skills. A row's caption adds "notes · +1 skill" when it has them (`Seat.extras`, tested).
+  - Seat notes are a bordered editor with a placeholder. It has no typing undo of its own, so ⌘Z is the draft's: one undo per burst.
+  - Skills are grouped under "From the <role> role" and "Added for <seat>", one line each; only added skills have a ×. Add Skill… and All Seats use SF Symbols.
+  - Each layer says what it is and who shares it. The Role layer shows the role's description, and an empty layer says what's missing ("No CLAUDE.md in this project yet…", with Show Project in Finder).
+  - The skill picker filters by name or description, names each source in plain words, and with no choices says where skills come from.
+  - Open File's accessibility label starts with its visible words ("Open File, CLAUDE.md").
+  - A seat switched to Terminal keeps its notes and skills, in the spec too (OpenRig delivers no files to a shell), so a save and reload keeps them; its caption says "(unused on Terminal)" (tested).
+  - A skill folder that can't be copied fails Review with the seat, the skill and what to do (`SeatFileFailure`, tested).
+- **UX review fixes (2026-12-09, round 2):**
+  - The notes editor reports focus from the responder chain (an `NSTextView` subclass), so Return is always a new line there. Its border takes the accent colour while focused. Esc leaves the detail unless an input method is composing.
+  - Tab and ⇧Tab leave the notes; ⌥Tab types a tab. In the skill filter, Return adds the only match and Esc clears, then closes the list; neither closes the detail. The filter has a clear button.
+  - Files under OpenRig's shipped `daemon/specs` or `daemon/assets` show "Show in Finder" and "Part of OpenRig. An update replaces it.", not Open File (`GuidanceFile.isShipped`, tested). Project and library files keep Open File.
+  - Layer headers are numbered in read order, a few words long, and name their files at the right ("guidance/role.md +1", "none yet"; tested). The rest of each explanation shows when the layer is open.
+  - Skill descriptions show under each id: role skills (from the role's pools, tested), added skills and the picker. The picker is grouped by source.
+  - Notes undo is named "Typing" and a one-second pause starts a new step (`TypingBurst`, tested).
+  - Guidance beside skills is one `AnyLayout`, so open layers, the skill list and focus survive a resize.
+  - The notes layer says they're saved in the rig's spec as `seat-notes/<pod>.<seat>.md`; the footer reads "Changes here are for build only."
+  - A terminal seat's tooltip says its notes and skills are kept for switching back. An undo that makes the shown seat a terminal closes its detail.
+  - A row's caption reads "dev pod · has notes · +1 skill".
+  - The editor uses a text field's background, body size and spell checking. VoiceOver reads each layer's number, name, description and files as its header.
+  - The detail reads its layers and skills when it opens, and again when its seat's role, runtime or the folder change (undo included), or the skill list opens; typing doesn't read the disk.
+- **Bot review fixes (2026-12-09):**
+  - A spec New Rig saved, picked as a template, brings its seat notes and skills back as the draft's, and its rig.yaml lists each once (`RigDraft.seatExtras`, tested). Their paths are untrusted: only the seat's own notes file and `seat-skills/<seat>` folders, links resolved, are read; anything else stays an ordinary startup file (tested). A pool's skill id is used as a folder name only when it is one safe name (tested).
+  - A skill whose name isn't one safe name (a folder called "my skill") isn't written: Review says to rename its folder or remove it, so a save never keeps what a reload would drop (tested). `RigDraft.replaceSavedSpec` is tested by injecting a failed copy or move, which also fails under root.
+  - Shared-file previews read at most 16 KB and 12 lines, with the detail's other reads, not in `body`. Open File and Show in Finder follow whether the file exists; one that isn't text or can't be read says so, and a failed read isn't shown as an empty file (`FilePreview`, tested). The layers and previews are read again after Open File or Show in Finder and when the app becomes active, so a project instruction file made in Finder shows; skill folders are scanned again only when Add Skill opens or the seat's role, runtime, profile or folder changes.
+
 ### Seats graph preview, 2026-11-27
 
 - **Draws like the rig canvas, with its engine:** `RigDraft.previewGraph` (RigDomain, tested) makes the draft a `RigGraph`: its pods (with the template's labels), its seats, and every edge whose two seats are still in the draft. The template's and the added seats' edges, with logical ids as ends. The preview then runs the canvas's own `layoutInput` → `layoutRig` → `specWireRequests` → `routeCanvas`, and draws with the canvas's `WireLayer`, so wires route and look as on the canvas (delegates solid, observes dashed, other kinds dotted).
@@ -771,3 +819,4 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - The title is "How these seats work together", a headline; VoiceOver uses the same words. The diagram's tooltip is gone (the cards have their own).
   - The caption under the table reads "Links for added seats come from how the templates use their roles." The graph shows each link.
   - Not checked in the running app: the arrows' look, the fade, and the layout at 600×380.
+- **Merged #32 and #33 from main (2026-12-09):** the preview also hides while a seat's detail replaces the table.
