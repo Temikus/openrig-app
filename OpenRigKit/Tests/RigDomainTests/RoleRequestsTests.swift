@@ -59,13 +59,16 @@ import Testing
 
 /// The store's one queue for creates and closes, driven the way the store drives it.
 @MainActor @Suite struct OneAtATimeTests {
-    /// An operation that stays running until `open` is called.
+    /// Holds an operation in `wait` until `open`. `arrived` returns once the operation is held.
     final class Gate: Sendable {
-        private let stream: AsyncStream<Void>
-        private let continuation: AsyncStream<Void>.Continuation
-        init() { (stream, continuation) = AsyncStream.makeStream() }
-        func wait() async { for await _ in stream { return } }
-        func open() { continuation.yield() }
+        private let opened = AsyncStream<Void>.makeStream()
+        private let held = AsyncStream<Void>.makeStream()
+        func wait() async {
+            held.continuation.yield()
+            for await _ in opened.stream { return }
+        }
+        func arrived() async { for await _ in held.stream { return } }
+        func open() { opened.continuation.yield() }
     }
 
     /// The store's state, shared by the operations.
@@ -73,8 +76,6 @@ import Testing
         var log: [String] = []
         var requests = RoleRequests()
     }
-
-    private func settle() async { for _ in 0..<20 { await Task.yield() } }
 
     @Test func aCreateIsNotSentWhileACloseIsPending() async {
         let store = Store()
@@ -98,7 +99,7 @@ import Testing
             store.log.append("create")
             return store.requests.startCreate()
         }
-        await settle()
+        await gate.arrived()
         #expect(store.log == ["close q1"], "the create waits while q1's close runs")
         gate.open()
         #expect(await create.value == .send)
@@ -111,7 +112,7 @@ import Testing
         let gate = Gate()
         var lateClose: Task<Void, Never>?
         _ = store.requests.draft()
-        queue.add {
+        let create = queue.add {
             #expect(store.requests.startCreate() == .send)
             store.log.append("create")
             await gate.wait()
@@ -119,11 +120,11 @@ import Testing
                 lateClose = queue.add { store.log.append("close \(late)") }
             }
         }
-        await settle()
+        await gate.arrived()
         #expect(store.requests.withdraw() == [], "Cancel found no row yet")
         #expect(store.requests.draft() == nil, "no second create while the first is out")
         gate.open()
-        await settle()
+        await create.value
         await lateClose?.value
         #expect(store.log == ["create", "close q1"])
         #expect(store.requests.row == nil)
