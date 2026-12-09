@@ -616,7 +616,9 @@ final class NewRigStore {
     }
 
     func removeSkill(_ skillID: SkillChoice.ID, from id: RigDraft.Seat.ID) {
-        guard let i = draft?.seats.firstIndex(where: { $0.id == id }) else { return }
+        guard let i = draft?.seats.firstIndex(where: { $0.id == id }),
+            draft?.seats[i].addedSkills.contains(where: { $0.id == skillID }) == true
+        else { return }
         undoable("Remove Skill") { draft?.seats[i].addedSkills.removeAll { $0.id == skillID } }
         announce("Removed \(skillID)")
     }

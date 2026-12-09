@@ -423,6 +423,8 @@ struct NewRigStart: View {
     /// doesn't ask first, but says so.
     private func choose(_ template: NewRigStore.Template) {
         guard template.id != model.pickedID else { return }
+        // A switch with nothing to bring back leaves no caption from an earlier one.
+        replaced = nil
         if model.draft?.hasSeatEdits == true, let old = model.picked {
             let note = "Your seat changes to \(old.entry.name) were replaced. ⌘Z brings them back."
             replaced = (note, template.id)
