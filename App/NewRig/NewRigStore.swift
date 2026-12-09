@@ -289,8 +289,10 @@ final class NewRigStore {
                 .map { URL(filePath: $0.sourcePath).deletingLastPathComponent().resolvingSymlinksInPath() }
             rolesError = nil
         } catch {
-            // The message says only Terminal is offered, so no stale roles either.
+            // The message says only Terminal is offered, so no stale roles either, and no new role: it imports the
+            // shared folder this read gives.
             roleLibrary = []
+            sharedRoleFolder = nil
             rolesError = error.userMessage
         }
     }
