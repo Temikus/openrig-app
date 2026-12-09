@@ -4,98 +4,129 @@ import Testing
 
 /// New role's requests across Cancel and Draft Again, in the orders that raced on #34.
 @Suite struct RoleRequestsTests {
-    /// A request followed as `row`, made by the first Draft Role.
-    private func following(_ row: String) -> (RoleRequests, Int) {
+    @Test func aSecondCreateWaitsForTheFirst() {
         var requests = RoleRequests()
-        let generation = requests.draft()
-        #expect(requests.next(for: generation) == .send)
-        let followed = requests.created(row, for: generation)
-        #expect(followed)
-        return (requests, generation)
+        #expect(requests.draft() == [])
+        #expect(requests.draft() == nil, "Draft Again is off while a create is out")
+        #expect(requests.startCreate() == .send)
+        #expect(requests.created("q1") == nil)
+        #expect(requests.row == "q1")
+        #expect(requests.draft() == ["q1"], "the open row closes before the next create")
     }
 
-    @Test func cancelDuringCreateClosesTheRowItReturns() {
+    @Test func cancelDuringCreateClosesTheRowItMade() {
         var requests = RoleRequests()
-        let generation = requests.draft()
-        requests.withdraw()
-        var sent = requests.closesToSend()
-        #expect(sent.isEmpty, "Cancel found no row yet")
-        let followed = requests.created("q1", for: generation)
-        #expect(!followed, "a canceled request is never followed")
+        _ = requests.draft()
+        #expect(requests.startCreate() == .send)
+        #expect(requests.withdraw() == [], "Cancel found no row yet")
+        #expect(requests.draft() == nil, "Draft Again waits for the create to return")
+        #expect(requests.created("q1") == "q1", "a canceled request is closed, not followed")
         #expect(requests.row == nil)
-        sent = requests.closesToSend()
-        #expect(sent == ["q1"])
-        requests.closed("q1", ok: true)
-        #expect(requests.toClose.isEmpty)
+        #expect(!requests.creating)
     }
 
-    @Test func draftAgainWaitsForTheOldClose() {
-        var (requests, _) = following("q1")
-        let again = requests.draft()
-        #expect(requests.row == nil)
-        var sent = requests.closesToSend()
-        #expect(sent == ["q1"])
-        sent = requests.closesToSend()
-        #expect(sent.isEmpty, "a close under way isn't sent twice")
-        #expect(requests.next(for: again) == .wait)
-        requests.closed("q1", ok: true)
-        #expect(requests.next(for: again) == .send)
-        let followed = requests.created("q2", for: again)
-        #expect(followed)
-        #expect(requests.row == "q2")
+    @Test func cancelBeforeTheCreatesTurnSendsNothing() {
+        var requests = RoleRequests()
+        _ = requests.draft()
+        _ = requests.withdraw()
+        #expect(requests.startCreate() == .withdrawn)
+        #expect(!requests.creating)
     }
 
-    @Test func cancelDuringTheWaitLeavesTheOldRowOutOfTheRequest() {
-        var (requests, _) = following("q1")
-        let again = requests.draft()
-        _ = requests.closesToSend()
-        requests.withdraw()
+    @Test func aFailedCloseStopsTheNextCreateUntilItCloses() {
+        var requests = RoleRequests()
+        _ = requests.draft()
+        _ = requests.startCreate()
+        _ = requests.created("q1")
+        #expect(requests.draft() == ["q1"])
         requests.closed("q1", ok: false)
-        #expect(requests.next(for: again) == .stale, "the canceled wait changes nothing")
-        #expect(requests.row == nil, "the old row isn't followed again")
-        #expect(requests.toClose == ["q1"])
-
-        // The next Draft Again sends q1's close again and follows only its own row.
-        let third = requests.draft()
-        var sent = requests.closesToSend()
-        #expect(sent == ["q1"])
+        #expect(requests.startCreate() == .notClosed)
+        #expect(requests.draft() == ["q1"], "Draft Again sends the close again")
         requests.closed("q1", ok: true)
-        #expect(requests.next(for: third) == .send)
-        let followed = requests.created("q2", for: third)
-        #expect(followed)
-        requests.withdraw()
-        sent = requests.closesToSend()
-        #expect(sent == ["q2"], "Cancel withdraws the new row, not the old one")
+        #expect(requests.startCreate() == .send)
     }
 
-    @Test func aFailedCloseStopsTheNewRequestUntilItCloses() {
-        var (requests, _) = following("q1")
-        let again = requests.draft()
-        _ = requests.closesToSend()
+    @Test func aLateRowThatDidntCloseIsWithdrawnNextTime() {
+        var requests = RoleRequests()
+        _ = requests.draft()
+        _ = requests.startCreate()
+        _ = requests.withdraw()
+        #expect(requests.created("q1") == "q1")
         requests.closed("q1", ok: false)
-        #expect(requests.next(for: again) == .notClosed)
-        let third = requests.draft()
-        let sent = requests.closesToSend()
-        #expect(sent == ["q1"], "retried from the rows to close")
-        #expect(requests.next(for: third) == .wait)
-        requests.closed("q1", ok: true)
-        #expect(requests.next(for: third) == .send)
+        #expect(requests.withdraw() == ["q1"])
+    }
+}
+
+/// The store's one queue for creates and closes, driven the way the store drives it.
+@MainActor @Suite struct OneAtATimeTests {
+    /// An operation that stays running until `open` is called.
+    final class Gate: Sendable {
+        private let stream: AsyncStream<Void>
+        private let continuation: AsyncStream<Void>.Continuation
+        init() { (stream, continuation) = AsyncStream.makeStream() }
+        func wait() async { for await _ in stream { return } }
+        func open() { continuation.yield() }
     }
 
-    @Test func workForAnOlderRequestChangesNothing() {
-        var (requests, first) = following("q1")
-        let again = requests.draft()
-        requests.answered(for: first)
-        let late = requests.created("late", for: first)
-        #expect(!late)
-        #expect(requests.toClose == ["q1", "late"])
-        requests.closed("q1", ok: true)
-        requests.closed("late", ok: true)
-        let followed = requests.created("q2", for: again)
-        #expect(followed)
-        requests.answered(for: first)
-        #expect(requests.row == "q2", "only the current request is answered")
-        requests.answered(for: again)
-        #expect(requests.row == nil)
+    /// The store's state, shared by the operations.
+    final class Store {
+        var log: [String] = []
+        var requests = RoleRequests()
+    }
+
+    private func settle() async { for _ in 0..<20 { await Task.yield() } }
+
+    @Test func aCreateIsNotSentWhileACloseIsPending() async {
+        let store = Store()
+        let queue = OneAtATime()
+        let gate = Gate()
+        _ = store.requests.draft()
+        _ = store.requests.startCreate()
+        _ = store.requests.created("q1")
+
+        // Draft Again: q1's close goes first and is slow.
+        let closes = store.requests.draft() ?? []
+        #expect(closes == ["q1"])
+        for row in closes {
+            queue.add {
+                store.log.append("close \(row)")
+                await gate.wait()
+                store.requests.closed(row, ok: true)
+            }
+        }
+        let create = queue.add {
+            store.log.append("create")
+            return store.requests.startCreate()
+        }
+        await settle()
+        #expect(store.log == ["close q1"], "the create waits while q1's close runs")
+        gate.open()
+        #expect(await create.value == .send)
+        #expect(store.log == ["close q1", "create"])
+    }
+
+    @Test func cancelDuringCreateClosesThatRowAfterIt() async {
+        let store = Store()
+        let queue = OneAtATime()
+        let gate = Gate()
+        var lateClose: Task<Void, Never>?
+        _ = store.requests.draft()
+        queue.add {
+            #expect(store.requests.startCreate() == .send)
+            store.log.append("create")
+            await gate.wait()
+            if let late = store.requests.created("q1") {
+                lateClose = queue.add { store.log.append("close \(late)") }
+            }
+        }
+        await settle()
+        #expect(store.requests.withdraw() == [], "Cancel found no row yet")
+        #expect(store.requests.draft() == nil, "no second create while the first is out")
+        gate.open()
+        await settle()
+        await lateClose?.value
+        #expect(store.log == ["create", "close q1"])
+        #expect(store.requests.row == nil)
+        #expect(!store.requests.creating)
     }
 }

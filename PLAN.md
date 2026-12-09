@@ -833,4 +833,4 @@ On Seats, a seat's name opens its detail (a terminal seat has none: it runs a sh
   - Each draft that comes back gets a fresh role.md editor, so its undo never replays the earlier text.
   - Draft Again sends its request only once earlier withdrawals have finished; if the earlier request won't close, none is sent.
   - Save checks the name after it reads the roles again, so a name taken there stops it with the usual message.
-  - Who follows which request lives in `RoleRequests` (tested): each Draft Again or Cancel starts a new generation, older work changes nothing, and a row that didn't close is sent again from its own list.
+  - One queue operation at a time: every `rig queue create` and close waits for the one before it (`OneAtATime`, tested). Draft Again is off while a request is being sent; Cancel then withdraws the row the send makes once it returns (`RoleRequests`, tested).

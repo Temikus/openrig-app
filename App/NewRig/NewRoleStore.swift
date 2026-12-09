@@ -49,6 +49,8 @@ final class NewRoleStore {
     /// The request row's state at the last check; nil before the first.
     private(set) var askState: String?
     private var requests = RoleRequests()
+    /// Every `queue create` and close, one at a time.
+    private let queue = OneAtATime()
     /// The skills a role can name, found once.
     private(set) var available: [SkillChoice] = []
     private(set) var saveError: Failure?
@@ -65,8 +67,6 @@ final class NewRoleStore {
     private let actions: ActionStore
     private var folder: URL?
     private var waiting: Task<Void, Never>?
-    /// Ends once every withdrawal started so far has finished.
-    private var closing: Task<Void, Never>?
 
     init(rig: NewRigStore, actions: ActionStore, purpose: Purpose, line: String = "") {
         self.rig = rig
@@ -94,6 +94,9 @@ final class NewRoleStore {
 
     /// A request is still open in the lead's queue, also after the panel stopped waiting for it (a timeout).
     var requestOpen: Bool { requests.row != nil }
+
+    /// A request is being sent: Draft Again waits for it. After Cancel, the row it makes is then withdrawn.
+    var sending: Bool { requests.creating }
 
     /// The footer's Return goes to a field instead of Save.
     var ownsReturn: Bool { guidanceFocused || filterFocused || requestFocused }
@@ -153,6 +156,7 @@ final class NewRoleStore {
     /// Why Draft Role can't run now; nil when it can.
     var draftBlocker: String? {
         if line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Say what the role should do." }
+        if sending { return "Sending the request to the kernel's lead…" }
         if needsKernel, let notice = rig.kernel.notice { return notice }
         return nil
     }
@@ -161,72 +165,72 @@ final class NewRoleStore {
 
     func draftRole() {
         let line = line.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard draftBlocker == nil, phase != .drafting else { return }
+        guard draftBlocker == nil, phase != .drafting, let closes = requests.draft(creates: needsKernel) else { return }
         stopWaiting()
-        let generation = requests.draft()
-        sendCloses()
+        closes.forEach(withdraw)
         phase = .drafting
         saveError = nil
         started = .now
         askState = nil
-        waiting = Task { await self.send(line, as: generation) }
+        waiting = Task { await self.run(line) }
     }
 
     /// Cancel Draft: withdraws the request and keeps any earlier draft.
     func cancel() {
-        requests.withdraw()
-        sendCloses()
+        requests.withdraw().forEach(withdraw)
         stopWaiting()
         if phase == .drafting { phase = draft == nil ? .idle : .drafted }
     }
 
     /// Removes the drafting folder, for when the panel closes, and withdraws a request still open: its folder is gone.
     func discard() {
-        requests.withdraw()
-        sendCloses()
+        requests.withdraw().forEach(withdraw)
         stopWaiting()
         if let folder { try? FileManager.default.removeItem(at: folder) }
         folder = nil
     }
 
-    /// Closes withdrawn requests as canceled, so they don't sit in the kernel lead's queue.
-    private func sendCloses() {
+    /// Closes `row` as canceled once earlier queue work is done, so it doesn't sit in the kernel lead's queue.
+    private func withdraw(_ row: String) {
         let actions = actions
-        for row in requests.closesToSend() {
-            let close = Task {
-                let ok = await actions.perform(
-                    .close(id: row, reason: .canceled, target: nil, resolution: "The person withdrew the request."),
-                    key: Self.actionKey, success: "Withdrew the request to the kernel's lead")
-                self.requests.closed(row, ok: ok)
-            }
-            let before = closing
-            closing = Task {
-                await before?.value
-                await close.value
-            }
+        queue.add {
+            let ok = await actions.perform(
+                .close(id: row, reason: .canceled, target: nil, resolution: "The person withdrew the request."),
+                key: Self.actionKey, success: "Withdrew the request to the kernel's lead")
+            self.requests.closed(row, ok: ok)
         }
     }
 
-    /// Sends the request once every withdrawn one has closed, so the lead never holds two.
-    private func send(_ line: String, as generation: Int) async {
-        while true {
-            switch requests.next(for: generation) {
-            case .stale: return
-            case .wait:
-                guard let closing else { return }
-                await closing.value
-            case .notClosed:
-                var detail: String?
-                if case .failed(let said)? = actions.status[Self.actionKey] { detail = said }
-                fail(
-                    "Couldn't withdraw the earlier request, so no new one was sent. Draft Again to try again.",
-                    detail: detail)
-                return
-            case .send:
-                await run(line, as: generation)
-                return
-            }
+    private enum Sent {
+        case row(String?)
+        case withdrawn
+        case notClosed(detail: String?)
+        case failed(detail: String?)
+    }
+
+    /// Runs on `queue`. It keeps going after Cancel, so a row it makes is closed, not left open.
+    private func create(_ line: String, body: String) async -> Sent {
+        switch requests.startCreate() {
+        case .withdrawn: return .withdrawn
+        case .notClosed: return .notClosed(detail: failedSaying())
+        case .send: break
         }
+        let result = await actions.result(
+            of: .create(
+                destination: Self.drafter, summary: "Draft a role for New Rig: \(line.prefix(80))", body: body,
+                priority: .routine),
+            key: Self.actionKey, success: "Sent the request to the kernel's lead")
+        let made = result.flatMap { RoleAsk.created(from: $0.stdout) }
+        if let late = requests.created(made) {
+            withdraw(late)
+            return .withdrawn
+        }
+        return result == nil ? .failed(detail: failedSaying()) : .row(made)
+    }
+
+    /// OpenRig's words for the last queue operation that failed.
+    private func failedSaying() -> String? {
+        if case .failed(let said)? = actions.status[Self.actionKey] { said } else { nil }
     }
 
     private func stopWaiting() {
@@ -239,7 +243,7 @@ final class NewRoleStore {
         announce(message, urgent: true)
     }
 
-    private func run(_ line: String, as generation: Int) async {
+    private func run(_ line: String) async {
         let fm = FileManager.default
         if let folder { try? fm.removeItem(at: folder) }
         let folder = fm.temporaryDirectory.appending(path: "OpenRig-NewRole-\(UUID().uuidString)")
@@ -278,28 +282,24 @@ final class NewRoleStore {
             let body = RoleDraft.ask(
                 line: line, project: (rig.folder ?? folder).path(percentEncoded: false),
                 folder: folder.path(percentEncoded: false), skills: available)
-            guard
-                let created = await actions.result(
-                    of: .create(
-                        destination: Self.drafter, summary: "Draft a role for New Rig: \(line.prefix(80))", body: body,
-                        priority: .routine),
-                    key: Self.actionKey, success: "Sent the request to the kernel's lead")
-            else {
-                guard requests.isCurrent(generation) else { return }
-                var detail: String?
-                if case .failed(let said)? = actions.status[Self.actionKey] { detail = "rig queue create: \(said)" }
+            let sent = await queue.add { await self.create(line, body: body) }.value
+            if Task.isCancelled { return }
+            let made: String?
+            switch sent {
+            case .withdrawn: return
+            case .notClosed(let detail):
+                fail(
+                    "Couldn't withdraw the earlier request, so no new one was sent. Draft Again to try again.",
+                    detail: detail)
+                return
+            case .failed(let detail):
                 // The footer shows this failure in plain words, not OpenRig's.
                 actions.clear(Self.actionKey)
                 fail(
                     "Couldn't send the request to the kernel's lead. Check the kernel rig is running, then Draft "
-                        + "Again.", detail: detail)
+                        + "Again.", detail: detail.map { "rig queue create: \($0)" })
                 return
-            }
-            let made = RoleAsk.created(from: created.stdout)
-            // Cancel or Draft Again ran while the request was being made and found nothing to withdraw: close it now.
-            guard requests.created(made, for: generation) else {
-                sendCloses()
-                return
+            case .row(let row): made = row
             }
             guard made != nil else {
                 // Without the row's id, Cancel can't withdraw it and a refusal can't show: say so now.
@@ -309,14 +309,14 @@ final class NewRoleStore {
                     detail: "rig queue create didn't return the row's id. The row is in \(Self.drafter)'s queue.")
                 return
             }
-            if let closed = await checkRow(generation) {
-                failClosed(closed, generation)
+            if let closed = await checkRow() {
+                failClosed(closed)
                 return
             }
         }
         let deadline = ContinuousClock.now + Self.patience
         for await _ in wakes {
-            guard requests.isCurrent(generation), !Task.isCancelled else { return }
+            if Task.isCancelled { return }
             if fm.fileExists(atPath: folder.appending(path: RoleDraft.Files.ready).path) {
                 do {
                     let read = try RoleDraft.read(from: folder)
@@ -332,11 +332,11 @@ final class NewRoleStore {
                         "The draft came back incomplete: \(error.message) Draft Again.",
                         detail: folder.path(percentEncoded: false))
                 }
-                requests.answered(for: generation)
+                requests.answered()
                 return
             }
-            if let closed = await checkRow(generation) {
-                failClosed(closed, generation)
+            if let closed = await checkRow() {
+                failClosed(closed)
                 return
             }
             if ContinuousClock.now > deadline {
@@ -349,17 +349,18 @@ final class NewRoleStore {
         }
     }
 
-    private func failClosed(_ resolution: String?, _ generation: Int) {
-        requests.answered(for: generation)
+    private func failClosed(_ resolution: String?) {
+        requests.answered()
         fail(RoleAsk.refusal(resolution))
     }
 
     /// Reads the row's state for the progress line. Returns its resolution (or nil inside) once it closed without
     /// READY; nil while it is open or can't be read.
-    private func checkRow(_ generation: Int) async -> String?? {
+    private func checkRow() async -> String?? {
         guard let rowID = requests.row, let cli = actions.cli,
             let out = try? await cli.run(arguments: ["queue", "show", rowID, "--json"]),
-            requests.isCurrent(generation)
+            // Cancel or Draft Again came meanwhile: this check is for a request no longer followed.
+            !Task.isCancelled
         else { return nil }
         struct Row: Decodable {
             var state: String

@@ -137,11 +137,20 @@ struct NewRolePanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .help(failure.detail ?? "")
             default:
-                Text(
-                    "The kernel's lead reads this request and your project folder. Nothing is saved until you choose "
-                        + "Save."
-                )
-                .font(.caption).foregroundStyle(.secondary)
+                if role.sending {
+                    // Cancel came while the request was being sent: it is withdrawn once the send returns.
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Withdrawing the request…")
+                    }
+                    .font(.callout)
+                } else {
+                    Text(
+                        "The kernel's lead reads this request and your project folder. Nothing is saved until you "
+                            + "choose Save."
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
+                }
             }
         }
     }

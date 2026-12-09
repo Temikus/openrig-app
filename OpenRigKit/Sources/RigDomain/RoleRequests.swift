@@ -1,76 +1,93 @@
-/// New role's requests to the kernel's lead: the one being followed, and the withdrawn ones still to close.
+/// New role's requests to the kernel's lead: the one being followed, and rows still to close.
 ///
-/// Each Draft Again or Cancel starts a new generation. Work for an older generation (a create, a check, a wait) may
-/// still finish, but only the current generation changes what the panel follows. A new request goes out only once
-/// every withdrawn row has closed, so the lead never holds two.
+/// One create is out at a time: Draft Again waits for it. Every create and close goes through one `OneAtATime`, so a
+/// create runs only after every close before it has finished.
 public struct RoleRequests: Sendable, Equatable {
-    public private(set) var generation = 0
-    /// The current generation's open request, once `rig queue create` returned it.
+    /// The open request, once `rig queue create` returned it.
     public private(set) var row: String?
-    /// Withdrawn rows not yet known closed, oldest first.
-    public private(set) var toClose: [String] = []
-    /// The rows of `toClose` whose close is under way.
-    public private(set) var closing: Set<String> = []
+    /// A create is queued or running.
+    public private(set) var creating = false
+    /// Cancel came while creating: the row it makes is closed, not followed.
+    public private(set) var withdrawn = false
+    /// Rows whose close failed. The next Draft Again or Cancel sends their close again.
+    public private(set) var unclosed: [String] = []
 
     public init() {}
 
-    /// What a draft's request should do next.
-    public enum Next: Sendable, Equatable {
-        /// A newer Draft Again or Cancel replaced it: change nothing.
-        case stale
-        /// A withdrawn row is still closing.
-        case wait
-        /// A withdrawn row didn't close; it stays in `toClose` for the next Draft Again or Cancel.
-        case notClosed
-        case send
-    }
-
-    /// Draft Again: withdraws the open request and returns the new request's generation.
-    public mutating func draft() -> Int {
-        withdraw()
-        return generation
-    }
-
-    /// Cancel, or the panel closing: withdraws the open request and ends the current generation.
-    public mutating func withdraw() {
-        if let row { toClose.append(row) }
-        row = nil
-        generation += 1
-    }
-
-    /// The rows to send a close for now: withdrawn, and not already closing. They count as closing from here.
-    public mutating func closesToSend() -> [String] {
-        let rows = toClose.filter { !closing.contains($0) }
-        closing.formUnion(rows)
+    /// Draft Role or Draft Again: the rows to close before the new create, or nil while a create is out.
+    /// `creates` is false when nothing will be sent (a prepared DEBUG draft).
+    public mutating func draft(creates: Bool = true) -> [String]? {
+        guard !creating else { return nil }
+        let rows = takeRows()
+        creating = creates
         return rows
     }
 
-    /// A close finished. A row that didn't close is kept, to send again with the next `closesToSend`.
-    public mutating func closed(_ row: String, ok: Bool) {
-        closing.remove(row)
-        if ok { toClose.removeAll { $0 == row } }
+    /// Cancel, or the panel closing: the rows to close now. A row a running create makes is closed when it returns.
+    public mutating func withdraw() -> [String] {
+        if creating { withdrawn = true }
+        return takeRows()
     }
 
-    public func next(for generation: Int) -> Next {
-        guard generation == self.generation else { return .stale }
-        if !closing.isEmpty { return .wait }
-        return toClose.isEmpty ? .send : .notClosed
+    public enum Turn: Sendable, Equatable {
+        case send
+        /// Cancel came first: send nothing.
+        case withdrawn
+        /// An earlier row didn't close: send nothing, so the lead never holds two.
+        case notClosed
     }
 
-    public func isCurrent(_ generation: Int) -> Bool { generation == self.generation }
+    /// The create's turn came: every close before it has finished.
+    public mutating func startCreate() -> Turn {
+        let turn: Turn = withdrawn ? .withdrawn : unclosed.isEmpty ? .send : .notClosed
+        if turn != .send { finishCreate() }
+        return turn
+    }
 
-    /// `rig queue create` returned `row` for `generation`. True when it is followed; a stale one goes to `toClose`.
-    public mutating func created(_ row: String?, for generation: Int) -> Bool {
-        guard isCurrent(generation) else {
-            if let row { toClose.append(row) }
-            return false
-        }
+    /// The create returned `row` (nil: no row, or no id). Returns the row to close when Cancel came meanwhile.
+    public mutating func created(_ row: String?) -> String? {
+        defer { finishCreate() }
+        if withdrawn { return row }
         self.row = row
-        return true
+        return nil
     }
 
-    /// The current request is answered (a draft came back, or the lead closed it): nothing is left to withdraw.
-    public mutating func answered(for generation: Int) {
-        if isCurrent(generation) { row = nil }
+    public mutating func closed(_ row: String, ok: Bool) {
+        if !ok, !unclosed.contains(row) { unclosed.append(row) }
+    }
+
+    /// The request is answered (a draft came back, or the lead closed it): nothing is left to withdraw.
+    public mutating func answered() { row = nil }
+
+    private mutating func finishCreate() {
+        creating = false
+        withdrawn = false
+    }
+
+    private mutating func takeRows() -> [String] {
+        defer {
+            row = nil
+            unclosed = []
+        }
+        return (row.map { [$0] } ?? []) + unclosed
+    }
+}
+
+/// Runs operations one at a time, in the order they were added. Each starts once the one before it has returned.
+@MainActor
+public final class OneAtATime {
+    private var last: Task<Void, Never>?
+
+    public init() {}
+
+    @discardableResult
+    public func add<T: Sendable>(_ operation: @escaping @MainActor () async -> T) -> Task<T, Never> {
+        let before = last
+        let task = Task { @MainActor in
+            await before?.value
+            return await operation()
+        }
+        last = Task { _ = await task.value }
+        return task
     }
 }
