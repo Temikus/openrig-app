@@ -22,8 +22,8 @@ public struct QuestionAnswers: Sendable, Equatable {
 
     /// One call per open question, in question order: a pick, or the person's own words for that question. Each is
     /// recorded on the row, and the one that completes the set returns them to the asker and closes the decision.
-    /// Words name their question: unnamed, the daemon (0.7.31) files them under the first unanswered question and keeps
-    /// the decision open. Questions the row already records (an earlier, interrupted send) aren't sent again.
+    /// Words name their question: unnamed, the daemon (0.7.28 and later) files them under the first unanswered question
+    /// and keeps the decision open. Questions the row already records (an earlier, interrupted send) aren't sent again.
     public func calls(for item: QItem) -> [AskAnswer] {
         item.openQuestions.compactMap { q in
             if let words = other[q.id] {

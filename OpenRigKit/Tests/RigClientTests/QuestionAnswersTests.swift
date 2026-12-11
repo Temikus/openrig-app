@@ -37,8 +37,8 @@ struct QuestionAnswersTests {
             ])
     }
 
-    /// Each "Other…" answer names its question. Joined in one unnamed call, the daemon filed them all under the first
-    /// question and kept the decision open, so the person had to send again.
+    /// Joined in one unnamed call, the daemon (0.7.28 and later) files them all under the first question and keeps the
+    /// decision open, so the person had to send again.
     @Test func otherWordsNameTheirQuestion() {
         let one = QuestionAnswers(picks: ["builds": "b1"], other: ["review": "  ask design first "])
         #expect(
