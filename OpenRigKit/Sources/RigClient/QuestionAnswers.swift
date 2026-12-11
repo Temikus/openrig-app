@@ -20,24 +20,28 @@ public struct QuestionAnswers: Sendable, Equatable {
         }
     }
 
-    /// Choices first: each is recorded on the row, and the one that completes the set returns them to the asker and
-    /// closes the decision. Any "Other…" words go last in one call; the daemon files them under the first question still
-    /// unanswered, returns everything and closes. Questions the row already records (an earlier, interrupted send)
-    /// aren't sent again.
+    /// One call per open question, in question order: a pick, or the person's own words for that question. Each is
+    /// recorded on the row, and the one that completes the set returns them to the asker and closes the decision.
+    /// Every call names its question. The daemon (0.7.28 and later) would file words with no question named under the
+    /// first unanswered one and keep the decision open. Questions the row already records (an earlier, interrupted send) aren't sent again.
     public func calls(for item: QItem) -> [AskAnswer] {
-        let open = item.openQuestions
-        let choices = open.compactMap { q -> AskAnswer? in
-            guard other[q.id] == nil, let option = picks[q.id] else { return nil }
-            return .choice(question: q.id, option: option)
-        }
-        let words = open.compactMap { q -> String? in
-            guard let text = other[q.id]?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
-                return nil
+        item.openQuestions.compactMap { q in
+            if let words = other[q.id] {
+                let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
+                return text.isEmpty ? nil : .words(question: q.id, text: text)
             }
-            // Several answers in one message: name each question so the asker can tell them apart.
-            return open.filter { other[$0.id] != nil }.count == 1 ? text : "\(q.question) \(text)"
+            return picks[q.id].map { .choice(question: q.id, option: $0) }
         }
-        return choices + (words.isEmpty ? [] : [.words(words.joined(separator: "\n"))])
+    }
+
+    /// Why this daemon can't take the answers, checked before the first call: a refusal after the picks would leave the
+    /// decision half answered. Nil when it can, or when its version is unknown.
+    public func refusal(for item: QItem, by health: DaemonHealth?) -> String? {
+        guard case .tooOld(let version) = health?.compatibility else { return nil }
+        let hasWords = calls(for: item).contains { if case .words = $0 { true } else { false } }
+        guard hasWords else { return nil }
+        return "Nothing was sent: rig \(version) can't take \"Other…\" answers. "
+            + "Update OpenRig to \(DaemonHealth.minimum) or later, then send again."
     }
 
     /// Sends the calls in order and stops at the first failure; what was recorded stays on the row for a retry.

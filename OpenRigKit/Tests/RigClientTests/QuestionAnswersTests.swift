@@ -37,12 +37,33 @@ struct QuestionAnswersTests {
             ])
     }
 
-    @Test func otherWordsGoLastInOneCall() {
+    /// Joined in one unnamed call, the daemon (0.7.28 and later) files them all under the first question and keeps the
+    /// decision open, so the person had to send again.
+    @Test func otherWordsNameTheirQuestion() {
         let one = QuestionAnswers(picks: ["builds": "b1"], other: ["review": "  ask design first "])
-        #expect(one.calls(for: item) == [.choice(question: "builds", option: "b1"), .words("ask design first")])
+        #expect(
+            one.calls(for: item) == [
+                .choice(question: "builds", option: "b1"), .words(question: "review", text: "ask design first"),
+            ])
 
         let two = QuestionAnswers(other: ["builds": "none yet", "review": "you decide"])
-        #expect(two.calls(for: item) == [.words("Which builds start now? none yet\nWho reviews? you decide")])
+        #expect(
+            two.calls(for: item) == [
+                .words(question: "builds", text: "none yet"), .words(question: "review", text: "you decide"),
+            ])
+    }
+
+    @Test func anOldDaemonIsRefusedOnlyWordsAndBeforeAnySend() throws {
+        let words = QuestionAnswers(picks: ["builds": "b1"], other: ["review": "ask design first"])
+        let old = DaemonHealth(status: "ok", semver: "0.7.27")
+        let refusal = try #require(words.refusal(for: item, by: old))
+        #expect(refusal.contains("0.7.27") && refusal.contains("0.7.28"))
+
+        let picks = QuestionAnswers(picks: ["builds": "b1", "review": "sec"])
+        #expect(picks.refusal(for: item, by: old) == nil, "an old daemon still takes picks")
+        #expect(words.refusal(for: item, by: DaemonHealth(status: "ok", semver: "0.7.28")) == nil)
+        #expect(words.refusal(for: item, by: DaemonHealth(status: "ok")) == nil, "version unknown: let it try")
+        #expect(words.refusal(for: item, by: nil) == nil)
     }
 
     @Test func emptyOtherWordsStillMissing() {

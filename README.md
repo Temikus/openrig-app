@@ -15,7 +15,7 @@ It talks to the local `rig` daemon. Reads use the daemon's HTTP API; actions run
 
 - macOS 27 and Xcode 27 or later
 - [`just`](https://github.com/casey/just) and [XcodeGen](https://github.com/yonaskolb/XcodeGen): `brew install just xcodegen`
-- OpenRig 0.7.x with the daemon running (`rig daemon start`)
+- OpenRig 0.7.28 or a later 0.7.x with the daemon running (`rig daemon start`)
 
 ## Usage
 

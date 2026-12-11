@@ -155,6 +155,7 @@ struct ForYouPanel: View {
 
     private func sendAnswers() async {
         let answers = draft.answers
+        guard actions.canSend(answers, on: item, key: key) else { return }
         let calls = answers.calls(for: item)
         var sentCount = 0
         let done = await answers.run(on: item) { call in

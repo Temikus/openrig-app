@@ -4,8 +4,8 @@ import RigModel
 /// One answer to a decision's questions.
 public enum AskAnswer: Sendable, Equatable {
     case choice(question: String, option: String)
-    /// The person's own words, recorded under the first question still unanswered.
-    case words(String)
+    /// The person's own words for one question.
+    case words(question: String, text: String)
 }
 
 public enum DaemonError: Error, Sendable, Equatable {
@@ -145,7 +145,8 @@ public struct DaemonHTTP: Sendable {
         case .choice(let question, let option):
             body["questionId"] = question
             body["optionId"] = option
-        case .words(let text):
+        case .words(let question, let text):
+            body["questionId"] = question
             body["decision"] = text
         }
         let path = "/api/mission-control/action"

@@ -839,6 +839,14 @@ struct StatusBanners: View {
                     Button("Retry") { Task { await store.refreshNow() } }
                 }
             }
+            if case .running(let health) = store.daemon, case .tooOld(let version) = health.compatibility {
+                banner(tint: .orange, symbol: "exclamationmark.triangle") {
+                    Text(
+                        "Daemon \(version) is too old. Update OpenRig to \(DaemonHealth.minimum) or later; until then, some actions may fail."
+                    )
+                    Spacer()
+                }
+            }
             if case .running(let health) = store.daemon, case .untested(let version) = health.compatibility {
                 banner(tint: .orange, symbol: "exclamationmark.triangle") {
                     Text(

@@ -134,14 +134,19 @@ func fixture<T: Decodable>(_ name: String, as type: T.Type = T.self) throws -> T
 }
 
 @Suite struct VersionGateTests {
-    @Test(arguments: ["0.7.11", "0.7.0", "0.7.99-beta.1"])
+    @Test(arguments: ["0.7.28", "0.7.28-beta.1", "0.7.31", "0.7.99-beta.1"])
     func tested(semver: String) {
         #expect(DaemonHealth(status: "ok", semver: semver).compatibility == .tested)
     }
 
-    @Test(arguments: ["0.8.0", "0.6.9", "1.0.0"])
+    @Test(arguments: ["0.8.0", "1.0.0"])
     func untested(semver: String) {
         #expect(DaemonHealth(status: "ok", semver: semver).compatibility == .untested(semver))
+    }
+
+    @Test(arguments: ["0.7.27", "0.7.9", "0.7.0", "0.6.99"])
+    func tooOld(semver: String) {
+        #expect(DaemonHealth(status: "ok", semver: semver).compatibility == .tooOld(semver))
     }
 
     @Test func missingOrGarbledVersionIsUnknown() {

@@ -144,6 +144,37 @@ import Testing
     }
 }
 
+@Suite struct DaemonHTTPAnswerTests {
+    /// The body of the one request `answer` sends.
+    func body(of answer: AskAnswer) async throws -> [String: String] {
+        let script = Script([.status(200, Data("{}".utf8))])
+        let http = DaemonHTTP(baseURL: script.baseURL, session: script.session)
+        try await http.answer(qitem: "qitem-1", answer, as: "sam@external")
+        let sent = try #require(script.requests.first)
+        #expect(sent.method == "POST")
+        #expect(sent.path == "/api/mission-control/action")
+        return try JSONDecoder().decode([String: String].self, from: try #require(sent.body))
+    }
+
+    @Test func wordsNameTheirQuestionAndNoOption() async throws {
+        let sent = try await body(of: .words(question: "review", text: "ask design first"))
+        #expect(
+            sent == [
+                "verb": "answer", "qitemId": "qitem-1", "actorSession": "sam@external", "questionId": "review",
+                "decision": "ask design first",
+            ])
+    }
+
+    @Test func aChoiceNamesItsQuestionAndOption() async throws {
+        let sent = try await body(of: .choice(question: "builds", option: "both"))
+        #expect(
+            sent == [
+                "verb": "answer", "qitemId": "qitem-1", "actorSession": "sam@external", "questionId": "builds",
+                "optionId": "both",
+            ])
+    }
+}
+
 /// Records the URL of the last request to each *.query.test host and answers the host's body in `bodies`, or `[]`.
 /// A host starting with `fail.` fails with no response.
 final class QueryProtocol: URLProtocol, @unchecked Sendable {

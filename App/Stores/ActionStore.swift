@@ -17,6 +17,8 @@ final class ActionStore {
     private(set) var cli: RigCLI?
     /// For the one write the CLI can't make: answering a decision's questions.
     var http: DaemonHTTP?
+    /// The daemon's last health read, for its version.
+    var health: DaemonHealth?
     /// Who the app acts as, for the CLI and the HTTP answer alike.
     private(set) var actor = Human.session
     private(set) var status: [String: Status] = [:] {
@@ -62,6 +64,13 @@ final class ActionStore {
     func act(as session: String) {
         actor = session
         cli?.actor = session
+    }
+
+    /// Whether the daemon can take `answers`. When it can't, says why under `key`.
+    func canSend(_ answers: QuestionAnswers, on item: QItem, key: String) -> Bool {
+        guard let refusal = answers.refusal(for: item, by: health) else { return true }
+        fail(refusal, key: key)
+        return false
     }
 
     /// Records one answer on a decision through the daemon's HTTP API, under `key` like `perform`.
