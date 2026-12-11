@@ -37,12 +37,20 @@ struct QuestionAnswersTests {
             ])
     }
 
-    @Test func otherWordsGoLastInOneCall() {
+    /// Each "Other…" answer names its question. Joined in one unnamed call, the daemon filed them all under the first
+    /// question and kept the decision open, so the person had to send again.
+    @Test func otherWordsNameTheirQuestion() {
         let one = QuestionAnswers(picks: ["builds": "b1"], other: ["review": "  ask design first "])
-        #expect(one.calls(for: item) == [.choice(question: "builds", option: "b1"), .words("ask design first")])
+        #expect(
+            one.calls(for: item) == [
+                .choice(question: "builds", option: "b1"), .words(question: "review", text: "ask design first"),
+            ])
 
         let two = QuestionAnswers(other: ["builds": "none yet", "review": "you decide"])
-        #expect(two.calls(for: item) == [.words("Which builds start now? none yet\nWho reviews? you decide")])
+        #expect(
+            two.calls(for: item) == [
+                .words(question: "builds", text: "none yet"), .words(question: "review", text: "you decide"),
+            ])
     }
 
     @Test func emptyOtherWordsStillMissing() {
