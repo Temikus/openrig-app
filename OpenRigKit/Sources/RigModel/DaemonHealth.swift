@@ -65,17 +65,29 @@ public struct DaemonHealth: Decodable, Sendable, Equatable {
 public enum DaemonCompatibility: Equatable, Sendable {
     case tested
     case untested(String)
+    /// Below `DaemonHealth.minimum`.
+    case tooOld(String)
     case unknown
 }
 
 extension DaemonHealth {
-    /// Tested against rig 0.7.x. Other minor versions may have changed the internal API.
+    /// Tested against rig 0.7.x. Later minor versions may have changed the internal API.
     public static let testedMinor = (major: 0, minor: 7)
+    /// The oldest daemon the app works with: earlier ones refuse typed words that name their question.
+    public static let minimum = "0.7.28"
 
     public var compatibility: DaemonCompatibility {
         guard let semver else { return .unknown }
-        let parts = semver.split(separator: ".").prefix(2).map { Int($0) }
-        guard parts.count == 2, let major = parts[0], let minor = parts[1] else { return .unknown }
-        return (major, minor) == Self.testedMinor ? .tested : .untested(semver)
+        guard let version = Self.numbers(semver), let minimum = Self.numbers(Self.minimum) else { return .unknown }
+        if version < minimum { return .tooOld(semver) }
+        return (version.0, version.1) == Self.testedMinor ? .tested : .untested(semver)
+    }
+
+    /// Major, minor and patch. A pre-release counts as its release: "0.7.28-beta.1" is 0.7.28.
+    private static func numbers(_ semver: String) -> (Int, Int, Int)? {
+        let release = semver.prefix { $0 != "-" && $0 != "+" }
+        let parts = release.split(separator: ".").map { Int($0) }
+        guard parts.count == 3, let major = parts[0], let minor = parts[1], let patch = parts[2] else { return nil }
+        return (major, minor, patch)
     }
 }

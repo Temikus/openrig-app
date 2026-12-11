@@ -53,6 +53,19 @@ struct QuestionAnswersTests {
             ])
     }
 
+    @Test func anOldDaemonIsRefusedOnlyWordsAndBeforeAnySend() throws {
+        let words = QuestionAnswers(picks: ["builds": "b1"], other: ["review": "ask design first"])
+        let old = DaemonHealth(status: "ok", semver: "0.7.27")
+        let refusal = try #require(words.refusal(for: item, by: old))
+        #expect(refusal.contains("0.7.27") && refusal.contains("0.7.28"))
+
+        let picks = QuestionAnswers(picks: ["builds": "b1", "review": "sec"])
+        #expect(picks.refusal(for: item, by: old) == nil, "an old daemon still takes picks")
+        #expect(words.refusal(for: item, by: DaemonHealth(status: "ok", semver: "0.7.28")) == nil)
+        #expect(words.refusal(for: item, by: DaemonHealth(status: "ok")) == nil, "version unknown: let it try")
+        #expect(words.refusal(for: item, by: nil) == nil)
+    }
+
     @Test func emptyOtherWordsStillMissing() {
         let answers = QuestionAnswers(picks: ["builds": "both", "review": "sec"], other: ["review": " "])
         #expect(answers.missing(in: item).map(\.id) == ["review"], "Other was chosen but nothing written")

@@ -341,7 +341,7 @@ Deviations and discoveries, by milestone. Each line is something the plan above 
 
 ### M6
 - **Daemon down**: the last data stays on screen, dimmed, under a banner ("Daemon stopped. Showing data from 4:43 pm, read-only.") with Start daemon (`rig daemon start`) and Retry; the sidebar footer has the same Start button. Writes are refused while offline, and their buttons disable. Verified by pointing the app at a local proxy (`OPENRIG_URL`) and stopping and restarting the proxy; the real daemon was never stopped.
-- **Version gate**: rig 0.7.x is tested; any other minor version shows an "untested" banner (`DaemonHealth.compatibility`, tested).
+- **Version gate**: rig 0.7.28 and later 0.7.x are tested; a later minor version shows an "untested" banner, and anything below 0.7.28 a "too old" one (`DaemonHealth.compatibility`, tested). 0.7.27 refuses words that name a question, so Send answers stops before sending anything when there's an "Other…" answer for it (`QuestionAnswers.refusal`, tested).
 - **Reduce Transparency**: the floating legend uses an opaque surface instead of glass.
 - **Narrow windows (to the 820 pt minimum)** exposed two layout feedback loops that crashed AppKit: the canvas refit when scroll bars appeared or disappeared (now ignores changes under 20 pt and fits with a 4% margin), and the board's fixed-size filter row setting the detail column's minimum width (now scrolls). Both were reproduced and verified with scripted resizes across all three views.
 - At the minimum width the toolbar moves Needs you, Queue task and the inspector button into its overflow menu. `.visibilityPriority` (macOS 27) could keep Needs you visible. (Fixed after M6; see below.)

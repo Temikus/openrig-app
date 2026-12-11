@@ -654,6 +654,7 @@ final class AppStore {
             let health = try await client.health()
             if case .unreachable = daemon { announce("Daemon reconnected") }
             daemon = .running(health)
+            actions.health = health
             actions.offline = false
         } catch {
             actions.offline = true

@@ -83,14 +83,19 @@ struct ConnectionSettings: View {
     }
 
     private func connectedTitle(_ health: DaemonHealth) -> String {
-        if case .untested(let version) = health.compatibility { return "Connected to rig \(version)" }
-        return "Connected"
+        switch health.compatibility {
+        case .untested(let version), .tooOld(let version): "Connected to rig \(version)"
+        case .tested, .unknown: "Connected"
+        }
     }
 
     private func connectedCaption(_ health: DaemonHealth) -> String {
         if case .untested = health.compatibility {
             let tested = DaemonHealth.testedMinor
             return "Untested. Built against \(tested.major).\(tested.minor).x, so some views may be wrong."
+        }
+        if case .tooOld = health.compatibility {
+            return "Too old. Update OpenRig to \(DaemonHealth.minimum) or later."
         }
         let stream = store.isLive ? "event stream live" : "polling"
         let rigs = store.rigs.count == 1 ? "1 rig" : "\(store.rigs.count) rigs"

@@ -22,8 +22,8 @@ public struct QuestionAnswers: Sendable, Equatable {
 
     /// One call per open question, in question order: a pick, or the person's own words for that question. Each is
     /// recorded on the row, and the one that completes the set returns them to the asker and closes the decision.
-    /// Words name their question: unnamed, the daemon (0.7.28 and later) files them under the first unanswered question
-    /// and keeps the decision open. Questions the row already records (an earlier, interrupted send) aren't sent again.
+    /// Every call names its question. The daemon (0.7.28 and later) would file words with no question named under the
+    /// first unanswered one and keep the decision open. Questions the row already records (an earlier, interrupted send) aren't sent again.
     public func calls(for item: QItem) -> [AskAnswer] {
         item.openQuestions.compactMap { q in
             if let words = other[q.id] {
@@ -32,6 +32,16 @@ public struct QuestionAnswers: Sendable, Equatable {
             }
             return picks[q.id].map { .choice(question: q.id, option: $0) }
         }
+    }
+
+    /// Why this daemon can't take the answers, checked before the first call: a refusal after the picks would leave the
+    /// decision half answered. Nil when it can, or when its version is unknown.
+    public func refusal(for item: QItem, by health: DaemonHealth?) -> String? {
+        guard case .tooOld(let version) = health?.compatibility else { return nil }
+        let hasWords = calls(for: item).contains { if case .words = $0 { true } else { false } }
+        guard hasWords else { return nil }
+        return "Nothing was sent: rig \(version) can't take \"Other…\" answers. "
+            + "Update OpenRig to \(DaemonHealth.minimum) or later, then send again."
     }
 
     /// Sends the calls in order and stops at the first failure; what was recorded stays on the row for a retry.
