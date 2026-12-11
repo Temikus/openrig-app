@@ -2,6 +2,7 @@ import RigClient
 import RigDomain
 import RigModel
 import SwiftUI
+import os
 
 struct ContentView: View {
     @Environment(AppStore.self) private var store
@@ -40,7 +41,7 @@ struct ContentView: View {
             } action: {
                 measured.sidebarWidth = $0
                 paneMeasured()
-                debugWidths("sidebar \($0)")
+                logWidths("sidebar \($0)")
             }
             // Hazard: keep this after `onGeometryChange`, as with the inspector's. Before it, the sidebar
             // never got these limits and could be dragged down to 140 pt.
@@ -60,7 +61,7 @@ struct ContentView: View {
                     // back and forth over the threshold swapped them every time. It widens when the drag ends.
                     if fit != fits, !(measured.liveResize && fits < fit) { fit = fits }
                     updateInspector()
-                    debugWidths("detail \(width)")
+                    logWidths("detail \(width)")
                 }
                 .toolbar { detailToolbar }
         }
@@ -74,7 +75,7 @@ struct ContentView: View {
                 } action: {
                     measured.inspectorWidth = $0
                     paneMeasured()
-                    debugWidths("inspector \($0)")
+                    logWidths("inspector \($0)")
                 }
                 // Hazard: keep this after `onGeometryChange`. Before it, the inspector never got these limits,
                 // stayed 270 pt wide, and a drag on its divider could only snap it shut or open.
@@ -280,15 +281,18 @@ struct ContentView: View {
         if minimumWidth != width { minimumWidth = width }
     }
 
-    /// OPENRIG_DEBUG_WIDTHS=<file>: one line per width measurement, to find a resize feedback loop.
-    private func debugWidths(_ change: String) {
+    /// One line per width measurement to AppLog.layout, to find a resize feedback loop.
+    /// OPENRIG_DEBUG_WIDTHS=<file> also writes it to a file (Debug builds).
+    private func logWidths(_ change: String) {
+        let w = { (v: CGFloat?) in v.map { "\(Int($0))" } ?? "-" }
+        let state =
+            "[\(change)] sidebar \(Int(measured.sidebarWidth))"
+            + " detail \(w(detailWidth)) inspector \(Int(measured.inspectorWidth)) \(showsInspector)"
+            + " min \(Int(minimumWidth)) max \(Int(inspectorMax)) fit \(fit)"
+        AppLog.layout.info("\(state, privacy: .public)")
         #if DEBUG
             guard let path = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_WIDTHS"] else { return }
-            let w = { (v: CGFloat?) in v.map { "\(Int($0))" } ?? "-" }
-            let line =
-                "\(Date.now.timeIntervalSince1970) [\(change)] sidebar \(Int(measured.sidebarWidth))"
-                + " detail \(w(detailWidth)) inspector \(Int(measured.inspectorWidth)) \(showsInspector)"
-                + " min \(Int(minimumWidth)) max \(Int(inspectorMax)) fit \(fit)\n"
+            let line = "\(Date.now.timeIntervalSince1970) \(state)\n"
             if let handle = FileHandle(forWritingAtPath: path) {
                 _ = try? handle.seekToEnd()
                 try? handle.write(contentsOf: Data(line.utf8))
@@ -669,12 +673,18 @@ struct RigDetail: View {
                 // dimmed: dimming took its text below 3:1; its banner and stopped seats say it isn't live.
                 .opacity(store.isUp ? 1 : 0.55)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    // A wrapping banner's minimum width varies with its height. Left in, it feeds the split view's
-                    // minimum size and the stopped rig's canvas re-lays out until AppKit aborts.
-                    StatusBanners(rig: rig, summary: summary).frame(minWidth: 0)
+                    BannerSlot { StatusBanners(rig: rig, summary: summary) }
+                        .onGeometryChange(for: CGSize.self) {
+                            $0.size
+                        } action: {
+                            AppLog.layout.info("banners \(Int($0.width))x\(Int($0.height))")
+                        }
                 }
                 .navigationTitle(summary.name)
                 .navigationSubtitle(subtitle(rig, summary))
+                .onChange(of: subtitle(rig, summary), initial: true) {
+                    AppLog.layout.info("subtitle \($1, privacy: .public)")
+                }
                 .toolbar(removing: showsTitle ? nil : .title)
             } else if case .unreachable(let reason, _) = store.daemon {
                 // Named for what can fix it: start a local daemon, or check the address someone set.
@@ -762,6 +772,31 @@ struct InspectorPanel: View {
         ContentUnavailableView(
             "No selection", systemImage: "cursorarrow.click",
             description: Text(store.viewMode == .queue ? "Select a qitem." : "Select a seat."))
+    }
+}
+
+/// Lays the banners out only at the width the detail column offers, and reports no minimum or ideal size.
+///
+/// Hazard: wrapped text is tallest at its narrowest. Asked for its minimum, a failed start's 400 characters of CLI
+/// output measured thousands of points tall at zero width; that fed the split view's minimum size, and AppKit
+/// aborted the layout loop. A `.frame` passes the text's own size through when asked for a minimum.
+struct BannerSlot<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View { OfferedWidthLayout { content } }
+}
+
+private struct OfferedWidthLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let width = proposal.width, width > 0, width.isFinite else { return .zero }
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews {
+            subview.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+        }
     }
 }
 

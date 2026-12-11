@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import RigClient
 import RigModel
+import os
 
 /// Runs `rig` commands for the UI and keeps each control's last outcome, shown next to that control.
 /// Results reach the views through the event stream; nothing here refreshes state by hand.
@@ -23,9 +24,13 @@ final class ActionStore {
         didSet {
             for (key, value) in status where oldValue[key] != value {
                 switch value {
-                case .succeeded(let message): announce(message)
-                case .failed(let message): announce("Failed: \(message)", urgent: true)
-                case .running: break
+                case .succeeded(let message):
+                    AppLog.action(key, "succeeded:", message)
+                    announce(message)
+                case .failed(let message):
+                    AppLog.action(key, "failed:", message, level: .error)
+                    announce("Failed: \(message)", urgent: true)
+                case .running: AppLog.action(key, "running")
                 }
             }
         }

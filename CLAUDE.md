@@ -84,7 +84,17 @@ Real pointer, keyboard and focus behaviour: typing into a tile (Type mode), Tab 
 
 ## Diagnosing a crash or a spin
 
-- Read the exception text first. The crash report leaves it out; the system log keeps it, with AppKit's layout-pass trace: `/usr/bin/log show --start "<time>" --end "<time>" --predicate 'process == "OpenRig"'`. Use the full path: `log` is a zsh builtin.
-- Compare the log's stack with a known bug's before calling them the same.
-- A background copy never drives the Touch Bar, so it survives layout loops that abort the person's copy. Watch its CPU (`ps -o %cpu= -p "$PID"`) and take a `sample "$PID" 3` while it is high.
-- Resize without the pointer: `osascript -e "$P to set size of window 1 to {900, 600}"`. `OPENRIG_DEBUG_WIDTHS=<file>` traces the pane widths.
+Read the logs before reproducing anything. Every build, the person's included, writes what a layout loop needs to the unified log, so the trail is usually there already.
+
+1. **The exception.** The crash report leaves its text out; the system log keeps it, with AppKit's layout-pass trace: `/usr/bin/log show --start "<time>" --end "<time>" --predicate 'process == "OpenRig"'`. Use the full path: `log` is a zsh builtin. Compare the stack with a known bug's before calling them the same.
+2. **The app's own log** (`AppLog`, `App/Shell/AppLog.swift`), soon after the crash, as info lines are not kept long:
+   `/usr/bin/log show --start "<time>" --info --style compact --predicate 'subsystem == "dev.openrig.app"'`. Add `AND processID == <pid>` for one copy.
+   - `layout` `[detail 920.0] sidebar 200 detail 920 inspector 320 true min 860 max 780 fit regular`: one line per pane-width change, with the window's minimum width (`min`), the inspector's maximum (`max`) and the toolbar fit.
+   - `layout` `banners 920x86`: the status-banner strip above the current view.
+   - `layout` `subtitle …`: the toolbar subtitle.
+   - `actions` `<key> running`, `succeeded: …`, `failed: …`: each `rig` command the app ran. The text reads `<private>` in Release builds; a Debug build shows it.
+3. **Read the loop.** A layout loop is a short cycle of widths repeating every few frames (920 → 1040 → 1360 → 920). Panes that add up to more than the window mean something inside the growing pane asks for more room than the split view gives it. A view whose size changes on each turn of the cycle (`banners 1040x86`, then `720x112`) is the one feeding it. The last non-width line before the first cycle is the trigger: a command's result, a subtitle, a banner appearing.
+4. **Known cause.** Wrapping text in the detail column, or in its `safeAreaInset`, can set the split view's minimum size; `BannerSlot` (`ContentView.swift`) says how, and is the fix. When you add a view whose size can change with the window, log its size to `AppLog.layout`.
+5. **Reproduce only if the log doesn't name the trigger,** in your own copy (above), driving it through accessibility, e.g. `osascript -e "$P to perform action \"AXPress\" of (first button of toolbar 1 of window 1 whose description is \"Start Rig\")"`. Starting or stopping the person's rigs needs their go-ahead first.
+   - A background copy never drives the Touch Bar, so it survives some loops that abort the person's copy, but not all: a failed start's banner aborted one. Watch its CPU (`ps -o %cpu= -p "$PID"`) and take a `sample "$PID" 3` while it is high.
+   - Resize without the pointer: `osascript -e "$P to set size of window 1 to {900, 600}"`. `OPENRIG_DEBUG_WIDTHS=<file>` also writes the width lines to a file in Debug builds.
