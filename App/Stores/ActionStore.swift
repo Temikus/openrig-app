@@ -69,7 +69,7 @@ final class ActionStore {
     /// Whether the daemon can take `answers`. When it can't, says why under `key`.
     func canSend(_ answers: QuestionAnswers, on item: QItem, key: String) -> Bool {
         guard let refusal = answers.refusal(for: item, by: health) else { return true }
-        status[key] = .failed(refusal)
+        fail(refusal, key: key)
         return false
     }
 
