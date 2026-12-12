@@ -26,6 +26,10 @@ struct PromptView: View {
 
     /// The rig, from the seat or the list row; kept once the prompt leaves the list.
     @State private var rig: String?
+    /// A reference, so an answer still sending can see the screen closed.
+    @State private var onScreen = OnScreen()
+
+    final class OnScreen { var value = true }
 
     init(session: String, rig: String? = nil) {
         self.session = session
@@ -65,7 +69,11 @@ struct PromptView: View {
             if let item = model.needsYouList?.prompts.first(where: { $0.session == session }) { rig = item.rig }
         }
         // Unpaired closes this screen, so the note stays for the Unpaired screen.
-        .onDisappear { if model.status?.closesOpenScreens != true { model.forgetUnconfirmedAnswer(seat: seat) } }
+        .onAppear { onScreen.value = true }
+        .onDisappear {
+            onScreen.value = false
+            if model.status?.closesOpenScreens != true { model.forgetUnconfirmedAnswer(seat: seat) }
+        }
         .sheet(isPresented: $declining) {
             DeclineSheet(seat: seat) { reason in
                 declining = false
@@ -315,6 +323,7 @@ struct PromptView: View {
         guard let prompt = shown, let desk = model.desk, !sending else { return }
         // Held here: an unpair can close this screen before the answer returns.
         let model = model
+        let onScreen = onScreen
         sending = true
         let result: Result<Void, RelayDeskError>
         do throws(RelayDeskError) {
@@ -330,7 +339,10 @@ struct PromptView: View {
         answeredAt = .now
         let next = PromptOutcome(action, result)
         outcome = next
-        if next == .lostReply { model.noteUnconfirmedAnswer(seat: prompt.seat, through: desk) }
+        // Skipped once the person left this screen: nothing would clear the note.
+        if next == .lostReply, onScreen.value || model.status?.closesOpenScreens == true {
+            model.noteUnconfirmedAnswer(seat: prompt.seat, through: desk)
+        }
         if !next.keepsButtons { await model.refresh() }
     }
 
