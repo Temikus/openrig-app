@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Mac satellite setup (Amp's cloud Mac): build tools and a running OpenRig daemon on 127.0.0.1:7433.
+# Amp runs `.agents/setup` only on the Linux orb; run this yourself after `mac_sidecar start`. Safe to run again.
+set -euo pipefail
+
+for tool in just xcodegen tmux; do
+    brew list "$tool" >/dev/null 2>&1 || brew install -q "$tool"
+done
+
+# No Homebrew formula. npm 11 skips the package's postinstall ABI check without --allow-scripts.
+command -v rig >/dev/null 2>&1 || npm install -g --allow-scripts=@openrig/cli '@openrig/cli@^0.7.28'
+rig --version
+
+# `status` exits 0 when stopped and `start` exits 1 when already running, so read the text.
+rig daemon status | grep -q '^Daemon running' || rig daemon start
+curl -fsS -o /dev/null http://127.0.0.1:7433/healthz
+echo "Daemon running on http://127.0.0.1:7433"
