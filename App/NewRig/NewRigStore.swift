@@ -494,6 +494,13 @@ final class NewRigStore {
     private(set) var harnesses: [CommunityHarness] = []
     /// The folder the daemon reads presets from, for the Runtime field's help.
     private(set) var harnessFolder: String?
+    /// How each usable preset takes startup files, from its file.
+    private var deliveries: [String: StartupDelivery] = [:]
+
+    /// How a seat's runtime takes startup files. A community harness whose preset wasn't read is `unknown`.
+    func delivery(for runtime: String) -> StartupDelivery {
+        Runtime.isCommunity(runtime) ? deliveries[runtime] ?? .unknown : .builtIn
+    }
 
     /// Reads each usable preset's file for what OpenRig passes it: the daemon's list leaves that out.
     func loadHarnesses() async {
@@ -503,13 +510,15 @@ final class NewRigStore {
             .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         // A preset removed or broken since the last read keeps no model list.
         for runtime in choices.keys where Runtime.isCommunity(runtime) { choices[runtime] = nil }
+        deliveries = [:]
         for harness in harnesses where harness.usable {
             // A remote daemon's path names its own file: without it, Model and Effort stay off.
-            let yaml =
-                daemonIsLocal ? (try? String(contentsOf: URL(filePath: harness.path), encoding: .utf8)) ?? "" : ""
-            choices[harness.name] = ModelChoices.preset(yaml: yaml)
+            let yaml = daemonIsLocal ? try? String(contentsOf: URL(filePath: harness.path), encoding: .utf8) : nil
+            choices[harness.name] = ModelChoices.preset(yaml: yaml ?? "")
+            deliveries[harness.name] = StartupDelivery.preset(yaml: yaml)
         }
         scanHarnesses()
+        refreshGuidance()
     }
 
     /// The daemon runs on this Mac, so the preset paths it names are files here.
@@ -703,7 +712,7 @@ final class NewRigStore {
         let key = [seat.id, seat.runtime, seat.agentRef ?? "", seat.profile ?? "", folder?.path ?? ""]
             .joined(separator: "\u{0}")
         guard force || key != detailReads?.key else { return }
-        let guidance = draft.guidance(for: seat, project: folder, assets: assets)
+        let guidance = draft.guidance(for: seat, project: folder, assets: assets, delivery: delivery(for: seat.runtime))
         detailReads = DetailReads(
             key: key, guidance: guidance, roleSkills: draft.roleSkills(seat), summaries: draft.roleSkillSummaries(seat),
             choices: draft.skillChoices(for: seat, project: folder, catalog: openRigHome.appending(path: "skills")),
@@ -714,7 +723,7 @@ final class NewRigStore {
     /// enough for each return to the app.
     func refreshGuidance() {
         guard detailReads != nil, let id = detailSeat, let seat = seat(id), let draft else { return }
-        let guidance = draft.guidance(for: seat, project: folder, assets: assets)
+        let guidance = draft.guidance(for: seat, project: folder, assets: assets, delivery: delivery(for: seat.runtime))
         detailReads?.guidance = guidance
         detailReads?.previews = Self.previews(guidance)
     }

@@ -131,6 +131,42 @@ import Yams
         #expect(layers[2].files.map(\.delivery) == [.merged(into: "AGENTS.md")])
     }
 
+    /// A community harness gets no merges or skills; text files go into its first message, after the first only with
+    /// `first_input`. A pi-rpc preset runs through Pi's adapter, as a built-in runtime.
+    @Test func aCommunitySeatSaysWhatReachesIt() throws {
+        var draft = try draft()
+        draft.seats[0].runtime = "agy"
+        let build = draft.seats[0]
+        func deliveries(_ delivery: StartupDelivery) -> [GuidanceLayer.Kind: [GuidanceFile.Delivery]] {
+            let layers = draft.guidance(for: build, project: project, assets: assets, delivery: delivery)
+            return Dictionary(uniqueKeysWithValues: layers.map { ($0.kind, $0.files.map(\.delivery)) })
+        }
+        let all = deliveries(.firstInput)
+        #expect(all[.role] == [.firstMessage])
+        #expect(all[.culture] == [.notPlaced, .notPlaced])
+        #expect(all[.pod] == [.notPlaced], "an auto Markdown file is a merge")
+        #expect(all[.seat] == [.firstMessage])
+        #expect(all[.notes] == [.firstMessage])
+        #expect(all[.openRig] == Array(repeating: .notPlaced, count: 4), "OpenRig's start files are merges")
+
+        let first = deliveries(.firstFileOnly)
+        #expect(first[.role] == [.firstMessage])
+        #expect(first[.seat] == [.notDelivered])
+        #expect(first[.notes] == [.notDelivered])
+        #expect(deliveries(.unknown)[.notes] == [.firstMessageIfAllowed])
+
+        let layers = draft.guidance(for: build, project: project, assets: assets, delivery: .firstFileOnly)
+        let projectLayer = try #require(layers.first)
+        #expect(projectLayer.missing?.contains("doesn't create one") == true)
+        #expect(layers.allSatisfy { !"\($0.detail ?? "") \($0.missing ?? "")".contains("added to") })
+        #expect(layers.first { $0.kind == .notes }?.detail?.hasPrefix("Not delivered") == true)
+
+        #expect(StartupDelivery.preset(yaml: "name: agy\ncommand: agy\nfirst_input: true\n") == .firstInput)
+        #expect(StartupDelivery.preset(yaml: "name: agy\ncommand: agy\n") == .firstFileOnly)
+        #expect(StartupDelivery.preset(yaml: "name: omo\ncommand: omo\nprotocol: pi-rpc\n") == .builtIn)
+        #expect(StartupDelivery.preset(yaml: nil) == .unknown)
+    }
+
     @Test func autoDeliveryIsResolvedAsOpenRigDoes() {
         #expect(RigDraft.delivery("auto", path: "guidance/role.md", orientation: nil, into: "C") == .sent)
         #expect(RigDraft.delivery("auto", path: "x/notes.md", orientation: "role", into: "C") == .sent)

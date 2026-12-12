@@ -15,7 +15,8 @@ struct SeatDetail: View {
 
     var body: some View {
         let role = model.roles[seat.id] ?? "role"
-        let community = Runtime.isCommunity(seat.runtime)
+        // A pi-rpc preset runs through Pi's adapter, so it gets the built-in delivery.
+        let community = model.delivery(for: seat.runtime) != .builtIn
         let wide = width >= Self.sideBySide
         // One layout for both arrangements, so open layers, the skill list and the notes' focus survive a resize.
         let layout =
@@ -439,8 +440,11 @@ private struct SeatSkills: View {
                     focused: { if model.filterFocused != $0 { model.filterFocused = $0 } })
             }
             Text(
-                "Role skills come with every \(role) seat. Skills you add go to \(seat.member) only, installed when "
-                    + "it starts. OpenRig installs a skill's SKILL.md, not the other files in its folder."
+                model.delivery(for: seat.runtime) != .builtIn
+                    ? "OpenRig doesn't install skills for \(seat.runtime). Skills you add are kept in the rig's spec "
+                        + "for \(seat.member), and installed if you switch it to one of OpenRig's own runtimes."
+                    : "Role skills come with every \(role) seat. Skills you add go to \(seat.member) only, installed "
+                        + "when it starts. OpenRig installs a skill's SKILL.md, not the other files in its folder."
             )
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
