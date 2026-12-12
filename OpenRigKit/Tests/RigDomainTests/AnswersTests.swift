@@ -100,6 +100,7 @@ import Testing
         let pending = try request()
         #expect(pending.replies.map(\.caption) == ["Typed reply, for: “Question two?”"])
         #expect(pending.answered.map(\.question.id) == ["reach"])
+        #expect(try request { $0.replacingOccurrences(of: #""state": "pending","#, with: "") } == pending)
 
         let past = try request { $0.replacingOccurrences(of: #""state": "pending""#, with: #""state": "in-progress""#) }
         #expect(past.replies.map(\.caption) == ["Typed reply, for: “Question two?” and “Question three?”"])
