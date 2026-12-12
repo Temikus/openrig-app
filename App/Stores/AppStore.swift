@@ -85,7 +85,8 @@ final class AppStore {
     /// on the poll, and on events about such a row.
     private var rowsForMe: [QItem] = []
     private let rowsForMeRefresh = GatedRefresh()
-    /// Read for `rowsForMe`: one read per address, including `<id>@<rig>` for every rig.
+    /// Read for `rowsForMe`: one read per address, including `<id>@<rig>` for every rig. Rows to any other address
+    /// `Human.isYou` matches come from the every-rig reads (`blockedRows`, `activeRows`), which a busy daemon cuts short.
     private var addresses: [String] { Human.addresses(of: me, rigs: rigs.map(\.name)) }
     /// Whether each view shows the inspector, remembered across switches. Terminals starts without it, since
     /// its tiles carry each seat's state.
@@ -690,9 +691,11 @@ final class AppStore {
     private func refreshRowsForMe() async {
         let addresses = addresses
         let client = client
+        let me = me
         let found = await withTaskGroup(of: [QItem]?.self) { group in
             for address in addresses { group.addTask { try? await client.openRows(to: address) } }
             group.addTask { try? await client.blockedRows() }
+            group.addTask { try? await client.activeRows().filter { Human.isYou($0.destination, me: me) } }
             var all: [[QItem]?] = []
             for await rows in group { all.append(rows) }
             return all

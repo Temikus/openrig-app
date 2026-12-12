@@ -63,6 +63,12 @@ import Testing
             ])
     }
 
+    /// Unfiltered by destination, so it reaches rows to `<id>@<a rig not listed>` (#52).
+    @Test func everyRigsActiveRowsNameNoDestination() async throws {
+        _ = try await client("every-rig").activeRows()
+        #expect(query("every-rig") == ["state": "pending,in-progress", "limit": "500"])
+    }
+
     /// A recorded cancel, with watchdog transitions before it. No denied or failed row was on record, so the last
     /// transition's state is swapped for each finished state.
     @Test(arguments: ["done", "canceled", "handed-off", "denied", "failed"])
