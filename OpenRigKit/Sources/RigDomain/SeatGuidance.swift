@@ -658,7 +658,11 @@ extension RigDraft {
                 GuidanceLayer(
                     kind: .openRig, name: "OpenRig",
                     what: "How the seat finds its identity, skills and help",
-                    files: start.map { GuidanceFile(path: $0.0, url: assets.appending(path: $0.1), delivery: .sent) },
+                    // `resolveStartup` gives all four `guidance_merge`.
+                    files: start.map {
+                        GuidanceFile(
+                            path: $0.0, url: assets.appending(path: $0.1), delivery: .merged(into: instructions))
+                    },
                     detail: community
                         ? "OpenRig's own start files. It doesn't place them for a community harness."
                         : "OpenRig's own start files. On a fresh start, the seat also gets its onboarding."))
@@ -677,8 +681,8 @@ extension RigDraft {
     /// file after it, each counted with the blank line before it.
     static let firstInputRoom = 100 * 1024 - 4 * 1024
 
-    /// A community harness's deliveries, as the daemon makes them: merges and skills aren't placed, OpenRig's own start
-    /// files are merges, and text files go into the first message in layer order, all of them only with `first_input`.
+    /// A community harness's deliveries, as the daemon makes them: merges and skills aren't placed, and text files go
+    /// into the first message in layer order, all of them only with `first_input`.
     private static func deliverAsCommunity(_ layers: inout [GuidanceLayer], _ delivery: StartupDelivery, seat: Seat) {
         var texts = 0
         var used = 0
@@ -686,7 +690,7 @@ extension RigDraft {
         for l in layers.indices where layers[l].kind != .project {
             for f in layers[l].files.indices {
                 let file = layers[l].files[f]
-                guard file.delivery == .sent, layers[l].kind != .openRig else {
+                guard file.delivery == .sent else {
                     layers[l].files[f].delivery = .notPlaced
                     continue
                 }
