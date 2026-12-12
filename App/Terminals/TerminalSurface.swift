@@ -106,7 +106,8 @@ struct TerminalSurface: NSViewRepresentable {
             if fontChanged, case .attached = source { onRepaint?() }
         }
         // No mouse reporting: with tmux's mouse on, a scroll would put the shared pane in copy mode for everyone.
-        view.allowMouseReporting = false
+        // Set only on a change: the setter redoes the pointer rules each time.
+        if view.allowMouseReporting { view.allowMouseReporting = false }
         view.optionAsMetaKey = optionAsMeta
         // Take the keyboard as Type mode starts; afterwards a click elsewhere keeps the keyboard there.
         let startsTyping = interactive && !coordinator.interactive
@@ -194,8 +195,9 @@ struct TerminalSurface: NSViewRepresentable {
         func setTerminalTitle(source: TerminalView, title: String) {}
         func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
         func scrolled(source: TerminalView, position: Double) {}
-        func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
-            if let url = URL(string: link), ["http", "https"].contains(url.scheme) { NSWorkspace.shared.open(url) }
+        func requestOpenLink(source: TerminalView, request: TerminalLinkRequest) {
+            guard TileTerminalView.opens(request.link) else { return }
+            request.openDefault()
         }
         func bell(source: TerminalView) {}
         func clipboardCopy(source: TerminalView, content: Data) {
@@ -227,6 +229,16 @@ final class TileTerminalView: TerminalView {
     private var gestureBeganAtEnd = false
 
     override var canBecomeKeyView: Bool { interactive && super.canBecomeKeyView }
+
+    /// Whether a click opens `link`: only web links. Paths and other schemes do nothing.
+    static func opens(_ link: String) -> Bool {
+        guard let scheme = URL(string: link)?.scheme?.lowercased() else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
+    override func pointerShowsHand(overLink link: String, isExplicit: Bool) -> Bool {
+        Self.opens(link) && super.pointerShowsHand(overLink: link, isExplicit: isExplicit)
+    }
 
     /// Set by the surface: whether Type mode is on now, unlike `interactive`, which a view fading out keeps.
     var stillTyping: () -> Bool = { false }
