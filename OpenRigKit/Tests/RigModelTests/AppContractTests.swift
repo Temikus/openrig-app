@@ -76,7 +76,7 @@ import Testing
         #expect(request.unsupportedReason == "request_not_pending")
         #expect(request.questions.count == 4)
         #expect(request.humanAnswers.count == 4)
-        #expect(request.humanAnswers["q1"] == .typedReply("Reply text."))
+        #expect(request.humanAnswers["q1"] == .typedReply("Reply text.", unansweredCount: 0))
         #expect(request.humanAnswers["q4"] == .option("a"))
         #expect(request.unansweredQuestions.isEmpty)
     }
@@ -107,7 +107,7 @@ import Testing
     @Test func typedReplyAndChoiceBothSurvive() throws {
         let request: AppRequest = try fixture("app-request-typed-reply")
         #expect(request.humanAnswers["reach"] == .option("tailscale"))
-        #expect(request.humanAnswers["notify"] == .typedReply("Reply text."))
+        #expect(request.humanAnswers["notify"] == .typedReply("Reply text.", unansweredCount: 1))
         #expect(request.unansweredQuestions.map(\.id) == ["simulator"])
         // Past pending, the whole-ask reply under "notify" also answers "simulator".
         var later = request
@@ -122,7 +122,7 @@ import Testing
         json = json.replacingOccurrences(of: #""reach": "tailscale""#, with: #""reach": {"kind": "voice-note"}"#)
         let request = try JSONDecoder().decode(AppRequest.self, from: Data(json.utf8))
         #expect(request.humanAnswers["reach"] == .unrecognized)
-        #expect(request.humanAnswers["notify"] == .typedReply("Reply text."))
+        #expect(request.humanAnswers["notify"] == .typedReply("Reply text.", unansweredCount: 1))
         #expect(request.unansweredQuestions.map(\.id) == ["simulator"])
     }
 }

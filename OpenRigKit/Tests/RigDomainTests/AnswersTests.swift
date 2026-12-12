@@ -105,9 +105,28 @@ import Testing
         let past = try request { $0.replacingOccurrences(of: #""state": "pending""#, with: #""state": "in-progress""#) }
         #expect(past.replies.map(\.caption) == ["Typed reply, for: “Question two?” and “Question three?”"])
 
+        let relayed = try request {
+            $0.replacingOccurrences(of: #""state": "pending""#, with: #""state": "done""#)
+                .replacingOccurrences(of: #""unansweredCount": 1"#, with: #""unansweredCount": 0"#)
+        }
+        #expect(relayed.replies.map(\.caption) == ["Typed reply, for: “Question two?”"])
+
         let named = try request { $0.replacingOccurrences(of: "first-unanswered", with: "explicit") }
         #expect(named.replies.isEmpty)
         #expect(named.answered.map(\.text) == ["Option A", "Reply text."])
+    }
+
+    /// On the relay path the daemon files a reply only under the last open question. The relayed answers aren't in
+    /// `humanAnswers`, so the questions around it look unanswered; its count says it covers none of them (#60).
+    @Test func aReplyCoversNoMoreThanTheDaemonLeftUnanswered() {
+        let answers = RecordedAnswers(
+            row([builds, review, ship], ["review": .typedReply("Ask design first.", unansweredCount: 0)]))
+        #expect(answers.replies.map(\.covers) == [[review]])
+        #expect(answers.replies.map(\.caption) == ["Typed reply, for: “Who reviews?”"])
+        #expect(answers.reply(covering: "ship") == nil)
+
+        let one = RecordedAnswers(row(["builds": .typedReply("Hold.", unansweredCount: 1)]))
+        #expect(one.replies.map(\.covers) == [[builds, review]])
     }
 
     @Test func whilePendingOnlyTheFiledUnderQuestionIsCovered() {

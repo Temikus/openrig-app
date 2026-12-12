@@ -131,7 +131,7 @@ func openQuestions(_ questions: [HumanQuestion], _ answers: [String: HumanAnswer
     for question in questions {
         switch answers[question.id] {
         case nil where !covered: open.append(question)
-        case .typedReply(_, .wholeAsk)? where !pending: covered = true
+        case .typedReply(_, .wholeAsk, _)? where !pending: covered = true
         default: break
         }
     }
@@ -142,7 +142,9 @@ func openQuestions(_ questions: [HumanQuestion], _ answers: [String: HumanAnswer
 /// `{kind: "typed-reply", text, placement, unansweredCount}` (queue-repository.js `placeTypedReply`).
 public enum HumanAnswer: Sendable, Hashable, ExpressibleByStringLiteral {
     case option(String)
-    case typedReply(String, placement: TypedReplyPlacement = .wholeAsk)
+    /// `unansweredCount`: the other questions the daemon left with no answer when it filed the reply, not counting
+    /// questions answered through a relay, whose answers this app doesn't read. Nil from daemons that don't write it.
+    case typedReply(String, placement: TypedReplyPlacement = .wholeAsk, unansweredCount: Int? = nil)
     /// A shape this app doesn't know. The daemon still counts the question as answered.
     case unrecognized
 
@@ -156,7 +158,11 @@ public enum HumanAnswer: Sendable, Hashable, ExpressibleByStringLiteral {
         case .object(let fields):
             if case .string(let text) = fields["text"], fields["kind"] == .string("typed-reply") {
                 // Older daemons write no placement; they only ever filed whole replies.
-                self = .typedReply(text, placement: fields["placement"] == .string("explicit") ? .explicit : .wholeAsk)
+                var count: Int?
+                if case .number(let n) = fields["unansweredCount"], let n = Int(exactly: n), n >= 0 { count = n }
+                self = .typedReply(
+                    text, placement: fields["placement"] == .string("explicit") ? .explicit : .wholeAsk,
+                    unansweredCount: count)
             } else {
                 self = .unrecognized
             }
@@ -168,7 +174,7 @@ public enum HumanAnswer: Sendable, Hashable, ExpressibleByStringLiteral {
     public func text(in question: HumanQuestion) -> String {
         switch self {
         case .option(let id): question.options.first { $0.id == id }?.label ?? id
-        case .typedReply(let text, _): text
+        case .typedReply(let text, _, _): text
         case .unrecognized: "An answer this app can't show"
         }
     }
