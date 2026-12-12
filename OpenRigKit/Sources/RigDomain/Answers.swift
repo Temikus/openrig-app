@@ -59,6 +59,16 @@ public struct RecordedAnswers: Equatable, Sendable {
         }
     }
 
+    /// The phone's copy of a decision. With no state it reads as pending: needs-me lists only those.
+    public init(_ request: AppRequest) {
+        var item = QItem(
+            id: request.id, source: request.asker ?? "", destination: request.askedPerson ?? "",
+            state: request.state ?? .pending, asksHuman: true)
+        item.humanQuestions = request.questions
+        item.humanAnswers = request.humanAnswers
+        self.init(item)
+    }
+
     /// The reply that answers this question, which then needs no pick.
     public func reply(covering questionID: String) -> WholeReply? {
         replies.first { $0.covers.contains { $0.id == questionID } }

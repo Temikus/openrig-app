@@ -1,4 +1,5 @@
 import RigClient
+import RigDomain
 import RigModel
 import SwiftUI
 
@@ -155,16 +156,32 @@ struct QuestionsForm: View {
     }
 
     var body: some View {
+        let recorded = RecordedAnswers(request)
         VStack(alignment: .leading, spacing: 24) {
+            // As on the Mac (#8): a reply to the whole decision on its own, not under the question it was filed under.
+            ForEach(recorded.replies, id: \.filedUnder) { reply in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(reply.text)
+                    Text(reply.caption).font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(.background.secondary, in: .rect(cornerRadius: 16))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(reply.caption): \(reply.text)")
+            }
             ForEach(request.questions) { question in
                 VStack(alignment: .leading, spacing: 8) {
                     Text(question.question).font(.headline)
-                    if let recorded = request.humanAnswers[question.id] {
-                        Text("Answered: \(recorded.text(in: question))")
-                            .foregroundStyle(.secondary)
-                            .padding(16)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.background.secondary, in: .rect(cornerRadius: 16))
+                    if let answer = request.humanAnswers[question.id] {
+                        Text(
+                            recorded.reply(covering: question.id) != nil
+                                ? "Answered in the reply above" : "Answered: \(answer.text(in: question))"
+                        )
+                        .foregroundStyle(.secondary)
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.background.secondary, in: .rect(cornerRadius: 16))
                     } else {
                         options(question)
                     }
@@ -373,17 +390,6 @@ struct SentRecordView: View {
             )
         case .failed(let message):
             ("Not sent", message, false)
-        }
-    }
-}
-
-extension AppHumanAnswer {
-    /// The option's label, or the reply's words.
-    func text(in question: HumanQuestion) -> String {
-        switch self {
-        case .option(let id): question.options.first { $0.id == id }?.label ?? id
-        case .typedReply(let text): text
-        case .unrecognized: "an answer this app can't show"
         }
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import RigFixtures
 import RigModel
 import Testing
 
@@ -88,6 +89,24 @@ import Testing
             #expect(answers.replies.map(\.caption) == ["Typed reply, for every question"])
             #expect(answers.reply(covering: "ship")?.filedUnder == "builds", "For You shows no picker for it")
         }
+    }
+
+    /// The phone reads the same rule from its request, which carries the placement and the state (#58).
+    @Test func thePhonesRequestFollowsTheSameRule() throws {
+        func request(_ edit: (String) -> String = { $0 }) throws -> RecordedAnswers {
+            let json = try String(decoding: RigFixtures.data("app-request-typed-reply"), as: UTF8.self)
+            return RecordedAnswers(try JSONDecoder().decode(AppRequest.self, from: Data(edit(json).utf8)))
+        }
+        let pending = try request()
+        #expect(pending.replies.map(\.caption) == ["Typed reply, for: “Question two?”"])
+        #expect(pending.answered.map(\.question.id) == ["reach"])
+
+        let past = try request { $0.replacingOccurrences(of: #""state": "pending""#, with: #""state": "in-progress""#) }
+        #expect(past.replies.map(\.caption) == ["Typed reply, for: “Question two?” and “Question three?”"])
+
+        let named = try request { $0.replacingOccurrences(of: "first-unanswered", with: "explicit") }
+        #expect(named.replies.isEmpty)
+        #expect(named.answered.map(\.text) == ["Option A", "Reply text."])
     }
 
     @Test func whilePendingOnlyTheFiledUnderQuestionIsCovered() {
