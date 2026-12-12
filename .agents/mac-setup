@@ -13,6 +13,7 @@ minimum=0.7.28 # DaemonHealth.minimum
 installed=$(rig --version 2>/dev/null | cut -d' ' -f1 || true)
 if [ "$(printf '%s\n' "$minimum" "$installed" | sort -V | head -1)" != "$minimum" ] || [ -z "$installed" ]; then
     npm install -g --allow-scripts=@openrig/cli "@openrig/cli@^$minimum"
+    rig daemon stop >/dev/null 2>&1 || true # An old daemon would keep running; the start below runs the new one.
 fi
 rig --version
 
