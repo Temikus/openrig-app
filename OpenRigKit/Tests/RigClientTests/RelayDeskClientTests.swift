@@ -330,8 +330,8 @@ import Testing
         let channels = ChannelBox()
         let client = client(ports: [port], keep: channels)
         let stuck = Task { try await client.rigs() }
-        for _ in 0..<500 where desk.reads == 0 { try await Task.sleep(for: .milliseconds(10)) }
-        try #require(desk.reads == 1, "the read reached the Mac before close")
+        for _ in 0..<500 where !desk.asked.contains("rigs") { try await Task.sleep(for: .milliseconds(10)) }
+        try #require(desk.asked.contains("rigs"), "the read reached the Mac before close")
         let started = ContinuousClock.now
         await client.close()
         await #expect(throws: RelayDeskError.self) { _ = try await stuck.value }
