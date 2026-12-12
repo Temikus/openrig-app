@@ -118,6 +118,7 @@ struct ForYouPanel: View {
                     .keyboardShortcut(commandReturn)
                     .disabled(busy)
                     .help("Approve (⌘↩ while typing here)")
+                    .background { if focus != nil && busy { ReturnClaim() } }
             }
         }
     }
@@ -155,6 +156,7 @@ struct ForYouPanel: View {
                             .keyboardShortcut(commandReturn)
                             .disabled(busy || missing > 0)
                             .help(missing > 0 ? "Answer every question first." : "Send answers (⌘↩ while typing here)")
+                            .background { if focus != nil && (busy || missing > 0) { ReturnClaim() } }
                     }
                 }
             }
