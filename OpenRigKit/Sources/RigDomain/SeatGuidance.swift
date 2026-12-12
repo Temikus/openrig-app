@@ -46,6 +46,20 @@ public struct GuidanceFile: Sendable, Equatable {
         case skill
         /// The project's own file, read by the harness.
         case readByHarness
+        /// The project's own file, which a community harness may or may not read.
+        case leftToHarness
+        /// A community harness's merge or skill, which OpenRig skips.
+        case notPlaced
+        /// A community harness's text file, typed into its first message at launch.
+        case firstMessage
+        /// A community harness's text file after the first, when its preset has no `first_input`.
+        case notDelivered
+        /// A community harness's later text file, when its preset couldn't be read.
+        case firstMessageIfAllowed
+        /// A community harness's text file left out of its first message, which holds 100 KiB.
+        case overBudget
+        /// A community harness's text file that is empty or missing, so nothing of it is sent.
+        case nothingToSend
     }
 
     /// As the spec names it.
@@ -75,7 +89,34 @@ public struct GuidanceFile: Sendable, Equatable {
         case .merged(let file): "added to \(file)"
         case .skill: "installed as a skill"
         case .readByHarness: "read by the runtime first"
+        case .leftToHarness: "read only if the runtime looks for it"
+        case .notPlaced: "not placed"
+        case .firstMessage: "in its first message"
+        case .notDelivered: "not delivered"
+        case .firstMessageIfAllowed: "in its first message, if its preset allows"
+        case .overBudget: "not delivered: its first message is full"
+        case .nothingToSend: "nothing to send: empty or missing"
         }
+    }
+}
+
+/// How OpenRig delivers startup files to a seat's runtime. A community harness gets no merges or skills, only text
+/// files in its first message (the daemon's `CommunityHarnessRuntimeAdapter`), unless its preset speaks `pi-rpc`.
+public enum StartupDelivery: Sendable, Equatable {
+    /// A built-in runtime, or a `pi-rpc` preset, which runs through Pi's adapter.
+    case builtIn
+    /// `first_input: true`: every text file goes into the first message, up to 100 KiB.
+    case firstInput
+    /// No `first_input`: only the first text file goes into the first message.
+    case firstFileOnly
+    /// A community harness whose preset couldn't be read.
+    case unknown
+
+    /// A community harness's delivery, from its preset file. Nil text (no readable file) is `unknown`.
+    public static func preset(yaml: String?) -> StartupDelivery {
+        guard let yaml, let preset = (try? Yams.compose(yaml: yaml))?.mapping else { return .unknown }
+        if preset["protocol"]?.string == "pi-rpc" { return .builtIn }
+        return preset["first_input"]?.bool == true ? .firstInput : .firstFileOnly
     }
 }
 
@@ -481,8 +522,11 @@ extension RigDraft {
     // MARK: Layers
 
     /// The seat's guidance, top to bottom. `project` is the folder the seat works in; `assets` is OpenRig's
-    /// `daemon/assets` folder, for its default culture and start files (left out when unknown).
-    public func guidance(for seat: Seat, project: URL?, assets: URL?) -> [GuidanceLayer] {
+    /// `daemon/assets` folder, for its default culture and start files (left out when unknown). `delivery` is how the
+    /// seat's runtime takes them.
+    public func guidance(
+        for seat: Seat, project: URL?, assets: URL?, delivery: StartupDelivery = .builtIn
+    ) -> [GuidanceLayer] {
         guard let root = try? Yams.compose(yaml: template)?.mapping else { return [] }
         let specFolder = URL(filePath: folder)
         let pod = (root["pods"]?.sequence ?? []).first { $0["id"]?.string == seat.pod }
@@ -499,21 +543,34 @@ extension RigDraft {
             }
         }
         var layers: [GuidanceLayer] = []
+        let community = delivery != .builtIn
+        let runtime = Runtime.label(seat.runtime)
 
         let names = seat.runtime == "claude-code" ? ["CLAUDE.md", "CLAUDE.local.md"] : ["AGENTS.md"]
         let found =
             (project.map { dir in
                 names.filter { FileManager.default.fileExists(atPath: dir.appending(path: $0).path) }
-                    .map { GuidanceFile(path: $0, url: dir.appending(path: $0), delivery: .readByHarness) }
+                    .map {
+                        GuidanceFile(
+                            path: $0, url: dir.appending(path: $0),
+                            delivery: community ? .leftToHarness : .readByHarness)
+                    }
             }) ?? []
         layers.append(
-            GuidanceLayer(
-                kind: .project, name: "Project",
-                what: "This project's \(instructions), read first", files: found,
-                detail: "\(Runtime.label(seat.runtime)) reads it itself when the seat starts. Layers marked \"added to "
-                    + "\(instructions)\" go into it.",
-                missing: "No \(instructions) in this project yet. OpenRig creates one when the seat starts, for the "
-                    + "layers marked \"added to \(instructions)\"."))
+            community
+                ? GuidanceLayer(
+                    kind: .project, name: "Project",
+                    what: "This project's \(instructions), if \(runtime) reads it", files: found,
+                    detail: "OpenRig doesn't add to it for a community harness. Whether \(runtime) reads it is up to "
+                        + "\(runtime).",
+                    missing: "No \(instructions) in this project. OpenRig doesn't create one for a community harness.")
+                : GuidanceLayer(
+                    kind: .project, name: "Project",
+                    what: "This project's \(instructions), read first", files: found,
+                    detail: "\(runtime) reads it itself when the seat starts. Layers marked \"added to "
+                        + "\(instructions)\" go into it.",
+                    missing: "No \(instructions) in this project yet. OpenRig creates one when the seat starts, for "
+                        + "the layers marked \"added to \(instructions)\"."))
 
         let isTerminal = seat.runtime == Runtime.terminal || seat.agentRef == "builtin:terminal"
         if !isTerminal, let agent = agentFolder(seat), let spec = Self.agentSpec(in: agent) {
@@ -547,8 +604,11 @@ extension RigDraft {
                 detail: root["culture_file"] == nil
                     ? "OpenRig's default culture, shared by every seat."
                     : "OpenRig's default culture, then this rig's own, shared by every seat.",
-                missing: "OpenRig's default culture file wasn't found here to preview. OpenRig still adds it when the "
-                    + "seat starts."))
+                missing: community
+                    ? "OpenRig's default culture file wasn't found here to preview. OpenRig doesn't place it for a "
+                        + "community harness."
+                    : "OpenRig's default culture file wasn't found here to preview. OpenRig still adds it when the "
+                        + "seat starts."))
 
         let rigFiles = resolve(root["startup"], in: specFolder)
         if !rigFiles.isEmpty {
@@ -599,14 +659,89 @@ extension RigDraft {
                     kind: .openRig, name: "OpenRig",
                     what: "How the seat finds its identity, skills and help",
                     files: start.map { GuidanceFile(path: $0.0, url: assets.appending(path: $0.1), delivery: .sent) },
-                    detail: "OpenRig's own start files. On a fresh start, the seat also gets its onboarding."))
+                    detail: community
+                        ? "OpenRig's own start files. It doesn't place them for a community harness."
+                        : "OpenRig's own start files. On a fresh start, the seat also gets its onboarding."))
         }
+        if community { Self.deliverAsCommunity(&layers, delivery, seat: seat) }
         for l in layers.indices {
             for f in layers[l].files.indices {
                 layers[l].files[f].isOpenRigs = GuidanceFile.isShipped(layers[l].files[f].url, project: project)
             }
         }
         return layers
+    }
+
+    /// The room for files in a first message: the daemon's `COMMUNITY_FIRST_INPUT_BUDGET_BYTES` (100 KiB), less 4 KiB
+    /// for its identity block and other text, which New Rig can't size. A file that doesn't fit is left out, with every
+    /// file after it, each counted with the blank line before it.
+    static let firstInputRoom = 100 * 1024 - 4 * 1024
+
+    /// A community harness's deliveries, as the daemon makes them: merges and skills aren't placed, OpenRig's own start
+    /// files are merges, and text files go into the first message in layer order, all of them only with `first_input`.
+    private static func deliverAsCommunity(_ layers: inout [GuidanceLayer], _ delivery: StartupDelivery, seat: Seat) {
+        var texts = 0
+        var used = 0
+        var full = false
+        for l in layers.indices where layers[l].kind != .project {
+            for f in layers[l].files.indices {
+                let file = layers[l].files[f]
+                guard file.delivery == .sent, layers[l].kind != .openRig else {
+                    layers[l].files[f].delivery = .notPlaced
+                    continue
+                }
+                texts += 1
+                // An empty or missing file isn't sent and takes no room; it's judged as the smallest file would be,
+                // for the notes' detail. The notes are written at save, so they're sized from the draft.
+                let notes = seat.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                let size =
+                    layers[l].kind == .notes
+                    ? (notes.isEmpty ? 0 : notes.utf8.count + 1)
+                    : (try? FileManager.default.attributesOfItem(atPath: file.url.path)[.size] as? Int) ?? 0
+                var over = full
+                if delivery == .firstInput, !full {
+                    over = used + 2 + max(size, 1) > firstInputRoom
+                    if size > 0 {
+                        full = over
+                        if !full { used += 2 + size }
+                    }
+                }
+                let would: GuidanceFile.Delivery =
+                    switch delivery {
+                    case .firstInput: over ? .overBudget : .firstMessage
+                    case .firstFileOnly: texts == 1 ? .firstMessage : .notDelivered
+                    case .unknown, .builtIn: texts == 1 ? .firstMessage : .firstMessageIfAllowed
+                    }
+                let sent = would == .firstMessage || would == .firstMessageIfAllowed
+                layers[l].files[f].delivery = size == 0 && sent ? .nothingToSend : would
+                if layers[l].kind == .notes {
+                    layers[l].detail = notesDetail(would, written: size > 0, seat: seat)
+                }
+            }
+        }
+    }
+
+    /// The notes layer's explanation: where its notes go, or would go once written.
+    private static func notesDetail(_ delivery: GuidanceFile.Delivery, written: Bool, seat: Seat) -> String {
+        let saved = " Saved in the rig's spec as \(notesPath(seat)), beside rig.yaml."
+        let reason: String? =
+            switch delivery {
+            case .notDelivered:
+                "\(seat.runtime)'s preset takes only the first text file, and an earlier layer's comes first."
+            case .overBudget: "the files above fill \(seat.member)'s first message, which holds 100 KiB."
+            default: nil
+            }
+        if let reason {
+            return
+                (written
+                ? "Not delivered: \(reason)" : "No notes yet. Notes written here wouldn't be delivered: \(reason)")
+                + saved
+        }
+        let place =
+            delivery == .firstMessageIfAllowed
+            ? "\(seat.member)'s first message, if \(seat.runtime)'s preset takes more than one file."
+            : "\(seat.member)'s first message, after the layers above."
+        return (written ? "In \(place)" : "No notes yet, so nothing is sent. Notes written here go in \(place)") + saved
     }
 
     /// The file a seat's merged layers go into: the rig's `managed_blocks` choice for Claude (default CLAUDE.md),

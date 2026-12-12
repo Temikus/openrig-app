@@ -131,6 +131,72 @@ import Yams
         #expect(layers[2].files.map(\.delivery) == [.merged(into: "AGENTS.md")])
     }
 
+    /// A community harness gets no merges or skills; text files go into its first message, after the first only with
+    /// `first_input`. A pi-rpc preset runs through Pi's adapter, as a built-in runtime.
+    @Test func aCommunitySeatSaysWhatReachesIt() throws {
+        var draft = try draft()
+        draft.seats[0].runtime = "agy"
+        draft.seats[0].notes = "Own the API."
+        let build = draft.seats[0]
+        func deliveries(_ delivery: StartupDelivery) -> [GuidanceLayer.Kind: [GuidanceFile.Delivery]] {
+            let layers = draft.guidance(for: build, project: project, assets: assets, delivery: delivery)
+            return Dictionary(uniqueKeysWithValues: layers.map { ($0.kind, $0.files.map(\.delivery)) })
+        }
+        let all = deliveries(.firstInput)
+        #expect(all[.role] == [.firstMessage])
+        #expect(all[.culture] == [.notPlaced, .notPlaced])
+        #expect(all[.pod] == [.notPlaced], "an auto Markdown file is a merge")
+        #expect(all[.seat] == [.firstMessage])
+        #expect(all[.notes] == [.firstMessage])
+        #expect(all[.openRig] == Array(repeating: .notPlaced, count: 4), "OpenRig's start files are merges")
+
+        let first = deliveries(.firstFileOnly)
+        #expect(first[.role] == [.firstMessage])
+        #expect(first[.seat] == [.notDelivered])
+        #expect(first[.notes] == [.notDelivered])
+        #expect(deliveries(.unknown)[.notes] == [.firstMessageIfAllowed])
+
+        // Nothing is sent for no notes or an empty file; the notes' detail still says where notes would go.
+        var bare = build
+        bare.notes = " \n"
+        try Data().write(to: templateFolder.appending(path: "guidance/lead-first-move.md"))
+        let empty = draft.guidance(for: bare, project: project, assets: assets, delivery: .firstInput)
+        #expect(empty.first { $0.kind == .seat }?.files.map(\.delivery) == [.nothingToSend])
+        let notesLayer = try #require(empty.first { $0.kind == .notes })
+        #expect(notesLayer.files.map(\.delivery) == [.nothingToSend])
+        #expect(notesLayer.detail?.hasPrefix("No notes yet, so nothing is sent. Notes written here go in") == true)
+        let unsent = draft.guidance(for: bare, project: project, assets: assets, delivery: .firstFileOnly)
+        #expect(unsent.first { $0.kind == .notes }?.files.map(\.delivery) == [.notDelivered], "would not be sent")
+        try "first\n".write(
+            to: templateFolder.appending(path: "guidance/lead-first-move.md"), atomically: true, encoding: .utf8)
+
+        let layers = draft.guidance(for: build, project: project, assets: assets, delivery: .firstFileOnly)
+        let projectLayer = try #require(layers.first)
+        #expect(projectLayer.missing?.contains("doesn't create one") == true)
+        #expect(layers.allSatisfy { !"\($0.detail ?? "") \($0.missing ?? "")".contains("added to") })
+        #expect(layers.first { $0.kind == .notes }?.detail?.hasPrefix("Not delivered") == true)
+
+        // The role file fills all but 7 bytes; lead-first-move ("first\n", 2 + 6 bytes) is one byte over, and the
+        // notes after it are left out too, as the daemon keeps declared order.
+        let role = specs.appending(path: "agents/development/implementer/guidance/role.md")
+        try Data(repeating: 0x61, count: RigDraft.firstInputRoom - 2 - 7).write(to: role)
+        draft.seats[0].notes = "x"
+        let full = draft.guidance(for: draft.seats[0], project: project, assets: assets, delivery: .firstInput)
+        let byKind = Dictionary(uniqueKeysWithValues: full.map { ($0.kind, $0) })
+        #expect(byKind[.role]?.files.map(\.delivery) == [.firstMessage])
+        #expect(byKind[.seat]?.files.map(\.delivery) == [.overBudget])
+        #expect(byKind[.notes]?.files.map(\.delivery) == [.overBudget])
+        #expect(byKind[.notes]?.detail?.contains("fill build's first message") == true)
+        try Data(repeating: 0x61, count: RigDraft.firstInputRoom - 2 - 8).write(to: role)
+        let fits = draft.guidance(for: draft.seats[0], project: project, assets: assets, delivery: .firstInput)
+        #expect(fits.first { $0.kind == .seat }?.files.map(\.delivery) == [.firstMessage], "exactly full fits")
+
+        #expect(StartupDelivery.preset(yaml: "name: agy\ncommand: agy\nfirst_input: true\n") == .firstInput)
+        #expect(StartupDelivery.preset(yaml: "name: agy\ncommand: agy\n") == .firstFileOnly)
+        #expect(StartupDelivery.preset(yaml: "name: omo\ncommand: omo\nprotocol: pi-rpc\n") == .builtIn)
+        #expect(StartupDelivery.preset(yaml: nil) == .unknown)
+    }
+
     @Test func autoDeliveryIsResolvedAsOpenRigDoes() {
         #expect(RigDraft.delivery("auto", path: "guidance/role.md", orientation: nil, into: "C") == .sent)
         #expect(RigDraft.delivery("auto", path: "x/notes.md", orientation: "role", into: "C") == .sent)
