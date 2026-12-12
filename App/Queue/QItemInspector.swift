@@ -22,6 +22,13 @@ struct QItemInspector: View {
         return parts.joined(separator: " · ")
     }
 
+    /// Without the whole replies while the panel below shows them, so they appear and read once.
+    private var recordedAnswers: RecordedAnswers {
+        var answers = RecordedAnswers(item)
+        if let kind = forYou(item, me: rig.me), ForYouPanel.showsReplies(item, kind: kind) { answers.replies = [] }
+        return answers
+    }
+
     var body: some View {
         // Redraws every 30 s so "Created 3 minutes ago" stays true.
         TimelineView(.periodic(from: .now, by: 30)) { _ in content }
@@ -99,7 +106,7 @@ struct QItemInspector: View {
 
                 // The answers recorded on the row, under each full question; long questions would stretch the grid
                 // above. A reply to the whole decision comes first, on its own.
-                let answers = RecordedAnswers(item)
+                let answers = recordedAnswers
                 if !answers.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Answers").font(.headline)
