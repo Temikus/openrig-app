@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 
 swift_version=6.4.3
 swift_dir=/opt/swift-$swift_version
+swift_signing_key=52BB7E3DE28A71BE22EC05FFEF80A866B47A981F # Swift 6.x Release Signing Key
 
 step() { printf '\n==> %s\n' "$*"; SECONDS=0; }
 done_step() { printf '    (%ss)\n' "$SECONDS"; }
@@ -29,10 +30,19 @@ if [ ! -x "$swift_dir/usr/bin/swift" ]; then
     . /etc/os-release
     platform="debian$VERSION_ID"
     url="https://download.swift.org/swift-$swift_version-release/$platform/swift-$swift_version-RELEASE/swift-$swift_version-RELEASE-$platform.tar.gz"
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    curl -fsSL --compressed -o "$tmp/swift.tar.gz" "$url" # about 1.1 GB
+    curl -fsSL --compressed -o "$tmp/swift.tar.gz.sig" "$url.sig"
+    curl -fsSL --compressed -o "$tmp/keys.asc" https://swift.org/keys/all-keys.asc
+    # Accept only a good signature by this key, not any key in the downloaded keys file.
+    mkdir -m 700 "$tmp/gnupg"
+    GNUPGHOME="$tmp/gnupg" gpg -q --batch --import "$tmp/keys.asc"
+    status=$(GNUPGHOME="$tmp/gnupg" gpg -q --batch --status-fd 1 --verify "$tmp/swift.tar.gz.sig" "$tmp/swift.tar.gz")
+    grep -q "VALIDSIG .* $swift_signing_key\$" <<<"$status" || { echo "Swift signature check failed" >&2; exit 1; }
     sudo rm -rf "$swift_dir.tmp"
     sudo mkdir -p "$swift_dir.tmp"
-    # About 1.1 GB; streamed so it never lands on disk as an archive.
-    curl -fsSL --compressed "$url" | sudo tar -xz -C "$swift_dir.tmp" --strip-components=1
+    sudo tar -xzf "$tmp/swift.tar.gz" -C "$swift_dir.tmp" --strip-components=1
     sudo rm -rf "$swift_dir"
     sudo mv "$swift_dir.tmp" "$swift_dir"
 fi
@@ -45,5 +55,5 @@ done_step
 
 step "Resolve OpenRigKit packages"
 # Same scratch path as the justfile's `spm`, so `just test` and agents reuse the checkouts.
-swift package resolve --package-path OpenRigKit --scratch-path "$HOME/Library/Caches/openrig-app/spm"
+swift package resolve --package-path OpenRigKit --scratch-path "${OPENRIG_BUILD_ROOT:-$HOME/Library/Caches/openrig-app}/spm"
 done_step
