@@ -58,6 +58,8 @@ public struct GuidanceFile: Sendable, Equatable {
         case firstMessageIfAllowed
         /// A community harness's text file left out of its first message, which holds 100 KiB.
         case overBudget
+        /// A community harness's text file that is empty or missing, so nothing of it is sent.
+        case nothingToSend
     }
 
     /// As the spec names it.
@@ -93,6 +95,7 @@ public struct GuidanceFile: Sendable, Equatable {
         case .notDelivered: "not delivered"
         case .firstMessageIfAllowed: "in its first message, if its preset allows"
         case .overBudget: "not delivered: its first message is full"
+        case .nothingToSend: "nothing to send: empty or missing"
         }
     }
 }
@@ -688,44 +691,57 @@ extension RigDraft {
                     continue
                 }
                 texts += 1
+                // An empty or missing file isn't sent and takes no room; it's judged as the smallest file would be,
+                // for the notes' detail. The notes are written at save, so they're sized from the draft.
+                let notes = seat.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                let size =
+                    layers[l].kind == .notes
+                    ? (notes.isEmpty ? 0 : notes.utf8.count + 1)
+                    : (try? FileManager.default.attributesOfItem(atPath: file.url.path)[.size] as? Int) ?? 0
+                var over = full
                 if delivery == .firstInput, !full {
-                    // A file the daemon can't read, or an empty one, isn't in the message and takes no room. The notes
-                    // are written at save, so they're sized from the draft.
-                    let notes = seat.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let size =
-                        layers[l].kind == .notes
-                        ? (notes.isEmpty ? 0 : notes.utf8.count + 1)
-                        : (try? FileManager.default.attributesOfItem(atPath: file.url.path)[.size] as? Int) ?? 0
+                    over = used + 2 + max(size, 1) > firstInputRoom
                     if size > 0 {
-                        full = used + 2 + size > firstInputRoom
+                        full = over
                         if !full { used += 2 + size }
                     }
                 }
-                layers[l].files[f].delivery =
+                let would: GuidanceFile.Delivery =
                     switch delivery {
-                    case .firstInput: full ? .overBudget : .firstMessage
+                    case .firstInput: over ? .overBudget : .firstMessage
                     case .firstFileOnly: texts == 1 ? .firstMessage : .notDelivered
                     case .unknown, .builtIn: texts == 1 ? .firstMessage : .firstMessageIfAllowed
                     }
-            }
-            if layers[l].kind == .notes, let notes = layers[l].files.first {
-                layers[l].detail =
-                    switch notes.delivery {
-                    case .notDelivered:
-                        "Not delivered: \(seat.runtime)'s preset takes only the first text file, and an earlier "
-                            + "layer's comes first. Saved in the rig's spec as \(notesPath(seat)), beside rig.yaml."
-                    case .overBudget:
-                        "Not delivered: the files above fill \(seat.member)'s first message, which holds 100 KiB. "
-                            + "Saved in the rig's spec as \(notesPath(seat)), beside rig.yaml."
-                    case .firstMessageIfAllowed:
-                        "In \(seat.member)'s first message, if \(seat.runtime)'s preset takes more than one file. "
-                            + "Saved in the rig's spec as \(notesPath(seat)), beside rig.yaml."
-                    default:
-                        "In \(seat.member)'s first message, after the layers above. Saved in the rig's spec as "
-                            + "\(notesPath(seat)), beside rig.yaml."
-                    }
+                let sent = would == .firstMessage || would == .firstMessageIfAllowed
+                layers[l].files[f].delivery = size == 0 && sent ? .nothingToSend : would
+                if layers[l].kind == .notes {
+                    layers[l].detail = notesDetail(would, written: size > 0, seat: seat)
+                }
             }
         }
+    }
+
+    /// The notes layer's explanation: where its notes go, or would go once written.
+    private static func notesDetail(_ delivery: GuidanceFile.Delivery, written: Bool, seat: Seat) -> String {
+        let saved = " Saved in the rig's spec as \(notesPath(seat)), beside rig.yaml."
+        let reason: String? =
+            switch delivery {
+            case .notDelivered:
+                "\(seat.runtime)'s preset takes only the first text file, and an earlier layer's comes first."
+            case .overBudget: "the files above fill \(seat.member)'s first message, which holds 100 KiB."
+            default: nil
+            }
+        if let reason {
+            return
+                (written
+                ? "Not delivered: \(reason)" : "No notes yet. Notes written here wouldn't be delivered: \(reason)")
+                + saved
+        }
+        let place =
+            delivery == .firstMessageIfAllowed
+            ? "\(seat.member)'s first message, if \(seat.runtime)'s preset takes more than one file."
+            : "\(seat.member)'s first message, after the layers above."
+        return (written ? "In \(place)" : "No notes yet, so nothing is sent. Notes written here go in \(place)") + saved
     }
 
     /// The file a seat's merged layers go into: the rig's `managed_blocks` choice for Claude (default CLAUDE.md),

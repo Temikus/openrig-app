@@ -136,6 +136,7 @@ import Yams
     @Test func aCommunitySeatSaysWhatReachesIt() throws {
         var draft = try draft()
         draft.seats[0].runtime = "agy"
+        draft.seats[0].notes = "Own the API."
         let build = draft.seats[0]
         func deliveries(_ delivery: StartupDelivery) -> [GuidanceLayer.Kind: [GuidanceFile.Delivery]] {
             let layers = draft.guidance(for: build, project: project, assets: assets, delivery: delivery)
@@ -154,6 +155,20 @@ import Yams
         #expect(first[.seat] == [.notDelivered])
         #expect(first[.notes] == [.notDelivered])
         #expect(deliveries(.unknown)[.notes] == [.firstMessageIfAllowed])
+
+        // Nothing is sent for no notes or an empty file; the notes' detail still says where notes would go.
+        var bare = build
+        bare.notes = " \n"
+        try Data().write(to: templateFolder.appending(path: "guidance/lead-first-move.md"))
+        let empty = draft.guidance(for: bare, project: project, assets: assets, delivery: .firstInput)
+        #expect(empty.first { $0.kind == .seat }?.files.map(\.delivery) == [.nothingToSend])
+        let notesLayer = try #require(empty.first { $0.kind == .notes })
+        #expect(notesLayer.files.map(\.delivery) == [.nothingToSend])
+        #expect(notesLayer.detail?.hasPrefix("No notes yet, so nothing is sent. Notes written here go in") == true)
+        let unsent = draft.guidance(for: bare, project: project, assets: assets, delivery: .firstFileOnly)
+        #expect(unsent.first { $0.kind == .notes }?.files.map(\.delivery) == [.notDelivered], "would not be sent")
+        try "first\n".write(
+            to: templateFolder.appending(path: "guidance/lead-first-move.md"), atomically: true, encoding: .utf8)
 
         let layers = draft.guidance(for: build, project: project, assets: assets, delivery: .firstFileOnly)
         let projectLayer = try #require(layers.first)
