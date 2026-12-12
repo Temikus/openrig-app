@@ -117,8 +117,8 @@ public struct QItem: Decodable, Sendable, Identifiable, Hashable {
 }
 
 extension QItem {
-    /// Questions still waiting for an answer. The daemon takes picks only while the decision is pending
-    /// (queue-repository.js `recordHumanAnswer`). After that, a reply to the whole decision answers every later question.
+    /// Questions with no recorded answer that a whole-ask reply doesn't cover. Once the decision is past pending, a reply
+    /// to the whole decision answers every later question. Whether the daemon takes a pick now depends on the state too.
     public var openQuestions: [HumanQuestion] {
         var open: [HumanQuestion] = []
         var covered = false

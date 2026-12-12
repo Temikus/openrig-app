@@ -39,6 +39,27 @@ import Testing
         #expect(forYou(row, me: "sam@external") == .decision)
     }
 
+    /// The daemon takes answers only on a pending or parked ask. One in progress waits on its asker, not the person.
+    @Test func anAskInProgressWaitsOnItsAsker() {
+        let me = "sam@external"
+        func ask(_ id: String, _ state: QItemState, updated: TimeInterval, blockedOn: String? = nil) -> QItem {
+            var row = item(id, state, from: "lead@kernel", to: me, updated: updated, blockedOn: blockedOn)
+            row.asksHuman = true
+            return row
+        }
+        let claimed = ask("claimed", .inProgress, updated: 1)
+        let rows = [
+            claimed, ask("pending", .pending, updated: 2),
+            ask("parked", .blocked, updated: 3, blockedOn: "lead@kernel"),
+            item("plain", .inProgress, from: "lead@kernel", to: me, updated: 4),
+        ]
+        #expect(forYou(claimed, me: me) == nil)
+        #expect(waitsOnAsker(claimed, me: me) && !rows.dropFirst().contains { waitsOnAsker($0, me: me) })
+        #expect(needsYou(rows, me: me).map(\.id) == ["pending", "parked", "plain"])
+        #expect(forYou(rows[3], me: me) == .decision, "a decision without questions can still be closed")
+        #expect(waiting(rows: rows, me: me, attention: 0) == Waiting(decisions: 3, prompts: 0, fyis: 0))
+    }
+
     @Test func aSweepFindingIsNotADecision() {
         var row = item("finding", .pending, from: "orch-lead@denkeeper", to: "sam@external")
         row.tags = ["stuck-sweep-finding", "recovery-for:qitem-1"]

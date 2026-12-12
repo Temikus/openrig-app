@@ -88,9 +88,11 @@ public enum ForYou: Equatable, Sendable {
 }
 
 /// A live row addressed to the person: `me`, `<id>@<any rig>`, or the unnamed person, whom agents also reply to.
+/// Nil for an ask waiting on its asker (`waitsOnAsker`): the person owes nothing on it.
 public func forYou(_ item: QItem, me: String) -> ForYou? {
     guard Human.isYou(item.destination, me: me) else { return nil }
     switch workStatus(item) {
+    case .inProgress where item.asksHuman: return nil
     case .pending, .inProgress:
         if isSweepFinding(item) { return .update }
         return item.humanIntent == "update" && !item.asksHuman ? .update : .decision
@@ -102,12 +104,21 @@ public func forYou(_ item: QItem, me: String) -> ForYou? {
 /// approve: the person acts on the row it names, and the sweep closes the notice.
 public func isSweepFinding(_ item: QItem) -> Bool { item.tags.contains("stuck-sweep-finding") }
 
+/// An ask with questions to the person that is in progress, as a parked ask answered in words becomes. The daemon
+/// takes answers only while an ask is pending or parked (mission-control-write-contract.js `answer`), so it waits on
+/// the asker.
+public func waitsOnAsker(_ item: QItem, me: String) -> Bool {
+    Human.isYou(item.destination, me: me) && item.asksHuman && workStatus(item) == .inProgress
+}
+
 /// Rows waiting on the person, oldest first: held rows, questions and decisions, then FYIs.
 public func needsYou(_ items: [QItem], me: String = Human.session) -> [QItem] {
     let oldestFirst: (QItem, QItem) -> Bool = { ($0.updated ?? .distantPast) < ($1.updated ?? .distantPast) }
     let waiting = items.filter { item in
         let status = workStatus(item, me: me)
-        return status.needsYou || (status.isActive && item.asksHuman) || forYou(item, me: me) == .decision
+        // No one can answer an ask in progress.
+        return status.needsYou || (status.isActive && status != .inProgress && item.asksHuman)
+            || forYou(item, me: me) == .decision
     }
     let updates = items.filter { forYou($0, me: me) == .update }
     return waiting.sorted(by: oldestFirst) + updates.sorted(by: oldestFirst)

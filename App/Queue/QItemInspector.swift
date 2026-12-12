@@ -118,6 +118,12 @@ struct QItemInspector: View {
                 if let kind = forYou(item, me: rig.me) {
                     ForYouPanel(item: item, kind: kind)
                 } else {
+                    if waitsOnAsker(item, me: rig.me) {
+                        let asker = rig.displayName(session: item.source)
+                        Text("In progress, so it takes no answers now. Waiting on \(asker).")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
                     RowEvidence(item: item, title: "Images", showsLine: false)
                     ActionStatusLine(key: ForYouPanel.key(item))
                 }

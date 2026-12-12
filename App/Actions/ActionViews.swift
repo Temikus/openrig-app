@@ -328,7 +328,7 @@ struct QItemActions: View {
         panel = nil
     }
 
-    private var isForYou: Bool { forYou(item, me: rig.me) != nil }
+    private var isForYou: Bool { forYou(item, me: rig.me) != nil || waitsOnAsker(item, me: rig.me) }
 
     private var panels: [ActionPanel] {
         var list: [ActionPanel] = [.handOff, .block, .close, .nudge, .note]
