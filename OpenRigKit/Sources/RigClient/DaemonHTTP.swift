@@ -6,6 +6,9 @@ public enum AskAnswer: Sendable, Equatable {
     case choice(question: String, option: String)
     /// The person's own words for one question.
     case words(question: String, text: String)
+    /// No answer of its own: returns the answers the row already records, when an earlier return to the asker didn't
+    /// finish (mission-control-write-contract.js `resume`).
+    case resume
 }
 
 public enum DaemonError: Error, Sendable, Equatable {
@@ -148,6 +151,8 @@ public struct DaemonHTTP: Sendable {
         case .words(let question, let text):
             body["questionId"] = question
             body["decision"] = text
+        case .resume:
+            break
         }
         let path = "/api/mission-control/action"
         var request = URLRequest(url: baseURL.appending(path: path), timeoutInterval: timeout)

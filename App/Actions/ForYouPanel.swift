@@ -148,14 +148,21 @@ struct ForYouPanel: View {
                         .foregroundStyle(.secondary)
                         .monospacedDigit()
                     replyButton
-                    // Once the row records an answer for every question, there is nothing to send.
-                    if !item.openQuestions.isEmpty {
+                    // Also shown when the row records every answer but their return to the asker didn't finish.
+                    let calls = draft.answers.calls(for: item)
+                    if missing > 0 || !calls.isEmpty {
                         Button("Send answers") { Task { await sendAnswers() } }
                             .answerButton(primary: true, pills: pills)
                             .focused($focus, equals: .commit)
                             .keyboardShortcut(commandReturn)
                             .disabled(busy || missing > 0)
-                            .help(missing > 0 ? "Answer every question first." : "Send answers (⌘↩ while typing here)")
+                            .help(
+                                missing > 0
+                                    ? "Answer every question first."
+                                    : calls == [.resume]
+                                        ? "Every answer is recorded, but they didn't reach \(asker). Send them again (⌘↩)."
+                                        : "Send answers (⌘↩ while typing here)"
+                            )
                             .background { if focus != nil && (busy || missing > 0) { ReturnClaim() } }
                     }
                 }

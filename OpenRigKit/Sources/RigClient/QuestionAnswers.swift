@@ -24,8 +24,10 @@ public struct QuestionAnswers: Sendable, Equatable {
     /// recorded on the row, and the one that completes the set returns them to the asker and closes the decision.
     /// Every call names its question. The daemon (0.7.28 and later) would file words with no question named under the
     /// first unanswered one and keep the decision open. Questions the row already records (an earlier, interrupted send) aren't sent again.
+    /// A pending decision that records every answer was never returned to the asker: one `resume` call returns them.
     public func calls(for item: QItem) -> [AskAnswer] {
-        item.openQuestions.compactMap { q in
+        if item.state == .pending, !item.humanQuestions.isEmpty, item.openQuestions.isEmpty { return [.resume] }
+        return item.openQuestions.compactMap { q in
             if let words = other[q.id] {
                 let text = words.trimmingCharacters(in: .whitespacesAndNewlines)
                 return text.isEmpty ? nil : .words(question: q.id, text: text)

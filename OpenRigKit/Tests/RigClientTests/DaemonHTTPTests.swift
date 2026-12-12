@@ -165,6 +165,12 @@ import Testing
             ])
     }
 
+    /// The daemon resumes an interrupted return only for a call with no question, option or words.
+    @Test func aResumeNamesNoQuestionOptionOrWords() async throws {
+        let sent = try await body(of: .resume)
+        #expect(sent == ["verb": "answer", "qitemId": "qitem-1", "actorSession": "sam@external"])
+    }
+
     @Test func aChoiceNamesItsQuestionAndOption() async throws {
         let sent = try await body(of: .choice(question: "builds", option: "both"))
         #expect(
