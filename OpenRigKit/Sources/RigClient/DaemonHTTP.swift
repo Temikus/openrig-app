@@ -111,8 +111,8 @@ public struct DaemonHTTP: Sendable {
         try await get("/api/queue/list", query: ["state": "blocked", "limit": String(limit)])
     }
 
-    /// Pending and in-progress rows on every rig, newest first. The only read that finds rows to `<id>@<a rig not
-    /// listed>`: the daemon matches `destinationSession` exactly and has no by-person list.
+    /// Pending and in-progress rows on every rig, newest first. With `blockedRows`, the only reads that find rows to
+    /// `<id>@<a rig not listed>`: the daemon matches `destinationSession` exactly and has no by-person list.
     public func activeRows(limit: Int = 500) async throws(DaemonError) -> [QItem] {
         try await get("/api/queue/list", query: ["state": "pending,in-progress", "limit": String(limit)])
     }
