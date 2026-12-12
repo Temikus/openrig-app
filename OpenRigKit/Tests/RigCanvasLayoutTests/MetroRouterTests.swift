@@ -211,6 +211,39 @@ import Testing
         #expect(crossings(spec, back) == 1, "no detour is free")
     }
 
+    @Test func noWireRunsAlongAPodTitle() {
+        // New Rig's preview metrics: the gap between build and review is too narrow for a wire, so it goes around.
+        var m = LayoutMetrics()
+        m.seatWidth = 150
+        m.defaultSeatHeight = 52
+        m.podPadding = 8
+        m.podHeader = 22
+        m.seatGap = 8
+        m.columnGap = 44
+        m.podGap = 16
+        m.margin = 10
+        m.portInset = 14
+        let small = layoutRig(
+            LayoutInput(
+                pods: [.init(id: "dev", seatIDs: ["build", "review"])],
+                flows: [.init(source: "build", target: "review")]),
+            metrics: m)
+        let cases = [
+            (small, route(small, [WireRequest(id: "d", source: "build", target: "review", kind: .delegates)])),
+            (layout, result),
+        ]
+        for (layout, result) in cases {
+            for w in result.wires {
+                for (pod, p) in layout.pods {
+                    let title = CGRect(x: p.minX, y: p.minY, width: p.width, height: layout.metrics.podHeader)
+                    for (a, b) in w.segments where a.y == b.y {
+                        #expect(!segment(a, b, entersInteriorOf: title), "\(w.id) runs along \(pod)'s title")
+                    }
+                }
+            }
+        }
+    }
+
     @Test func roundedCornerRadiusShrinksOnShortSegments() {
         #expect(cornerRadius(previous: 100, next: 100) == 10)
         #expect(cornerRadius(previous: 6, next: 100) == 3)

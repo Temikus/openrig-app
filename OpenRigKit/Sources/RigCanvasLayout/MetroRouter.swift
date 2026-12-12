@@ -288,7 +288,8 @@ struct RoutingGrid {
             let channelRight = p.maxX + m.columnGap / 2
             channels.formUnion([channelLeft, channelRight])
             xs.formUnion([channelLeft, channelRight, p.minX + m.podPadding / 2, p.maxX - m.podPadding / 2])
-            ys.formUnion([p.minY - m.podGap / 2, p.maxY + m.podGap / 2, p.minY + m.podHeader / 2])
+            // No line through the pod's title band: a wire there runs over the title.
+            ys.formUnion([p.minY - m.podGap / 2, p.maxY + m.podGap / 2])
         }
         let b = layout.bounds
         channels.formUnion([b.minX + m.margin / 2, b.maxX - m.margin / 2])
