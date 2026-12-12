@@ -64,6 +64,8 @@ struct PromptView: View {
         .onChange(of: model.relayNeeds, initial: true) {
             if let item = model.needsYouList?.prompts.first(where: { $0.session == session }) { rig = item.rig }
         }
+        // Unpaired closes this screen, so the note stays for the Unpaired screen.
+        .onDisappear { if model.status?.closesOpenScreens != true { model.forgetUnconfirmedAnswer(seat: seat) } }
         .sheet(isPresented: $declining) {
             DeclineSheet(seat: seat) { reason in
                 declining = false
@@ -311,6 +313,8 @@ struct PromptView: View {
 
     func answer(_ action: PromptOutcome.Action) async {
         guard let prompt = shown, let desk = model.desk, !sending else { return }
+        // Held here: an unpair can close this screen before the answer returns.
+        let model = model
         sending = true
         let result: Result<Void, RelayDeskError>
         do throws(RelayDeskError) {
@@ -326,6 +330,7 @@ struct PromptView: View {
         answeredAt = .now
         let next = PromptOutcome(action, result)
         outcome = next
+        if next == .lostReply { model.noteUnconfirmedAnswer(seat: prompt.seat, through: desk) }
         if !next.keepsButtons { await model.refresh() }
     }
 
@@ -360,6 +365,9 @@ struct PromptView: View {
             if let forced = DebugHooks.promptOutcome {
                 answeredAt = .now
                 outcome = forced
+                if forced == .lostReply, let desk = model.desk, let shown {
+                    model.noteUnconfirmedAnswer(seat: shown.seat, through: desk)
+                }
                 return
             }
             switch DebugHooks.promptAction {

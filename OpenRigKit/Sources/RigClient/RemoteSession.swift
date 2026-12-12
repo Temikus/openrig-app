@@ -47,6 +47,9 @@ public final class RemoteSession {
     public private(set) var desk: RelayDeskClient?
     /// The relay's Needs-you list, read on each check beside the contract's.
     public private(set) var relayNeeds: RelayNeedsYou?
+    /// The seat of a prompt whose answer may have gone through unconfirmed. Unpaired closes the prompt screen that
+    /// said so, so the Unpaired screen says it instead. Kept until the person leaves that screen or the pairing.
+    public private(set) var unconfirmedPromptSeat: String?
 
     public init(
         store: any PairingStore, outbox: any AnswerOutbox = MemoryAnswerOutbox(),
@@ -179,6 +182,7 @@ public final class RemoteSession {
         desk = nil
         deskEndpoint = nil
         relayNeeds = nil
+        unconfirmedPromptSeat = nil
         drafts = AppAnswerDrafts()
         sent = [:]
     }
@@ -289,6 +293,16 @@ public final class RemoteSession {
     }
 
     // MARK: Answering
+
+    /// `desk`: the one the answer went through. An answer for an older pairing or endpoint is dropped.
+    public func noteUnconfirmedAnswer(seat: String, through desk: RelayDeskClient) {
+        if desk === self.desk { unconfirmedPromptSeat = seat }
+    }
+
+    /// The person left the screen that said so.
+    public func forgetUnconfirmedAnswer(seat: String) {
+        if unconfirmedPromptSeat == seat { unconfirmedPromptSeat = nil }
+    }
 
     public func draft(for request: AppRequest) -> AppAnswerDraft { drafts.draft(for: request) }
 
