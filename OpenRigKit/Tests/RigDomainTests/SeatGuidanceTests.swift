@@ -161,6 +161,21 @@ import Yams
         #expect(layers.allSatisfy { !"\($0.detail ?? "") \($0.missing ?? "")".contains("added to") })
         #expect(layers.first { $0.kind == .notes }?.detail?.hasPrefix("Not delivered") == true)
 
+        // The role file fills all but 7 bytes; lead-first-move ("first\n", 2 + 6 bytes) is one byte over, and the
+        // notes after it are left out too, as the daemon keeps declared order.
+        let role = specs.appending(path: "agents/development/implementer/guidance/role.md")
+        try Data(repeating: 0x61, count: RigDraft.firstInputRoom - 2 - 7).write(to: role)
+        draft.seats[0].notes = "x"
+        let full = draft.guidance(for: draft.seats[0], project: project, assets: assets, delivery: .firstInput)
+        let byKind = Dictionary(uniqueKeysWithValues: full.map { ($0.kind, $0) })
+        #expect(byKind[.role]?.files.map(\.delivery) == [.firstMessage])
+        #expect(byKind[.seat]?.files.map(\.delivery) == [.overBudget])
+        #expect(byKind[.notes]?.files.map(\.delivery) == [.overBudget])
+        #expect(byKind[.notes]?.detail?.contains("fill build's first message") == true)
+        try Data(repeating: 0x61, count: RigDraft.firstInputRoom - 2 - 8).write(to: role)
+        let fits = draft.guidance(for: draft.seats[0], project: project, assets: assets, delivery: .firstInput)
+        #expect(fits.first { $0.kind == .seat }?.files.map(\.delivery) == [.firstMessage], "exactly full fits")
+
         #expect(StartupDelivery.preset(yaml: "name: agy\ncommand: agy\nfirst_input: true\n") == .firstInput)
         #expect(StartupDelivery.preset(yaml: "name: agy\ncommand: agy\n") == .firstFileOnly)
         #expect(StartupDelivery.preset(yaml: "name: omo\ncommand: omo\nprotocol: pi-rpc\n") == .builtIn)

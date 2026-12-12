@@ -56,6 +56,8 @@ public struct GuidanceFile: Sendable, Equatable {
         case notDelivered
         /// A community harness's later text file, when its preset couldn't be read.
         case firstMessageIfAllowed
+        /// A community harness's text file left out of its first message, which holds 100 KiB.
+        case overBudget
     }
 
     /// As the spec names it.
@@ -90,6 +92,7 @@ public struct GuidanceFile: Sendable, Equatable {
         case .firstMessage: "in its first message"
         case .notDelivered: "not delivered"
         case .firstMessageIfAllowed: "in its first message, if its preset allows"
+        case .overBudget: "not delivered: its first message is full"
         }
     }
 }
@@ -666,10 +669,17 @@ extension RigDraft {
         return layers
     }
 
+    /// The room for files in a first message: the daemon's `COMMUNITY_FIRST_INPUT_BUDGET_BYTES` (100 KiB), less 4 KiB
+    /// for its identity block and other text, which New Rig can't size. A file that doesn't fit is left out, with every
+    /// file after it, each counted with the blank line before it.
+    static let firstInputRoom = 100 * 1024 - 4 * 1024
+
     /// A community harness's deliveries, as the daemon makes them: merges and skills aren't placed, OpenRig's own start
     /// files are merges, and text files go into the first message in layer order, all of them only with `first_input`.
     private static func deliverAsCommunity(_ layers: inout [GuidanceLayer], _ delivery: StartupDelivery, seat: Seat) {
         var texts = 0
+        var used = 0
+        var full = false
         for l in layers.indices where layers[l].kind != .project {
             for f in layers[l].files.indices {
                 let file = layers[l].files[f]
@@ -678,9 +688,22 @@ extension RigDraft {
                     continue
                 }
                 texts += 1
+                if delivery == .firstInput, !full {
+                    // A file the daemon can't read, or an empty one, isn't in the message and takes no room. The notes
+                    // are written at save, so they're sized from the draft.
+                    let notes = seat.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let size =
+                        layers[l].kind == .notes
+                        ? (notes.isEmpty ? 0 : notes.utf8.count + 1)
+                        : (try? FileManager.default.attributesOfItem(atPath: file.url.path)[.size] as? Int) ?? 0
+                    if size > 0 {
+                        full = used + 2 + size > firstInputRoom
+                        if !full { used += 2 + size }
+                    }
+                }
                 layers[l].files[f].delivery =
                     switch delivery {
-                    case .firstInput: .firstMessage
+                    case .firstInput: full ? .overBudget : .firstMessage
                     case .firstFileOnly: texts == 1 ? .firstMessage : .notDelivered
                     case .unknown, .builtIn: texts == 1 ? .firstMessage : .firstMessageIfAllowed
                     }
@@ -691,6 +714,9 @@ extension RigDraft {
                     case .notDelivered:
                         "Not delivered: \(seat.runtime)'s preset takes only the first text file, and an earlier "
                             + "layer's comes first. Saved in the rig's spec as \(notesPath(seat)), beside rig.yaml."
+                    case .overBudget:
+                        "Not delivered: the files above fill \(seat.member)'s first message, which holds 100 KiB. "
+                            + "Saved in the rig's spec as \(notesPath(seat)), beside rig.yaml."
                     case .firstMessageIfAllowed:
                         "In \(seat.member)'s first message, if \(seat.runtime)'s preset takes more than one file. "
                             + "Saved in the rig's spec as \(notesPath(seat)), beside rig.yaml."
