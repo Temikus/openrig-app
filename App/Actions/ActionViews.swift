@@ -80,6 +80,21 @@ struct CommitButton: View {
     }
 }
 
+/// An invisible button that holds ⌘↩. Put it in a focused control's background while the control's own ⌘↩ button
+/// is disabled: SwiftUI skips a disabled button and passes the key to the next enabled ⌘↩ button in the window.
+struct ReturnClaim: View {
+    var action: () -> Void = { NSSound.beep() }
+
+    var body: some View {
+        Button("", action: action)
+            .keyboardShortcut(.return, modifiers: .command)
+            .focusable(false)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+    }
+}
+
 extension View {
     /// Keeps `text` in `ActionStore.drafts` under "<key>|<field>": restored when the view comes back, so closing a
     /// popover, panel or tile doesn't throw away what was typed.
@@ -167,9 +182,13 @@ struct MessageComposer: View {
             // Only while typing here. SwiftUI fires the first enabled ⌘↩ button in view order, whatever has focus,
             // so a tile's kept draft would otherwise go out on ⌘↩ pressed in another tile or the inspector.
             .keyboardShortcut(fieldFocused ? KeyboardShortcut(.return, modifiers: .command) : nil)
-            .disabled(isEmpty || seat.sessionName == nil || isDown)
+            .disabled(cannotSend)
             .help(action.map(\.displayCommand) ?? "")
+            // An empty field's ⌘↩ beeps instead of reaching Resolve or Approve elsewhere (#55).
+            .background { if fieldFocused && cannotSend { ReturnClaim() } }
     }
+
+    private var cannotSend: Bool { isEmpty || seat.sessionName == nil || isDown }
 
     private var action: RigAction? {
         seat.sessionName.map { RigAction.send(session: $0, text: text) }
@@ -613,17 +632,12 @@ struct ResolvePanel: View {
     /// Holds ⌘↩ while the panel has focus and the decision can't take it: a press beeps and explains instead of
     /// letting the key fall through to another button.
     private var refusedShortcutClaim: some View {
-        Button("") {
+        ReturnClaim {
             NSSound.beep()
             refusedShortcut = true
             // The caption appearing isn't announced on its own.
             if let hint = typed.shortcutHint { AccessibilityNotification.Announcement(hint).post() }
         }
-        .keyboardShortcut(.return, modifiers: .command)
-        .focusable(false)
-        .opacity(0)
-        .frame(width: 0, height: 0)
-        .accessibilityHidden(true)
     }
 }
 

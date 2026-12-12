@@ -15,6 +15,10 @@ struct ForYouPanel: View {
     @Environment(ActionStore.self) private var actions
     @State private var note = ""
     @State private var replying = false
+    /// Approve and Send answers hold ⌘↩ only while a control here has focus, like CommitButton (#65). The reply
+    /// composer keeps its own focus.
+    @FocusState private var focus: PanelControl?
+    private var commandReturn: KeyboardShortcut? { focus != nil ? KeyboardShortcut(.return, modifiers: .command) : nil }
 
     /// Shared with QItemInspector, which shows the outcome once the closed row drops this panel.
     static func key(_ item: QItem) -> String { "answer:\(item.id)" }
@@ -76,6 +80,7 @@ struct ForYouPanel: View {
                 axis: .vertical
             )
             .lineLimit(1...4)
+            .focused($focus, equals: .text)
             .keepsDraft($note, key, "note")
             .help(
                 canTell && draft.tell
@@ -83,6 +88,7 @@ struct ForYouPanel: View {
             if canTell {
                 Toggle("Tell \(asker)", isOn: kept(\.tell))
                     .toggleStyle(.checkbox)
+                    .focused($focus, equals: .tell)
                     .help("Also sends your answer to \(asker) with rig send. Closing alone only records it on the row.")
             } else {
                 Text(
@@ -108,9 +114,11 @@ struct ForYouPanel: View {
                     .disabled(busy)
                 Button("Approve") { Task { await answer(.approve) } }
                     .answerButton(primary: true, pills: pills)
-                    .keyboardShortcut(.return, modifiers: .command)
+                    .focused($focus, equals: .commit)
+                    .keyboardShortcut(commandReturn)
                     .disabled(busy)
-                    .help("Approve (⌘↩)")
+                    .help("Approve (⌘↩ while typing here)")
+                    .background { if focus != nil && busy { ReturnClaim() } }
             }
         }
     }
@@ -129,7 +137,7 @@ struct ForYouPanel: View {
                         question: question,
                         recorded: recorded.reply(covering: question.id) != nil
                             ? "Answered in the reply above" : item.humanAnswers[question.id]?.text(in: question),
-                        answers: kept(\.answers))
+                        answers: kept(\.answers), focus: $focus)
                 }
                 HStack {
                     ActionStatusLine(key: key)
@@ -144,9 +152,11 @@ struct ForYouPanel: View {
                     if !item.openQuestions.isEmpty {
                         Button("Send answers") { Task { await sendAnswers() } }
                             .answerButton(primary: true, pills: pills)
-                            .keyboardShortcut(.return, modifiers: .command)
+                            .focused($focus, equals: .commit)
+                            .keyboardShortcut(commandReturn)
                             .disabled(busy || missing > 0)
-                            .help(missing > 0 ? "Answer every question first." : "Send answers (⌘↩)")
+                            .help(missing > 0 ? "Answer every question first." : "Send answers (⌘↩ while typing here)")
+                            .background { if focus != nil && (busy || missing > 0) { ReturnClaim() } }
                     }
                 }
             }
@@ -235,6 +245,7 @@ private struct QuestionPicker: View {
     /// What the row already records for it, from an earlier send: an option's label or typed words.
     let recorded: String?
     @Binding var answers: QuestionAnswers
+    let focus: FocusState<PanelControl?>.Binding
 
     /// Can't clash with an option: the daemon allows only letters, digits, "-" and "_" in ids.
     private static let other = "(other)"
@@ -280,6 +291,7 @@ private struct QuestionPicker: View {
                 }
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
+                .focused(focus, equals: .pick)
                 if answers.other[question.id] != nil {
                     TextField(
                         "Your answer",
@@ -291,6 +303,7 @@ private struct QuestionPicker: View {
                         axis: .vertical
                     )
                     .lineLimit(1...3)
+                    .focused(focus, equals: .text)
                 }
             }
         }
