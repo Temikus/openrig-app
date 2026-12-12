@@ -135,7 +135,9 @@ struct ForYouPanel: View {
             let missing = draft.answers.missing(in: item).count
             let recorded = RecordedAnswers(item)
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(recorded.replies, id: \.filedUnder) { WholeReplyView(reply: $0) }
+                if Self.showsReplies(item, kind: kind) {
+                    ForEach(recorded.replies, id: \.filedUnder) { WholeReplyView(reply: $0) }
+                }
                 ForEach(item.humanQuestions) { question in
                     QuestionPicker(
                         question: question,
