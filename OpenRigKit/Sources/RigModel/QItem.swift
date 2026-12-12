@@ -120,17 +120,22 @@ extension QItem {
     /// Questions with no recorded answer that a whole-ask reply doesn't cover. Once the decision is past pending, a reply
     /// to the whole decision answers every later question. Whether the daemon takes a pick now depends on the state too.
     public var openQuestions: [HumanQuestion] {
-        var open: [HumanQuestion] = []
-        var covered = false
-        for question in humanQuestions {
-            switch humanAnswers[question.id] {
-            case nil where !covered: open.append(question)
-            case .typedReply(_, .wholeAsk)? where state != .pending: covered = true
-            default: break
-            }
-        }
-        return open
+        RigModel.openQuestions(humanQuestions, humanAnswers, pending: state == .pending)
     }
+}
+
+/// `QItem.openQuestions`, shared with the phone's `AppRequest.unansweredQuestions`.
+func openQuestions(_ questions: [HumanQuestion], _ answers: [String: HumanAnswer], pending: Bool) -> [HumanQuestion] {
+    var open: [HumanQuestion] = []
+    var covered = false
+    for question in questions {
+        switch answers[question.id] {
+        case nil where !covered: open.append(question)
+        case .typedReply(_, .wholeAsk)? where !pending: covered = true
+        default: break
+        }
+    }
+    return open
 }
 
 /// One recorded answer. The daemon stores a choice as the option id and a typed reply as

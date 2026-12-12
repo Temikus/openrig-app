@@ -81,14 +81,17 @@ public struct AppRequest: Decodable, Sendable, Equatable, Identifiable {
     public var humanDetail: String?
     public var questions: [HumanQuestion]
     /// Question id → the answer recorded so far.
-    public var humanAnswers: [String: AppHumanAnswer]
+    public var humanAnswers: [String: HumanAnswer]
     /// False when the contract can't answer this decision; `unsupportedReason` says why.
     public var isAnswerable: Bool
     public var unsupportedReason: String?
     /// The asking agent's seat can't be confirmed current. The decision can still be answered; no effect is implied.
     public var occupantAuthorityUnknown: Bool
 
-    public var unansweredQuestions: [HumanQuestion] { questions.filter { humanAnswers[$0.id] == nil } }
+    /// As `QItem.openQuestions`. With no state it reads as pending: needs-me lists only those.
+    public var unansweredQuestions: [HumanQuestion] {
+        openQuestions(questions, humanAnswers, pending: (state ?? .pending) == .pending)
+    }
 
     private enum CodingKeys: String, CodingKey {
         case requestId, asker, askedPerson, state, decisionRevision, episodeKey, body, humanDetail, questions
@@ -107,34 +110,10 @@ public struct AppRequest: Decodable, Sendable, Equatable, Identifiable {
         humanDetail = c.lenient(String.self, .humanDetail)
         questions = c.lenient([HumanQuestion].self, .questions) ?? []
         // Each value on its own: one odd value must not drop the others.
-        humanAnswers = (c.lenient([String: JSONValue].self, .humanAnswers) ?? [:]).compactMapValues(AppHumanAnswer.init)
+        humanAnswers = (c.lenient([String: JSONValue].self, .humanAnswers) ?? [:]).compactMapValues(HumanAnswer.init)
         isAnswerable = c.lenient(JSONValue.self, .answer).map { $0 != .null } ?? false
         unsupportedReason = c.lenient(String.self, .unsupportedReason)
         occupantAuthorityUnknown = c.lenient(String.self, .occupantAuthority) == "unknown"
-    }
-}
-
-/// One recorded answer. The daemon stores a choice as the option id and a typed reply as
-/// `{kind: "typed-reply", text, placement, unansweredCount}`.
-public enum AppHumanAnswer: Sendable, Equatable {
-    case option(String)
-    case typedReply(String)
-    /// A shape this kit doesn't know. The daemon still counts the question as answered.
-    case unrecognized
-
-    /// Nil only for null, which the daemon treats as no answer.
-    init?(_ value: JSONValue) {
-        switch value {
-        case .null: return nil
-        case .string(let id): self = .option(id)
-        case .object(let fields):
-            if case .string(let text) = fields["text"], fields["kind"] == .string("typed-reply") {
-                self = .typedReply(text)
-            } else {
-                self = .unrecognized
-            }
-        default: self = .unrecognized
-        }
     }
 }
 
