@@ -11,6 +11,9 @@ DerivedData/
 
 .DS_Store
 
+# Amp orb portal state
+.amp/portals/*
+
 # Local Claude Code state
 .claude/tmp/
 .claude/agent-memory/
