@@ -72,10 +72,11 @@ struct LiveEventStreamTests {
     }
 
     @Test func replayParsesAndResumesWithLastEventID() async throws {
-        let recent = try await first(3, replay: 3, after: nil)
-        try #require(recent.count == 3, "daemon log has fewer than 3 events")
+        // A freshly started daemon (`.agents/mac-setup`) has logged only two events.
+        let recent = try await first(2, replay: 2, after: nil)
+        try #require(recent.count == 2, "daemon log has fewer than 2 events")
         let ids = recent.compactMap(\.id)
-        #expect(ids == ids.sorted() && Set(ids).count == 3)
+        #expect(ids == ids.sorted() && Set(ids).count == 2)
         #expect(recent.allSatisfy { !$0.type.isEmpty && $0.type != "message" })
 
         // Resuming after the first event replays the second one next, whatever `replay` says.

@@ -2,6 +2,8 @@
 
 Tasks are in the `justfile` (`just build`, `just test`, `just lint`). Decisions and the `OPENRIG_DEBUG_*` launch hooks are recorded in `PLAN.md`.
 
+On Amp's cloud Mac (a Mac satellite), run `.agents/mac-setup` after `mac_sidecar start`. It installs just, xcodegen, tmux and the `rig` CLI, and starts a daemon on `127.0.0.1:7433`, so New Rig, Resolve and the other daemon screens work. Nobody else uses that Mac, but the steps below still apply.
+
 ## Wording
 
 When the app shows a person something an agent wants from them, call it a "decision", as openrig.dev does, not an "ask". The daemon and its docs say "ask"; leave wire values such as the relay's `"ask"` kind and the daemon's own names as they are. "Asks you" as a verb is fine. Apply this where it reads naturally; don't twist a sentence to avoid the word.
