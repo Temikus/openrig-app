@@ -88,7 +88,10 @@ public struct AppRequest: Decodable, Sendable, Equatable, Identifiable {
     /// The asking agent's seat can't be confirmed current. The decision can still be answered; no effect is implied.
     public var occupantAuthorityUnknown: Bool
 
-    public var unansweredQuestions: [HumanQuestion] { questions.filter { humanAnswers[$0.id] == nil } }
+    /// As `QItem.openQuestions`. With no state it reads as pending: needs-me lists only those.
+    public var unansweredQuestions: [HumanQuestion] {
+        openQuestions(questions, humanAnswers, pending: (state ?? .pending) == .pending)
+    }
 
     private enum CodingKeys: String, CodingKey {
         case requestId, asker, askedPerson, state, decisionRevision, episodeKey, body, humanDetail, questions

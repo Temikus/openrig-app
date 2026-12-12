@@ -109,6 +109,10 @@ import Testing
         #expect(request.humanAnswers["reach"] == .option("tailscale"))
         #expect(request.humanAnswers["notify"] == .typedReply("Reply text."))
         #expect(request.unansweredQuestions.map(\.id) == ["simulator"])
+        // Past pending, the whole-ask reply under "notify" also answers "simulator".
+        var later = request
+        later.state = .inProgress
+        #expect(later.unansweredQuestions.isEmpty)
     }
 
     /// The daemon counts any non-null value as answered, so an unknown shape must too: else a typed reply would be
