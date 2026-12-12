@@ -22,7 +22,8 @@ import Synchronization
 
         /// Output gathered as it arrives, so nothing blocks on the pipe closing.
         /// Runs `shell -ilc` and reads its PATH. Interactive as well as login: nvm usually loads from `.zshrc`, which a
-        /// login-only zsh skips. Nil when the shell fails, prints no PATH or hasn't finished within `timeout`.
+        /// login-only zsh skips. Nil when the shell fails, prints no PATH or hasn't finished within `timeout` or before
+        /// the task is cancelled.
         ///
         /// The deadline ends the wait itself. Interactive zsh ignores SIGTERM, so a late shell is killed; and a
         /// background job started by a startup file can hold stdout open long after the shell exits, so the PATH counts
@@ -43,7 +44,7 @@ import Synchronization
             do { try process.run() } catch { return nil }
 
             let deadline = ContinuousClock.now + timeout
-            while ContinuousClock.now < deadline {
+            while ContinuousClock.now < deadline, !Task.isCancelled {
                 if !process.isRunning, output.closed || parse(output.text) != nil { break }
                 try? await Task.sleep(for: .milliseconds(10))
             }

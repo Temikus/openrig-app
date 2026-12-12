@@ -178,7 +178,7 @@ import Testing
         #expect(took < .seconds(2), "took \(took)")
     }
 
-    /// A shell stuck waiting on a startup command. At the deadline the command dies with it, rather than living on
+    /// A shell stuck waiting on a startup command. When the wait ends the command dies with it, rather than living on
     /// under launchd. The shell makes no process group of its own: `Process` gives it one.
     @Test func aStuckStartupCommandDiesWithTheShell() async throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: "openrig-shell-\(UUID().uuidString)")
@@ -197,14 +197,18 @@ import Testing
         try Data(script.utf8).write(to: sh)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sh.path)
 
-        // The deadline only has to outlast perl starting up and forking; under load that took over 500 ms.
-        #expect(await ShellPath.read(shell: sh.path, timeout: .seconds(2)) == nil)
-        let text = try #require(
-            try? String(contentsOf: pidFile, encoding: .utf8),
-            "setup: the fake shell was killed before it wrote its child's pid, so nothing was checked")
-        let child = try #require(
-            pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)),
-            "setup: the fake shell was killed while writing its child's pid, so nothing was checked")
+        // Perl's startup can take seconds under load, so the wait ends once the child's pid is written, not at a time.
+        let read = Task { await ShellPath.read(shell: sh.path, timeout: .seconds(30)) }
+        func written() -> pid_t? {
+            (try? String(contentsOf: pidFile, encoding: .utf8)).flatMap {
+                pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+        }
+        for _ in 0..<1000 where written() == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let pid = written()
+        read.cancel()
+        #expect(await read.value == nil)
+        let child = try #require(pid, "setup: the fake shell didn't write its child's pid within 10 s")
         // The killed command is reaped by launchd; until then kill(_, 0) still finds it.
         let deadline = ContinuousClock.now + .seconds(3)
         while kill(child, 0) == 0, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
