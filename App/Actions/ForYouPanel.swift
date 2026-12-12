@@ -23,6 +23,10 @@ struct ForYouPanel: View {
     /// Shared with QItemInspector, which shows the outcome once the closed row drops this panel.
     static func key(_ item: QItem) -> String { "answer:\(item.id)" }
     private var key: String { Self.key(item) }
+    /// Whether this panel lists the row's whole replies, above its questions. The inspector then leaves them out (#59).
+    static func showsReplies(_ item: QItem, kind: ForYou) -> Bool {
+        kind == .decision && item.asksHuman && !item.humanQuestions.isEmpty
+    }
     private var asker: String { rig.displayName(session: item.source) }
     /// Picks, Tell and what already went out, kept in ActionStore: the inspector rebuilds this panel for each row.
     private var draft: AnswerDraft { actions.answers.draft(key, on: item) }
@@ -131,7 +135,9 @@ struct ForYouPanel: View {
             let missing = draft.answers.missing(in: item).count
             let recorded = RecordedAnswers(item)
             VStack(alignment: .leading, spacing: 12) {
-                ForEach(recorded.replies, id: \.filedUnder) { WholeReplyView(reply: $0) }
+                if Self.showsReplies(item, kind: kind) {
+                    ForEach(recorded.replies, id: \.filedUnder) { WholeReplyView(reply: $0) }
+                }
                 ForEach(item.humanQuestions) { question in
                     QuestionPicker(
                         question: question,
