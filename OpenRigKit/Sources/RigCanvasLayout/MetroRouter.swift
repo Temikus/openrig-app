@@ -277,10 +277,15 @@ struct RoutingGrid {
         var xs = Set<CGFloat>()
         var ys = Set<CGFloat>()
         var channels = Set<CGFloat>()
+        // No rows through a pod's title band: a wire there runs over the title.
+        let titles = layout.pods.values.map { CGRect(x: $0.minX, y: $0.minY, width: $0.width, height: m.podHeader) }
         for seat in layout.seats.keys.sorted() {
             let r = layout.seats[seat]!
             xs.formUnion([r.maxX + o.stub, r.minX - o.stub])
-            ys.formUnion([r.minY + m.portInset, r.minY - m.seatGap / 2, r.maxY + m.seatGap / 2])
+            ys.formUnion([r.minY + m.portInset, r.maxY + m.seatGap / 2])
+            // Above a pod's first seat, this row is in the title band.
+            let above = CGPoint(x: r.midX, y: r.minY - m.seatGap / 2)
+            if !titles.contains(where: { $0.contains(above) }) { ys.insert(above.y) }
         }
         for pod in layout.pods.keys.sorted() {
             let p = layout.pods[pod]!
@@ -288,7 +293,6 @@ struct RoutingGrid {
             let channelRight = p.maxX + m.columnGap / 2
             channels.formUnion([channelLeft, channelRight])
             xs.formUnion([channelLeft, channelRight, p.minX + m.podPadding / 2, p.maxX - m.podPadding / 2])
-            // No line through the pod's title band: a wire there runs over the title.
             ys.formUnion([p.minY - m.podGap / 2, p.maxY + m.podGap / 2])
         }
         let b = layout.bounds

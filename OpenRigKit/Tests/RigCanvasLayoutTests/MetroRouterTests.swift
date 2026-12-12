@@ -228,8 +228,14 @@ import Testing
                 pods: [.init(id: "dev", seatIDs: ["build", "review"])],
                 flows: [.init(source: "build", target: "review")]),
             metrics: m)
+        // A wire back to the column on the left goes over both seats, at the canvas's own metrics.
+        let pair = layoutRig(
+            LayoutInput(
+                pods: [.init(id: "orch", seatIDs: ["lead"]), .init(id: "dev", seatIDs: ["b1"])],
+                flows: [.init(source: "lead", target: "b1")]))
         let cases = [
             (small, route(small, [WireRequest(id: "d", source: "build", target: "review", kind: .delegates)])),
+            (pair, route(pair, [WireRequest(id: "q", source: "b1", target: "lead", kind: .inFlight)])),
             (layout, result),
         ]
         for (layout, result) in cases {
