@@ -463,7 +463,11 @@ final class NewRigStore {
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
         panel.message = "The folder the rig's seats work in"
-        if panel.runModal() == .OK, let url = panel.url { folder = url }
+        // A sheet on the New Rig window, so other windows stay usable.
+        guard let window = NSApp.keyWindow else { return }
+        panel.beginSheetModal(for: window) { response in
+            if response == .OK, let url = panel.url { self.folder = url }
+        }
     }
 
     // MARK: Seats

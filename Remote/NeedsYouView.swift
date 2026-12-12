@@ -69,6 +69,9 @@ struct NeedsYouView: View {
                 unavailable(
                     "This phone was unpaired", systemImage: "iphone.slash",
                     description: "\(model.macName) no longer accepts this phone. Pair again from OpenRig on the Mac."
+                        + (model.unconfirmedPromptSeat.map {
+                            "\n\nAn answer you sent just before may have gone through. Look at \($0) on the Mac."
+                        } ?? "")
                 ) { Button("Pair again") { model.unpair() }.buttonStyle(.borderedProminent) }
             case .unsupportedDaemon:
                 unavailable(

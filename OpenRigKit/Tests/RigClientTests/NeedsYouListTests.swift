@@ -185,6 +185,8 @@ import Testing
         // An open seat screen sends the message; the session's change is what closes that screen.
         #expect(remote.status?.closesOpenScreens == false)
         let made = try #require(remote.desk)
+        // A prompt answered just before may have gone through: the Unpaired screen still says so.
+        remote.noteUnconfirmedAnswer(seat: "dev-b2", through: made)
         await #expect(throws: RelayDeskError.unpaired) {
             try await made.message(session: "dev-b1@openrig-app", text: "x")
         }
@@ -192,6 +194,14 @@ import Testing
         #expect(remote.status == .unpaired)
         #expect(remote.status?.closesOpenScreens == true)
         #expect(desk.done.isEmpty)
+        #expect(remote.unconfirmedPromptSeat == "dev-b2")
+        remote.forgetUnconfirmedAnswer(seat: "dev-b1")
+        #expect(remote.unconfirmedPromptSeat == "dev-b2", "another seat's screen closing keeps it")
+        remote.unpair()
+        #expect(remote.unconfirmedPromptSeat == nil)
+        // An answer through the old pairing's desk returns after Unpair: nothing to say on the next pairing.
+        remote.noteUnconfirmedAnswer(seat: "dev-b2", through: made)
+        #expect(remote.unconfirmedPromptSeat == nil)
     }
 }
 
