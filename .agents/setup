@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Orb setup (Debian, Linux). The orb runs `just lint`/`just format` and builds RigModel.
+# The other modules import CoreGraphics, Darwin or Network: `just test` and app builds need a Mac satellite.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+swift_version=6.4.3
+swift_dir=/opt/swift-$swift_version
+
+step() { printf '\n==> %s\n' "$*"; SECONDS=0; }
+done_step() { printf '    (%ss)\n' "$SECONDS"; }
+
+step "System packages"
+# Swift's runtime and build dependencies on Debian, plus just.
+pkgs=(binutils git gnupg libc6-dev libcurl4-openssl-dev libedit2 libncurses-dev libpython3-dev
+    libsqlite3-0 libxml2-dev libz3-dev pkg-config tzdata unzip zlib1g-dev just)
+missing=()
+for p in "${pkgs[@]}"; do
+    dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'ok installed' || missing+=("$p")
+done
+if ((${#missing[@]})); then
+    sudo apt-get update -qq
+    sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${missing[@]}"
+fi
+done_step
+
+step "Swift $swift_version"
+if [ ! -x "$swift_dir/usr/bin/swift" ]; then
+    . /etc/os-release
+    platform="debian$VERSION_ID"
+    url="https://download.swift.org/swift-$swift_version-release/$platform/swift-$swift_version-RELEASE/swift-$swift_version-RELEASE-$platform.tar.gz"
+    sudo rm -rf "$swift_dir.tmp"
+    sudo mkdir -p "$swift_dir.tmp"
+    # About 1.1 GB; streamed so it never lands on disk as an archive.
+    curl -fsSL --compressed "$url" | sudo tar -xz -C "$swift_dir.tmp" --strip-components=1
+    sudo rm -rf "$swift_dir"
+    sudo mv "$swift_dir.tmp" "$swift_dir"
+fi
+# The driver finds swift-build, swift-format and the rest next to its resolved path.
+for tool in swift swiftc sourcekit-lsp; do
+    sudo ln -sfn "$swift_dir/usr/bin/$tool" "/usr/local/bin/$tool"
+done
+swift --version
+done_step
+
+step "Resolve OpenRigKit packages"
+# Same scratch path as the justfile's `spm`, so `just test` and agents reuse the checkouts.
+swift package resolve --package-path OpenRigKit --scratch-path "$HOME/Library/Caches/openrig-app/spm"
+done_step
