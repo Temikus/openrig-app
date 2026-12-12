@@ -420,7 +420,7 @@ private struct SeatSkills: View {
                         Button {
                             model.removeSkill(skill.id, from: seat.id)
                         } label: {
-                            Image(systemName: "xmark").frame(width: 18, height: 18).contentShape(.rect)
+                            Image(systemName: "xmark").frame(width: 24, height: 24).contentShape(.rect)
                         }
                         .buttonStyle(.borderless)
                         .help("Remove \(skill.id) from \(seat.member). ⌘Z puts it back.")

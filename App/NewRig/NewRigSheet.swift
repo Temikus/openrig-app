@@ -11,6 +11,7 @@ struct NewRigSheet: View {
     @State private var confirmingDiscard = false
     @State private var confirmingRoleDiscard = false
     @State private var hoveredStep: NewRigStore.Step?
+    @Environment(\.appearsActive) private var appearsActive
 
     /// The parent window's content size: the sheet never grows past it, so the footer stays on screen.
     @State private var room: CGSize?
@@ -95,7 +96,7 @@ struct NewRigSheet: View {
             Text(step.title).fontWeight(current ? .semibold : .regular)
         } icon: {
             Image(systemName: done ? "checkmark.circle.fill" : "\(step.rawValue + 1).circle\(current ? ".fill" : "")")
-                .foregroundStyle(done || current ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
+                .foregroundStyle((done || current) && appearsActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
         }
         .foregroundStyle(done || current ? .primary : .secondary)
         .padding(.horizontal, 10)
@@ -909,7 +910,8 @@ struct AddSeatPanel: View {
                 help: "A short name for this seat, unique in the rig, such as build. Lower-case letters, digits, "
                     + "- and _."
             ) {
-                TextField("Seat name", text: $form.member, prompt: Text("build")).labelsHidden().disabled(!picked)
+                TextField("Seat name", text: $form.member, prompt: Text(picked ? "build" : "")).labelsHidden()
+                    .disabled(!picked)
                     .accessibilityLabel("Seat name")
             }
             field("Pod", help: "The group the seat joins, such as dev. A pod's seats show together on the canvas.") {
@@ -1130,6 +1132,7 @@ struct SeatRow: View {
                 Text("Other…").tag(Optional(Self.other))
             }
             .labelsHidden()
+            .buttonSizing(.flexible).frame(width: 200)
             .disabled(!agentSeat || !choices.takesModel)
             .help(agentSeat && !choices.takesModel ? NewRigStore.noModelHelp(seat.runtime) : "")
             .popover(isPresented: $typing, arrowEdge: .bottom) { otherModel }
@@ -1141,13 +1144,14 @@ struct SeatRow: View {
                 ForEach(levels(choices), id: \.self) { Text(ModelChoices.effortLabel($0)).tag(Optional($0)) }
             }
             .labelsHidden()
+            .buttonSizing(.flexible).frame(width: 180)
             .disabled(!agentSeat || !choices.takesEffort)
             .help(agentSeat && !choices.takesEffort ? NewRigStore.noEffortHelp(seat.runtime) : "")
             Button {
                 model.remove(seat.id)
             } label: {
                 Image(systemName: "xmark")
-                    .frame(width: 22, height: 22)
+                    .frame(width: 24, height: 24)
                     .contentShape(.rect)
             }
             .buttonStyle(.borderless)
@@ -1351,11 +1355,11 @@ struct NewRigReview: View {
                         }
                         .padding(.top, 4)
                     } label: {
-                        Label(
-                            NewRigStore.warnings(warnings.count),
-                            systemImage: "exclamationmark.triangle.fill"
-                        )
-                        .symbolRenderingMode(.multicolor)
+                        Label {
+                            Text(NewRigStore.warnings(warnings.count))
+                        } icon: {
+                            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        }
                         .font(.callout)
                     }
                 }
