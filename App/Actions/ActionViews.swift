@@ -55,7 +55,7 @@ struct CommitButton: View {
     @Environment(ActionStore.self) private var actions
 
     private var help: String {
-        guard let action else { return "Fill in the required fields" }
+        guard let action else { return note ?? "Fill in the required fields" }
         let lines = [shortcut ? "\(title) (⌘↩ while typing here)" : nil, note, action.displayCommand]
         return lines.compactMap(\.self).joined(separator: "\n")
     }
