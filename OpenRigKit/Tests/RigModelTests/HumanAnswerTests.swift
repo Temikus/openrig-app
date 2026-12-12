@@ -30,7 +30,7 @@ import Testing
                             "unansweredCount": 0}}
                 """)
         #expect(item.humanAnswers["builds"] == .option("both"))
-        #expect(item.humanAnswers["review"] == .typedReply("Ask design first."))
+        #expect(item.humanAnswers["review"] == .typedReply("Ask design first.", unansweredCount: 0))
         #expect(item.humanQuestions.filter { item.humanAnswers[$0.id] == nil }.map(\.id) == ["ship"])
     }
 
