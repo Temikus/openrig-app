@@ -48,9 +48,13 @@ public enum PromptOutcome: Equatable, Sendable {
             case .actorMismatch(let who): self = .failed(who)
             case .unpaired: self = .failed("The Mac no longer accepts this phone. Nothing was sent.")
             case .targetNeedsInput, .refused: self = .failed("The Mac refused it.")
-            case .decoding: self = .failed("The Mac's answer didn't make sense to this phone.")
+            // The answer went out, so it may have been done.
+            case .decoding:
+                self = .failed(
+                    "The answer from the Mac didn't make sense to this phone. Look on the Mac before trying again.")
             case .notFound, .failed, .refusedSaying:
-                self = .failed(RelayErrorWords.said(error) ?? "The Mac couldn't do it and didn't say why.")
+                self = .failed(
+                    RelayErrorWords.said(error) ?? "The Mac couldn't do it and didn't say why. Look on the Mac.")
             }
         }
     }

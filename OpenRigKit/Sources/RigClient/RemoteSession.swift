@@ -10,6 +10,8 @@ public final class RemoteSession {
     /// Nil until the first check after pairing or launch finishes.
     public private(set) var status: RemoteStatus?
     public private(set) var checking = false
+    /// A refresh was asked for while a check ran.
+    private var recheck = false
     /// The last list read. Kept while the Mac is out of reach, marked with `lastReached`.
     public private(set) var needs: AppNeedsMe?
     public private(set) var lastReached: Date?
@@ -190,15 +192,24 @@ public final class RemoteSession {
     // MARK: Checking
 
     /// Checks the current pairing. If the pairing changes while a check runs, that check's result is dropped and the
-    /// new pairing is checked, so a new pairing never waits on an old one.
+    /// new pairing is checked, so a new pairing never waits on an old one. A refresh asked for while a check runs
+    /// returns at once, and the running one checks once more after, so an `unpaired` heard meanwhile shows now.
     public func refresh() async {
-        guard !checking else { return }
-        checking = true
-        while let current = pairing, await !check(current) {}
-        // An unconfirmed answer landed with more to send: read again, so the rest goes at the new revision.
-        if !continuing.isEmpty {
-            while let current = pairing, await !check(current) {}
+        guard !checking else {
+            recheck = true
+            return
         }
+        checking = true
+        var reread = false
+        repeat {
+            recheck = false
+            while let current = pairing, await !check(current) {}
+            // An unconfirmed answer landed with more to send: read again, so the rest goes at the new revision.
+            if !continuing.isEmpty, !reread {
+                reread = true
+                recheck = true
+            }
+        } while recheck
         checking = false
         await continueChains()
     }

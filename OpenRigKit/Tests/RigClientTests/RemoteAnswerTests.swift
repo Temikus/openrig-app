@@ -32,10 +32,11 @@ import Testing
         let script = Script(try [.status(200, needsMe())] + replies)
         let endpoint = RemoteEndpoint(kind: .loopback, host: "127.0.0.1", port: 7433)
         let client = script.client()
+        // Paired already: `pair(link:)` starts a check of its own, which would read the script out of turn.
         let remote = RemoteSession(
-            store: MemoryPairingStore(), outbox: outbox, answerRetryDelay: .zero,
+            store: MemoryPairingStore(RemotePairing(code: try PairingCode(parsing: link), pairedAt: .now)),
+            outbox: outbox, answerRetryDelay: .zero,
             connect: { _ in RemoteConnector.Outcome(status: .connected(endpoint), client: client) })
-        remote.pair(link: link)
         await remote.refresh()
         return (remote, script)
     }

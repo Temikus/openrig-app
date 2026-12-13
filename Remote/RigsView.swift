@@ -14,8 +14,8 @@ final class RigsStore {
     var prompts: [String: String] = [:]
     /// The prompt each command was read for (`RelaySeat.promptObservedAt`), by session.
     private var promptsReadFor: [String: String] = [:]
-    /// The last read that failed, in words. Cleared by the next one that works.
-    var readError: String?
+    /// The last read that failed. Cleared by the next one that works.
+    var readError: ReadError?
     /// Drafts by session, kept until sent.
     var messageDrafts: [String: String] = [:]
     var taskDrafts: [String: (summary: String, body: String)] = [:]
@@ -25,6 +25,12 @@ final class RigsStore {
     struct SendResult: Equatable {
         var ok: Bool
         var words: String
+    }
+
+    struct ReadError: Equatable {
+        var words: String
+        /// Only a Mac out of reach gets the Wi-Fi symbol: a refusal or an old app isn't a network problem.
+        var symbol: String
     }
 
     /// Takes the session's client. Another client means another pairing or address: drop what the old one read.
@@ -82,7 +88,9 @@ final class RigsStore {
 
     private func note(_ error: RelayDeskError, macName: String) {
         // Nil when the screen went away: keep what's shown.
-        if let words = RelayErrorWords.read(error, mac: macName) { readError = words }
+        guard let words = RelayErrorWords.read(error, mac: macName) else { return }
+        let reach = if case .unreachable = error { true } else { error == .lostReply }
+        readError = ReadError(words: words, symbol: reach ? "wifi.exclamationmark" : "exclamationmark.triangle")
     }
 
     func message(_ text: String, to seat: RelaySeat) async {
@@ -168,7 +176,9 @@ struct RigsView: View {
     var viaRelay: Bool { model.pairing?.code.reaches.contains { $0.kind == .lan } == true }
 
     @ViewBuilder var content: some View {
-        if !viaRelay {
+        if model.status == .unpaired {
+            UnpairedState()
+        } else if !viaRelay {
             ContentUnavailableView {
                 Label("Rigs need the Wi-Fi link", systemImage: "wifi.slash")
             } description: {
@@ -178,7 +188,7 @@ struct RigsView: View {
             }
         } else if let rigs = store.rigs {
             List {
-                if let readError = store.readError { ReadErrorRow(words: readError) }
+                if let readError = store.readError { ReadErrorRow(error: readError) }
                 ForEach(rigs, id: \.id) { rig in
                     NavigationLink(value: RigsLink.rig(rig.name)) {
                         // What Needs you lists for this rig. The rows can fall short of the tab badge: an item whose
@@ -194,9 +204,9 @@ struct RigsView: View {
             }
         } else if let readError = store.readError {
             ContentUnavailableView {
-                Label("Can't show rigs", systemImage: "wifi.exclamationmark")
+                Label("Can't show rigs", systemImage: readError.symbol)
             } description: {
-                Text(readError)
+                Text(readError.words)
             }
         } else if store.client == nil, let status = model.status, !isConnected(status) {
             // The session has no client until it reaches the Mac; Needs you says why in full.
@@ -249,13 +259,13 @@ struct RigRow: View {
 
 /// A banner for a read that failed, over what was shown last.
 struct ReadErrorRow: View {
-    var words: String
+    var error: RigsStore.ReadError
 
     var body: some View {
         Label {
-            Text(words)
+            Text(error.words)
         } icon: {
-            Image(systemName: "wifi.exclamationmark").foregroundStyle(Color.statusBad)
+            Image(systemName: error.symbol).foregroundStyle(Color.statusBad)
         }
         .font(.subheadline)
     }
@@ -291,16 +301,16 @@ struct RigScreen: View {
     @ViewBuilder var content: some View {
         if let seats = store.seats[rig] {
             List {
-                if let readError = store.readError { ReadErrorRow(words: readError) }
+                if let readError = store.readError { ReadErrorRow(error: readError) }
                 ForEach(seats, id: \.session) { seat in
                     NavigationLink(value: RigsLink.seat(rig: rig, session: seat.session)) { SeatRow(seat: seat) }
                 }
             }
         } else if let readError = store.readError {
             ContentUnavailableView {
-                Label("Can't show \(rig)", systemImage: "wifi.exclamationmark")
+                Label("Can't show \(rig)", systemImage: readError.symbol)
             } description: {
-                Text(readError)
+                Text(readError.words)
             }
         } else {
             ProgressView()
@@ -379,9 +389,9 @@ struct SeatScreen: View {
                 content(seat)
             } else if let readError = store.readError {
                 ContentUnavailableView {
-                    Label("Can't show this seat", systemImage: "wifi.exclamationmark")
+                    Label("Can't show this seat", systemImage: readError.symbol)
                 } description: {
-                    Text(readError)
+                    Text(readError.words)
                 }
             } else {
                 ProgressView()

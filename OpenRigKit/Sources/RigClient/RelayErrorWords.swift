@@ -9,7 +9,7 @@ public enum RelayErrorWords {
         case .unpaired: "\(mac) no longer accepts this phone. Pair again from OpenRig on the Mac."
         case .refused: "\(mac) can't show this yet. Update OpenRig on the Mac."
         case .decoding: misread(mac)
-        case .failed(""): "\(mac) couldn't show this and didn't say why."
+        case .failed(""): "\(mac) couldn't show this and didn't say why. Look on the Mac."
         default: said(error) ?? "\(mac) couldn't show this."
         }
     }
@@ -31,11 +31,11 @@ public enum RelayErrorWords {
         switch error {
         case .unreachable, .cancelled: "Couldn't reach \(mac). Nothing was sent."
         case .notForYou: "This is no longer waiting on you. Nothing was sent."
-        case .unpaired: "\(mac) no longer accepts this phone. Nothing was sent."
+        case .unpaired: "\(mac) no longer accepts this phone. Nothing was sent. Pair again from OpenRig on the Mac."
         case .lostReply: "\(mac) didn't reply, so it may have been done. Look on the Mac before trying again."
         case .refused: "\(mac) can't do this yet. Nothing was done. Update OpenRig on the Mac."
-        case .decoding: "\(mac)'s answer didn't make sense to this phone. Look on the Mac before trying again."
-        case .failed(""): "\(mac) couldn't do it and didn't say why."
+        case .decoding: "The answer from \(mac) didn't make sense to this phone. Look on the Mac before trying again."
+        case .failed(""): "\(mac) couldn't do it and didn't say why. Look on the Mac."
         default: said(error) ?? "\(mac) refused it. Nothing was done."
         }
     }
@@ -51,6 +51,6 @@ public enum RelayErrorWords {
 
     /// Either app can be the older one, so name both.
     private static func misread(_ mac: String) -> String {
-        "\(mac)'s answer didn't make sense to this phone. Update OpenRig on both."
+        "The answer from \(mac) didn't make sense to this phone. Update OpenRig on both."
     }
 }

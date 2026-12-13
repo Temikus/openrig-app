@@ -90,6 +90,22 @@ import Testing
         #expect(mac.hosts.prefix(2) == ["127.0.0.1", "localhost"])
     }
 
+    /// A refresh asked for during a check, e.g. by a call that heard `unpaired`, isn't dropped: one more check follows.
+    @Test func aRefreshDuringACheckChecksOnceMore() async throws {
+        let mac = FakeMac([:], holding: "127.0.0.1")
+        let remote = session(
+            mac, store: MemoryPairingStore(RemotePairing(code: try PairingCode(parsing: linkA), pairedAt: .now)))
+        let running = Task { await remote.refresh() }
+        await mac.waitUntilHeld()
+        await remote.refresh()
+        await remote.refresh()
+        // Enough for two checks: a session that dropped the asks would check once and leave one unused.
+        mac.release()
+        mac.release()
+        await running.value
+        #expect(mac.hosts == ["127.0.0.1", "127.0.0.1"], "two asks during one check make one more check")
+    }
+
     @Test func unpairingDuringACheckLeavesNoStatus() async throws {
         let mac = FakeMac([:], holding: "127.0.0.1")
         let remote = session(
