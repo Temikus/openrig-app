@@ -597,6 +597,7 @@ struct ResolvePanel: View {
     @State private var decision = ""
     /// ⌘↩ was refused. The caption waits for this, so it doesn't flash while typing.
     @State private var refusedShortcut = false
+    @State private var selection: TextSelection?
     @FocusState private var focus: PanelControl?
 
     private var key: String { "resolve:\(item.id)" }
@@ -607,7 +608,8 @@ struct ResolvePanel: View {
             if let on = item.blockedOn {
                 Text("Blocked on \(on)").font(.caption).foregroundStyle(.secondary)
             }
-            TextField("Your decision", text: $decision, axis: .vertical).lineLimit(2...5)
+            quickDecisions
+            TextField("Your decision", text: $decision, selection: $selection, axis: .vertical).lineLimit(2...5)
                 .focused($focus, equals: .text)
                 .keepsDraft($decision, key, "decision")
             if refusedShortcut, let hint = typed.shortcutHint {
@@ -627,6 +629,23 @@ struct ResolvePanel: View {
         .background { if focus != nil && !typed.allowsShortcut { refusedShortcutClaim } }
         // A hint for blank stays wrong once a letter is typed: wait for the next ⌘↩.
         .onChange(of: typed.shortcutHint) { refusedShortcut = false }
+    }
+
+    /// Fill the field and put the cursor at its end, so ⌘↩ or a click sends it and typing adds to it. A tap never
+    /// resolves: one stray click must not unpark the row (#54). They hold no ⌘↩ of their own.
+    private var quickDecisions: some View {
+        HStack(spacing: 6) {
+            ForEach(ResolveDecision.Quick.allCases, id: \.self) { quick in
+                Button(quick.rawValue) {
+                    decision = ResolveDecision.draft(decision, picking: quick)
+                    focus = .text
+                    selection = TextSelection(insertionPoint: decision.endIndex)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Fills in “\(quick.text)” Nothing is sent until you resolve.")
+            }
+        }
     }
 
     /// Holds ⌘↩ while the panel has focus and the decision can't take it: a press beeps and explains instead of
