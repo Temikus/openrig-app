@@ -43,7 +43,9 @@ public struct ResolveDecision: Sendable, Equatable {
     /// The field after picking `quick`: its phrase replaces a phrase already there, and goes in front of a typed note.
     public static func draft(_ raw: String, picking quick: Quick) -> String {
         var note = ResolveDecision(raw).text
-        if let old = Quick.allCases.first(where: { note == $0.text || note.hasPrefix($0.text + " ") }) {
+        if let old = Quick.allCases.first(where: {
+            note.hasPrefix($0.text) && note.dropFirst($0.text.count).first?.isWhitespace != false
+        }) {
             note = String(note.dropFirst(old.text.count)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return note.isEmpty ? quick.text : "\(quick.text) \(note)"

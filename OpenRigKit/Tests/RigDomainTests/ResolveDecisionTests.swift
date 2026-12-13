@@ -87,6 +87,8 @@ import Testing
         #expect(
             ResolveDecision.draft("Go ahead. \(note)", picking: .wait) == "\(ResolveDecision.Quick.wait.text) \(note)")
         #expect(ResolveDecision.draft("Go ahead. \(note)", picking: .goAhead) == "Go ahead. \(note)")
+        // A note on the next line is still a note after the phrase.
+        #expect(ResolveDecision.draft("Go ahead.\n\(note)", picking: .cancel) == "Cancel. Drop this work. \(note)")
     }
 
     /// A note that only starts like a phrase is the person's own text, not a phrase to swap.
