@@ -24,11 +24,10 @@ struct SeatDetail: View {
             ? AnyLayout(HStackLayout(alignment: .top, spacing: 20))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: 20))
         VStack(alignment: .leading, spacing: 14) {
-            Button("All Seats", systemImage: "chevron.left") { model.detailSeat = nil }
-                .buttonStyle(.borderless)
-                // Typing in the notes or the filter keeps Esc.
-                .keyboardShortcut(model.detailTyping ? nil : .cancelAction)
-                .help("Back to the seat list (Esc). Your notes and skills are kept.")
+            // Typing in the notes or the filter keeps Esc.
+            AllSeatsLink(
+                escape: !model.detailTyping, help: "Back to the seat list (Esc). Your notes and skills are kept."
+            ) { model.detailSeat = nil }
             VStack(alignment: .leading, spacing: 2) {
                 Text(seat.member).font(.title2.bold())
                 Text(subtitle(role: role)).foregroundStyle(.secondary)
@@ -44,13 +43,14 @@ struct SeatDetail: View {
                 )
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .readableWidth()
             }
             layout {
                 // Grouped, so VoiceOver reads one column, then the other, not across them line by line.
                 SeatGuidanceList(model: model, seat: seat)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .contain)
-                    .accessibilityLabel("What \(seat.member) reads at startup")
+                    .accessibilityLabel("What the \(seat.member) seat reads at startup")
                 // Shown for a community seat too, so skills added before a runtime change can be removed.
                 SeatSkills(model: model, seat: seat, role: role)
                     .frame(width: wide ? 260 : nil)
@@ -88,11 +88,12 @@ private struct SeatGuidanceList: View {
         let layers = model.detailReads?.guidance ?? []
         VStack(alignment: .leading, spacing: 8) {
             Text(
-                "What \(seat.member) reads when it starts, in this order. You edit Seat notes here. The other layers "
-                    + "are shared files, shown read-only."
+                "What the \(seat.member) seat reads when it starts, in this order. You edit Seat notes here. The other "
+                    + "layers are shared files, shown read-only."
             )
             .font(.callout).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+            .readableWidth()
             ForEach(Array(layers.enumerated()), id: \.element.id) { index, layer in
                 DisclosureGroup(
                     isExpanded: Binding(
@@ -135,9 +136,10 @@ private struct LayerBody: View {
             if let detail = layer.detail {
                 Text(detail).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableWidth()
             }
             if let about = layer.about {
-                Text(about).font(.callout).fixedSize(horizontal: false, vertical: true)
+                Text(about).font(.callout).fixedSize(horizontal: false, vertical: true).readableWidth()
             }
             if layer.isEditable {
                 NotesField(model: model, seat: seat)
@@ -145,6 +147,7 @@ private struct LayerBody: View {
                 Text(layer.missing ?? "No files in this layer.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableWidth()
                 if layer.kind == .project, let folder = model.folder {
                     Button("Show Project in Finder") {
                         NSWorkspace.shared.activateFileViewerSelecting([folder])
@@ -166,6 +169,7 @@ private struct LayerBody: View {
                     )
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableWidth()
                 }
             }
         }
@@ -179,11 +183,12 @@ private struct NotesField: View {
     let seat: RigDraft.Seat
 
     var body: some View {
-        let placeholder = "Anything only \(seat.member) should know, such as \"Ask before changing the public API.\""
+        let placeholder =
+            "Anything only the \(seat.member) seat should know, such as \"Ask before changing the public API.\""
         let focused = model.notesFocused
         NotesEditor(
             text: Binding(get: { seat.notes }, set: { model.setNotes($0, for: seat.id) }),
-            label: "Seat notes for \(seat.member)", placeholder: placeholder,
+            label: "Seat notes for the \(seat.member) seat", placeholder: placeholder,
             focused: { if model.notesFocused != $0 { model.notesFocused = $0 } },
             escape: { model.detailSeat = nil }
         )
@@ -404,7 +409,7 @@ private struct SeatSkills: View {
                     adding.toggle()
                 }
                 .controlSize(.small)
-                .help(adding ? "Hide the skills you can add" : "Add a skill for \(seat.member) only")
+                .help(adding ? "Hide the skills you can add" : "Add a skill for the \(seat.member) seat only")
             }
             group("From the \(role) role") {
                 if roleSkills.isEmpty {
@@ -412,9 +417,9 @@ private struct SeatSkills: View {
                 }
                 ForEach(roleSkills, id: \.self) { id in row(id, reads?.summaries[id]) }
             }
-            group("Added for \(seat.member)") {
+            group("Added for the \(seat.member) seat") {
                 if seat.addedSkills.isEmpty {
-                    empty("None yet. Add Skill… adds one for \(seat.member) only.")
+                    empty("None yet. Add Skill… adds one for the \(seat.member) seat only.")
                 }
                 ForEach(seat.addedSkills) { skill in
                     row(skill.id, skill.summary) {
@@ -424,7 +429,7 @@ private struct SeatSkills: View {
                             Image(systemName: "xmark").frame(width: 24, height: 24).contentShape(.rect)
                         }
                         .buttonStyle(.borderless)
-                        .help("Remove \(skill.id) from \(seat.member). ⌘Z puts it back.")
+                        .help("Remove \(skill.id) from the \(seat.member) seat. ⌘Z puts it back.")
                         .accessibilityLabel("Remove \(skill.id)")
                     }
                 }
@@ -442,12 +447,15 @@ private struct SeatSkills: View {
             Text(
                 model.delivery(for: seat.runtime) != .builtIn
                     ? "OpenRig doesn't install skills for \(seat.runtime). Skills you add are kept in the rig's spec "
-                        + "for \(seat.member), and installed if you switch it to one of OpenRig's own runtimes."
-                    : "Role skills come with every \(role) seat. Skills you add go to \(seat.member) only, installed "
-                        + "when it starts. OpenRig installs a skill's SKILL.md, not the other files in its folder."
+                        + "for the \(seat.member) seat, and installed if you switch it to one of OpenRig's own "
+                        + "runtimes."
+                    : "Role skills come with every \(role) seat. Skills you add go to the \(seat.member) seat only, "
+                        + "installed when it starts. OpenRig installs a skill's SKILL.md, not the other files in its "
+                        + "folder."
             )
             .font(.caption).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+            .readableWidth()
         }
         .onDisappear { model.filterFocused = false }
     }

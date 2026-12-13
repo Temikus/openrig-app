@@ -9,7 +9,6 @@ struct NewRigSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.undoManager) private var undoManager
     @State private var confirmingDiscard = false
-    @State private var confirmingRoleDiscard = false
     @State private var hoveredStep: NewRigStore.Step?
     @Environment(\.appearsActive) private var appearsActive
 
@@ -47,7 +46,7 @@ struct NewRigSheet: View {
         } message: {
             Text(
                 model.isSaved
-                    ? "\(model.name) stays in your library as it was last saved; changes made since aren't kept. "
+                    ? "The \(model.name) rig stays in your library as it was last saved; changes made since aren't kept. "
                         + "Start it later with rig up \(model.name)."
                     : "Your choices here won't be kept. Nothing on disk changes, and your project folder isn't touched."
             )
@@ -137,23 +136,20 @@ struct NewRigSheet: View {
         .overlay(alignment: .top) { Divider() }
     }
 
-    /// While Add Seat shows, the footer is its action row: Cancel (Esc) closes the panel, not the sheet.
+    /// While Add Seat shows, the footer is its action row. The panel's All Seats (Esc) closes it.
     @ViewBuilder private func addSeatActions(_ form: AddSeatForm) -> some View {
         let problem = model.problem(adding: form)
         // The Links row sits below the fold on a short sheet: the footer says them where Add Seat is pressed.
         let links = model.links(adding: form).map { "Links: " + AddSeatPanel.linksText($0, form: form, model: model) }
         Text(problem ?? links ?? "").foregroundStyle(.secondary)
         Spacer(minLength: 8)
-        Button("Cancel") { model.adding = nil }
-            // Esc with a search typed clears it first (AddSeatPanel).
-            .keyboardShortcut(form.search.isEmpty ? .cancelAction : nil)
         Button("Add Seat") { model.add(form) }
             .keyboardShortcut(.defaultAction)
             .disabled(problem != nil)
     }
 
-    /// While New role shows, the footer is its action row. Cancel (Esc) asks first when there is a draft or one is on
-    /// its way, and goes back to Add Seat or the seat's detail; Save (Return) saves the role.
+    /// While New role shows, the footer is its action row: Save (Return) saves the role. The panel's All Seats (Esc)
+    /// leaves it.
     @ViewBuilder private func newRoleActions(_ role: NewRoleStore) -> some View {
         let name = role.name
         if role.phase == .saving {
@@ -177,26 +173,6 @@ struct NewRigSheet: View {
             Text("Draft the role first. You can edit all of it before saving.").foregroundStyle(.secondary)
         }
         Spacer(minLength: 8)
-        // After a save, the role is in the library: Close loses nothing, so it doesn't ask.
-        Button(role.saved == nil ? "Cancel" : "Close") {
-            if role.hasWork { confirmingRoleDiscard = true } else { model.closeRole() }
-        }
-        // Esc in role.md or the skill filter is theirs first.
-        .keyboardShortcut(role.ownsEscape ? nil : .cancelAction)
-        .disabled(role.phase == .saving)
-        .help(
-            role.saved != nil
-                ? "Go back. \(name) stays in your library."
-                : role.phase == .drafting || role.requestOpen
-                    ? "Withdraw the request and go back" : "Go back without saving the role"
-        )
-        .confirmationDialog("Discard the new role?", isPresented: $confirmingRoleDiscard) {
-            Button("Discard Role", role: .destructive) { model.closeRole() }
-            Button("Keep Editing", role: .cancel) {}
-                .keyboardShortcut(.defaultAction)
-        } message: {
-            Text(roleDiscardText(role))
-        }
         Button(role.saveTitle) { Task { await model.saveRole() } }
             // Return in role.md is a new line, and in the request field never saves.
             .keyboardShortcut(role.ownsReturn ? nil : .defaultAction)
@@ -205,26 +181,12 @@ struct NewRigSheet: View {
                     || role.phase == .drafting)
     }
 
-    private func roleDiscardText(_ role: NewRoleStore) -> String {
-        let open = role.phase == .drafting || role.requestOpen
-        let withdrawn = open ? " The request to the kernel's lead is withdrawn." : ""
-        guard role.draft != nil else {
-            return
-                (role.phase == .drafting
-                ? "The draft on its way is lost."
-                : "A draft the kernel's lead sends later "
-                    + "is lost.") + withdrawn
-        }
-        let lost = role.isEdited ? "the draft and your edits are lost" : "the draft is lost"
-        return "\(role.name) isn't saved, so \(lost)." + withdrawn
-    }
-
     /// While a seat's detail shows, the footer is its own: Done (Return) and the detail's All Seats (Esc) go back to
     /// the list, not to another step or out of the sheet.
     @ViewBuilder private func detailActions(_ seat: RigDraft.Seat) -> some View {
         Text(
-            "Changes here are for \(seat.member) only. The \(model.roles[seat.id] ?? "seat's") role and its files "
-                + "don't change."
+            "Changes here are for the \(seat.member) seat only. The \(model.roles[seat.id] ?? "seat's") role and its "
+                + "files don't change."
         )
         .foregroundStyle(.secondary)
         Spacer(minLength: 8)
@@ -238,7 +200,7 @@ struct NewRigSheet: View {
             Text(message).foregroundStyle(.red).lineLimit(2).textSelection(.enabled)
         } else if model.isLaunching {
             ProgressView().controlSize(.small)
-            Text("Launching \(model.name)…").foregroundStyle(.secondary)
+            Text("Launching the \(model.name) rig…").foregroundStyle(.secondary)
         } else if let problem {
             Text(problem).foregroundStyle(model.step == .review ? .red : .secondary)
         } else if model.step == .start, let picked = model.picked {
@@ -275,6 +237,26 @@ struct NewRigSheet: View {
 }
 
 func seatCount(_ n: Int) -> String { n == 1 ? "1 seat" : "\(n) seats" }
+
+extension View {
+    /// Caps a subtitle or caption at about 100 characters a line; the sheet's step is up to 950 pt wide.
+    func readableWidth() -> some View { frame(maxWidth: 620, alignment: .leading) }
+}
+
+/// "‹ All Seats" above a panel that replaces the seat list (Add Seat, New role, a seat's detail), with Esc unless the
+/// panel's text field needs it. The footer's Cancel only ever closes New Rig.
+struct AllSeatsLink: View {
+    var escape = true
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button("All Seats", systemImage: "chevron.left", action: action)
+            .buttonStyle(.borderless)
+            .keyboardShortcut(escape ? .cancelAction : nil)
+            .help(help)
+    }
+}
 
 extension Runtime {
     /// The runtimes a seat's pop-up offers. Stub is a test adapter: DEBUG builds only.
@@ -320,6 +302,7 @@ struct NewRigStart: View {
                 Text("What will this rig work on?").font(.title2.bold())
                 Text("Pick the project folder and a name, then a template or a blank rig.")
                     .foregroundStyle(.secondary)
+                    .readableWidth()
             }
             VStack(alignment: .leading, spacing: 4) {
                 folderAndName
@@ -335,9 +318,11 @@ struct NewRigStart: View {
             }
             if model.isSaved {
                 Text(
-                    "\(model.name) is saved to your library, so its name and template are fixed. Seats can still change."
+                    "The \(model.name) rig is saved to your library, so its name and template are fixed. "
+                        + "Seats can still change."
                 )
                 .font(.caption).foregroundStyle(.secondary)
+                .readableWidth()
             }
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 12) {
@@ -367,7 +352,7 @@ struct NewRigStart: View {
                 ProgressView("Reading the spec library…").frame(maxWidth: .infinity)
             } else if let error = model.loadError {
                 ContentUnavailableView {
-                    Label("No Templates", systemImage: "square.stack.3d.up.slash")
+                    Label("No templates", systemImage: "square.stack.3d.up.slash")
                 } description: {
                     Text(error)
                 } actions: {
@@ -561,6 +546,7 @@ struct HarnessCaption: View {
             }
         }
         .font(.caption).foregroundStyle(.secondary)
+        .readableWidth()
         .confirmationDialog(
             "Add a preset for \(pending?.name ?? "")?",
             isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -626,10 +612,11 @@ struct NewRigSeats: View {
                             : "")
                 )
                 .foregroundStyle(.secondary)
+                .readableWidth()
             }
             if let draft = model.draft, draft.seats.isEmpty {
                 ContentUnavailableView {
-                    Label("No Seats Yet", systemImage: "person.2")
+                    Label("No seats yet", systemImage: "person.2")
                 } description: {
                     Text("Each seat is an agent playing a role, such as orchestrator or reviewer, or a plain terminal.")
                     RolesStatus(model: model)
@@ -674,11 +661,13 @@ struct NewRigSeats: View {
         .font(.caption)
         .foregroundStyle(.secondary)
         .fixedSize(horizontal: false, vertical: true)
+        .readableWidth()
         // The preview draws each link; this says where an added seat's come from.
         if !draft.addedEdges.isEmpty {
             Text("Links for added seats come from how the templates use their roles.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .readableWidth()
         }
         if !model.needingPresets.isEmpty || model.presetFailure != nil { HarnessCaption(model: model) }
     }
@@ -700,7 +689,9 @@ struct NewRoleLink: View {
         let unavailable = model.newRoleUnavailable
         let seat = model.adding == nil ? model.detailSeat.flatMap(model.seat) : nil
         VStack(alignment: .leading, spacing: 3) {
-            Button(seat.map { "Make a new role for \($0.member)…" } ?? "None of the roles fit? Make a new role…") {
+            Button(
+                seat.map { "Make a new role for the \($0.member) seat…" } ?? "None of the roles fit? Make a new role…"
+            ) {
                 model.makeRole()
             }
             .buttonStyle(.link)
@@ -710,6 +701,7 @@ struct NewRoleLink: View {
                 Text(note)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableWidth()
                     .accessibilityHidden(unavailable != nil)
             }
         }
@@ -717,8 +709,8 @@ struct NewRoleLink: View {
 
     private func replaceNote(_ seat: RigDraft.Seat) -> String {
         let role = model.roles[seat.id] ?? "current"
-        return "The kernel's lead drafts a role from your request, and \(seat.member) takes it in place of the \(role) "
-            + "role. The \(role) role itself doesn't change."
+        return "The kernel's lead drafts a role from your request, and the \(seat.member) seat takes it in place of "
+            + "the \(role) role. The \(role) role itself doesn't change."
     }
 }
 
@@ -778,18 +770,22 @@ struct AddSeatPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            AllSeatsLink(escape: form.search.isEmpty, help: "Back to the seat list without adding a seat (Esc)") {
+                model.adding = nil
+            }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Add a Seat").font(.title2.bold())
+                Text("Add a seat").font(.title2.bold())
                 Text("Pick a role. OpenRig suggests a name, pod and runtime you can change.")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableWidth()
             }
             roles
             Divider()
             fields
         }
         .onAppear { focus = .search }
-        // Esc clears the search first; the footer's Cancel waits until it is empty.
+        // Esc clears the search first; All Seats waits until it is empty.
         .onKeyPress(.escape) {
             guard !form.search.isEmpty else { return .ignored }
             form.search = ""
@@ -822,6 +818,7 @@ struct AddSeatPanel: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .readableWidth()
             NewRoleLink(model: model)
         }
     }
@@ -1057,6 +1054,7 @@ struct AddSeatPanel: View {
                 Text(help)
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableWidth()
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -1092,7 +1090,7 @@ struct SeatRow: View {
                     Button(seat.member) { model.detailSeat = seat.id }
                         .buttonStyle(.link)
                         .fontWeight(.semibold)
-                        .help("Show what \(seat.member) reads at startup, and give it notes or skills")
+                        .help("Show what the \(seat.member) seat reads at startup, and give it notes or skills")
                         .accessibilityHint("Shows what it reads at startup, its notes and its skills")
                 }
                 Text(["\(seat.pod) pod", seat.extras].compactMap(\.self).joined(separator: " · "))
@@ -1182,7 +1180,7 @@ struct SeatRow: View {
 
     private var otherModel: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Model ID for \(seat.member)").font(.headline)
+            Text("Model ID for the \(seat.member) seat").font(.headline)
             TextField(placeholder, text: $typed)
                 .frame(width: 240)
                 .onSubmit(useTyped)
@@ -1262,7 +1260,7 @@ struct NewRigReview: View {
     private var summary: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Ready to launch \(model.name)?").font(.title2.bold())
+                Text("Ready to launch the \(model.name) rig?").font(.title2.bold())
                 Text(
                     "\(seatCount(model.draft?.seats.count ?? 0)) in \(model.folder?.path(percentEncoded: false) ?? ""). "
                         + "Each seat starts in its own terminal."
@@ -1271,15 +1269,18 @@ struct NewRigReview: View {
                 .lineLimit(3)
                 .truncationMode(.middle)
                 .help(model.folder?.path(percentEncoded: false) ?? "")
+                .readableWidth()
             }
             checks
             VStack(alignment: .leading, spacing: 6) {
                 Text(
                     model.isSaved
-                        ? "\(model.name) is in your library. Launch Rig updates it with these seats, then starts it."
-                        : "Launch Rig saves this rig to your library as \(model.name), then starts it."
+                        ? "The \(model.name) rig is in your library. Launch Rig updates it with these seats, then "
+                            + "starts it."
+                        : "Launch Rig saves the \(model.name) rig to your library, then starts it."
                 )
                 .fixedSize(horizontal: false, vertical: true)
+                .readableWidth()
                 Text("Launch Rig runs").font(.caption).foregroundStyle(.secondary)
                 Text(model.commands.joined(separator: "\n"))
                     .font(.callout.monospaced())
@@ -1372,6 +1373,7 @@ struct NewRigReview: View {
             Text("OpenRig checked this rig without starting anything.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .readableWidth()
         } else {
             ProgressView("Checking the spec…").controlSize(.small)
         }

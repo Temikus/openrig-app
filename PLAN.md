@@ -702,6 +702,12 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - VoiceOver hears the preflight result, and each template card's seats, source and summary.
   - The sheet opens only over the window that asked (`newRigWindow`); one New Rig at a time, app-wide.
   - Copy shows "Copied" for 1.5 s; the picked card's ring greys in an inactive window; the sidebar button reads "New Rig…".
+- **Copy and layout (2026-12-13, #81, #83, #84, #87):**
+  - Subtitles, captions and field help stop at 620 pt (`readableWidth`), about 100 characters a line.
+  - Headings and empty-state titles use sentence case ("Add a seat", "New role", "No seats yet"); buttons, menu items and step names keep title case. The person chose this.
+  - Strings keep straight quotes and apostrophes, as the rest of the app does; the person chose this over curly ones.
+  - Rig and seat names come with their noun: "the proj-demo rig", "the build seat".
+  - Add Seat, New role and a seat's detail each have "‹ All Seats" (Esc) at the top; the footer's Cancel only closes New Rig. New role's All Seats asks "Discard the new role?" when there is work to lose, and goes back to the seat list.
 - **UX review fixes (2026-12-09, round 2):**
   - A failed launch shows only on Review, and clears on any edit or step change, so each step's own problem shows.
   - The Runtime pop-up offers Stub only in DEBUG builds (or on a seat already using it) and labels Terminal "Terminal (no agent)"; a terminal seat's Role reads "None".

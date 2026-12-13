@@ -632,19 +632,19 @@ extension RigDraft {
         if !memberFiles.isEmpty {
             layers.append(
                 GuidanceLayer(
-                    kind: .seat, name: "Seat startup", what: "The template's files for \(seat.member)",
+                    kind: .seat, name: "Seat startup", what: "The template's files for the \(seat.member) seat",
                     files: memberFiles))
         }
         if !isTerminal {
             layers.append(
                 GuidanceLayer(
-                    kind: .notes, name: "Seat notes", what: "Your instructions for \(seat.member)",
+                    kind: .notes, name: "Seat notes", what: "Your instructions for the \(seat.member) seat",
                     files: [
                         GuidanceFile(
                             path: Self.notesPath(seat), url: specFolder.appending(path: Self.notesPath(seat)),
                             delivery: .sent)
                     ],
-                    detail: "Sent to \(seat.member) after the layers above. Saved in the rig's spec as "
+                    detail: "Sent to the \(seat.member) seat after the layers above. Saved in the rig's spec as "
                         + "\(Self.notesPath(seat)), beside rig.yaml."))
         }
         if let assets, !isTerminal {
@@ -728,7 +728,7 @@ extension RigDraft {
             switch delivery {
             case .notDelivered:
                 "\(seat.runtime)'s preset takes only the first text file, and an earlier layer's comes first."
-            case .overBudget: "the files above fill \(seat.member)'s first message, which holds 100 KiB."
+            case .overBudget: "the files above fill the \(seat.member) seat's first message, which holds 100 KiB."
             default: nil
             }
         if let reason {
@@ -739,8 +739,8 @@ extension RigDraft {
         }
         let place =
             delivery == .firstMessageIfAllowed
-            ? "\(seat.member)'s first message, if \(seat.runtime)'s preset takes more than one file."
-            : "\(seat.member)'s first message, after the layers above."
+            ? "the \(seat.member) seat's first message, if \(seat.runtime)'s preset takes more than one file."
+            : "the \(seat.member) seat's first message, after the layers above."
         return (written ? "In \(place)" : "No notes yet, so nothing is sent. Notes written here go in \(place)") + saved
     }
 

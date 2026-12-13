@@ -122,13 +122,13 @@ final class NewRoleStore {
     /// The primary button's title. After a save the role is only being looked for again.
     var saveTitle: String {
         if saved != nil { return "Try Again" }
-        if let seat { return "Save and Give to \(seat.member)" }
+        if let seat { return "Save and Give to the \(seat.member) Seat" }
         return "Save Role"
     }
 
     /// What Save does, for the footer while nothing else needs saying.
     var saveText: String {
-        if let seat { return "Saves \(name) to your library and gives it to \(seat.member)." }
+        if let seat { return "Saves \(name) to your library and gives it to the \(seat.member) seat." }
         if case .seat = purpose { return "Saves \(name) to your library. Its seat is no longer in this rig." }
         return "Saves \(name) to your library and picks it in Add Seat."
     }
@@ -139,7 +139,7 @@ final class NewRoleStore {
         var parts = [Runtime.label(seat.runtime)]
         if let model = seat.model { parts.append(model) }
         if let effort = seat.effort { parts.append(ModelChoices.effortLabel(effort)) }
-        return "For seats added later. \(seat.member) keeps \(parts.joined(separator: " · "))"
+        return "For seats added later. The \(seat.member) seat keeps \(parts.joined(separator: " · "))"
             + (seat.model == nil ? " and takes this role's model." : ".")
     }
 
@@ -472,15 +472,17 @@ final class NewRoleStore {
         return await find(saved, draft.name)
     }
 
-    /// The saved role, once the library lists it. Until then the footer offers Try Again and Close.
+    /// The saved role, once the library lists it. Until then the footer offers Try Again, and the panel All Seats.
     private func find(_ saved: URL, _ name: String) async -> Role? {
         phase = .saving
         saveError = nil
         defer { if phase == .saving { phase = .drafted } }
         if let role = await rig.addedRole(at: saved) { return role }
         let next =
-            if let seat { "Try Again to give it to \(seat.member). Close keeps it in your library only." } else {
-                "Try Again, or Close and pick it in Add Seat later."
+            if let seat {
+                "Try Again to give it to the \(seat.member) seat. All Seats keeps it in your library only."
+            } else {
+                "Try Again, or go back to All Seats and pick it in Add Seat later."
             }
         return failSave(
             "\(name) is in your library, but the role list hasn't caught up. " + next,

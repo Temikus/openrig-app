@@ -8,15 +8,30 @@ struct NewRolePanel: View {
     let rig: NewRigStore
     @Bindable var role: NewRoleStore
     @State private var confirmingRedraft = false
+    @State private var confirmingDiscard = false
     @FocusState private var requestFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            // After a save, the role is in the library: leaving loses nothing, so it doesn't ask. Esc in role.md or
+            // the skill filter is theirs first.
+            AllSeatsLink(escape: !role.ownsEscape, help: backHelp) {
+                if role.hasWork { confirmingDiscard = true } else { rig.roleToAllSeats() }
+            }
+            .disabled(role.phase == .saving)
+            .confirmationDialog("Discard the new role?", isPresented: $confirmingDiscard) {
+                Button("Discard Role", role: .destructive) { rig.roleToAllSeats() }
+                Button("Keep Editing", role: .cancel) {}
+                    .keyboardShortcut(.defaultAction)
+            } message: {
+                Text(discardText)
+            }
             VStack(alignment: .leading, spacing: 4) {
-                Text("New Role").font(.title2.bold())
+                Text("New role").font(.title2.bold())
                 Text(subtitle)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableWidth()
             }
             request
             if role.draft != nil {
@@ -50,11 +65,32 @@ struct NewRolePanel: View {
             "Say what the role should do. The lead agent of your kernel rig (OpenRig's own rig) drafts it, then you "
             + "check and edit every part. "
         if let seat = role.seat {
-            return start + "Saving adds it to your role library and gives it to \(seat.member) in place of the "
-                + "\(rig.roles[seat.id] ?? "current") role. \(seat.member) keeps its name, runtime, model and effort "
+            return start + "Saving adds it to your role library and gives it to the \(seat.member) seat in place of "
+                + "the \(rig.roles[seat.id] ?? "current") role. The seat keeps its name, runtime, model and effort "
                 + "choices, notes, the skills you added and its links."
         }
         return start + "Saving adds it to your role library, for this rig and any later one."
+    }
+
+    private var backHelp: String {
+        if role.saved != nil { return "Back to the seat list (Esc). \(role.name) stays in your library." }
+        return role.phase == .drafting || role.requestOpen
+            ? "Withdraw the request and go back to the seat list (Esc)"
+            : "Back to the seat list without saving the role (Esc)"
+    }
+
+    private var discardText: String {
+        let open = role.phase == .drafting || role.requestOpen
+        let withdrawn = open ? " The request to the kernel's lead is withdrawn." : ""
+        guard role.draft != nil else {
+            return
+                (role.phase == .drafting
+                ? "The draft on its way is lost."
+                : "A draft the kernel's lead sends later "
+                    + "is lost.") + withdrawn
+        }
+        let lost = role.isEdited ? "the draft and your edits are lost" : "the draft is lost"
+        return "\(role.name) isn't saved, so \(lost)." + withdrawn
     }
 
     private var request: some View {
@@ -110,6 +146,7 @@ struct NewRolePanel: View {
                 Text("The kernel rig didn't start. Try Start Kernel again; if it fails again, check it after New Rig.")
                     .font(.callout).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
+                    .readableWidth()
                     .help(error)
             }
         } else {
@@ -151,6 +188,7 @@ struct NewRolePanel: View {
                             + "choose Save."
                     )
                     .font(.caption).foregroundStyle(.secondary)
+                    .readableWidth()
                 }
             }
         }
@@ -240,7 +278,7 @@ private struct DraftEditor: View {
         return NotesEditor(
             text: draft.guidance, label: "Guidance, role.md", placeholder: "# Role: …",
             focused: { if role.guidanceFocused != $0 { role.guidanceFocused = $0 } },
-            // Esc leaves the editor, so the next Esc reaches the footer's Cancel.
+            // Esc leaves the editor, so the next Esc reaches All Seats.
             escape: { NSApp.keyWindow?.makeFirstResponder(nil) }, ownUndo: true, monospaced: true
         )
         // A new draft is a new editor, with no undo steps from the last one.
@@ -403,6 +441,7 @@ private struct DraftEditor: View {
             Text(help)
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .readableWidth()
                 .accessibilityHidden(true)
         }
     }
