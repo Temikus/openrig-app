@@ -7,8 +7,9 @@ import Testing
 /// What the phone shows when the Mac refuses a call, from the relay's real answer to the words on each screen.
 extension RelayDeskClientTests {
     static let mac = "Artem's MacBook Pro"
-    static let bearerWords = "Update OpenRig on this phone: this Mac needs the newer app to act for it."
-    static let cannotCheckWords = "This Mac couldn't check this phone with OpenRig. Nothing was done."
+    static let bearerWords = "Update OpenRig on this phone: this Mac needs the newer app. Nothing was done."
+    static let cannotCheckWords =
+        "This Mac couldn't check this phone with its rig daemon. Nothing was done. Try again in a moment."
 
     /// The error each kind of call ends in: a read of rigs, a row action, and a message.
     func failures(_ client: RelayDeskClient) async -> (

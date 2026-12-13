@@ -250,7 +250,7 @@ public final class RelayServer: @unchecked Sendable {
         guard let bearer, bearer.split(whereSeparator: \.isWhitespace).count > 1 else {
             // Phone builds from before this check send no token. Relax here to let them act again.
             return RelayActions.error(
-                401, "bearer_required", "Update OpenRig on this phone: this Mac needs the newer app to act for it.")
+                401, "bearer_required", "Update OpenRig on this phone: this Mac needs the newer app. Nothing was done.")
         }
         let check = RelayRequest(method: "GET", path: "/api/apps/v1/capabilities", headers: ["Authorization": bearer])
         var status: Int?
@@ -264,7 +264,8 @@ public final class RelayServer: @unchecked Sendable {
         case 401: return RelayActions.error(401, "unpaired", "This Mac no longer accepts this phone. Pair it again.")
         default:
             return RelayActions.error(
-                502, "cannot_check", "This Mac couldn't check this phone with OpenRig. Nothing was done.")
+                502, "cannot_check",
+                "This Mac couldn't check this phone with its rig daemon. Nothing was done. Try again in a moment.")
         }
     }
 

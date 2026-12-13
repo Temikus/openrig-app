@@ -20,8 +20,8 @@ public enum RelayDeskError: Error, Equatable, Sendable {
     case notFound(String)
     /// The Mac doesn't offer this call: it is older than this phone.
     case refused
-    /// The Mac refused the call before doing anything, with words written for the person, e.g. `bearer_required`
-    /// ("Update OpenRig on this phone…") or `cannot_check`. Show them as they are.
+    /// The Mac refused the call with words written for the person: `bearer_required` ("Update OpenRig on this
+    /// phone…"), `cannot_check`, or a code from a newer Mac that this phone doesn't know. Show them as they are.
     case refusedSaying(String)
     /// The Mac couldn't do it, e.g. the seat's `rig send` failed. Empty when the Mac gave no reason.
     case failed(String)
@@ -177,6 +177,8 @@ public actor RelayDeskClient {
             throw .answeredThenNewPrompt
         } catch .unpaired where resent {
             // The refusal covers only the resend: the first try may have run.
+            throw .lostReply
+        } catch .actorMismatch where resent {
             throw .lostReply
         } catch .refusedSaying where resent {
             throw .lostReply

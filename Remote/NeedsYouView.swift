@@ -43,7 +43,7 @@ struct NeedsYouView: View {
         } else {
             switch model.status {
             case nil:
-                state { ProgressView("Connecting to \(model.macName)…") }
+                Self.state { ProgressView("Connecting to \(model.macName)…") }
             case .unreachable(let detail):
                 unavailable(
                     "Can't reach \(model.macName)", systemImage: "wifi.exclamationmark",
@@ -66,13 +66,7 @@ struct NeedsYouView: View {
                         "OpenRig needs Local Network access to reach your Mac on this Wi-Fi. Turn on Local Network for OpenRig in Settings."
                 ) { Button("Open Settings") { openSettings() }.buttonStyle(.borderedProminent) }
             case .unpaired:
-                unavailable(
-                    "This phone was unpaired", systemImage: "iphone.slash",
-                    description: "\(model.macName) no longer accepts this phone. Pair again from OpenRig on the Mac."
-                        + (model.unconfirmedPromptSeat.map {
-                            "\n\nAn answer you sent just before may have gone through. Look at \($0) on the Mac."
-                        } ?? "")
-                ) { Button("Pair again") { model.unpair() }.buttonStyle(.borderedProminent) }
+                UnpairedState()
             case .unsupportedDaemon:
                 unavailable(
                     "Can't talk to \(model.macName)", systemImage: "exclamationmark.triangle",
@@ -184,7 +178,7 @@ struct NeedsYouView: View {
     }
 
     /// Scrolls, so its button stays reachable at large text sizes and pull to refresh works. Centred when it fits.
-    func state(@ViewBuilder _ content: () -> some View) -> some View {
+    static func state(@ViewBuilder _ content: () -> some View) -> some View {
         ScrollView {
             content().frame(maxWidth: .infinity).padding(.vertical, 24)
         }
@@ -195,7 +189,7 @@ struct NeedsYouView: View {
         _ title: String, systemImage: String, description: String, detail: String? = nil,
         @ViewBuilder action: () -> some View
     ) -> some View {
-        state {
+        Self.state {
             ContentUnavailableView {
                 Label(title, systemImage: systemImage)
             } description: {
@@ -209,6 +203,27 @@ struct NeedsYouView: View {
 
     func openSettings() {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+    }
+}
+
+/// The phone was unpaired, on Needs you and Rigs alike. Either tab's prompt screen can leave an unconfirmed answer.
+struct UnpairedState: View {
+    @Environment(RemoteSession.self) private var model
+
+    var body: some View {
+        NeedsYouView.state {
+            ContentUnavailableView {
+                Label("This phone was unpaired", systemImage: "iphone.slash")
+            } description: {
+                Text(
+                    "\(model.macName) no longer accepts this phone. Pair again from OpenRig on the Mac."
+                        + (model.unconfirmedPromptSeat.map {
+                            "\n\nAn answer you sent just before may have gone through. Look at \($0) on the Mac."
+                        } ?? ""))
+            } actions: {
+                Button("Pair again") { model.unpair() }.buttonStyle(.borderedProminent)
+            }
+        }
     }
 }
 

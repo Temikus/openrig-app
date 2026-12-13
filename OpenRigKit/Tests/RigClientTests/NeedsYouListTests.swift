@@ -118,12 +118,13 @@ import Testing
             return endpoint
         }
         let standard = RemoteConnector.standardClient()
+        // Paired already: `pair(link:)` starts a check of its own, which would read the script out of turn.
         let remote = RemoteSession(
-            store: MemoryPairingStore(), outbox: MemoryAnswerOutbox(),
+            store: MemoryPairingStore(RemotePairing(code: try PairingCode(parsing: link), pairedAt: .now)),
+            outbox: MemoryAnswerOutbox(),
             connector: RemoteConnector(
                 client: { standard(toLoopback($0), $1) }, localNetworkDenied: { _ in false }),
             desk: { RelayTransport.deskClient(toLoopback($0), $1) })
-        remote.pair(link: link)
         return (server, remote)
     }
 

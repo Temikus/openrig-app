@@ -200,6 +200,22 @@ import Testing
         #expect(heard.peek == 1)
     }
 
+    /// As above, with the Mac acting as someone else by the resend: the first may still have run.
+    @Test func aResendRefusedAsActorMismatchIsStillUncertain() async throws {
+        let desk = ClientDesk()
+        let (first, one) = try await serve(desk)
+        let (second, two) = try await serve(desk)
+        defer { second.stop() }
+        let client = client(ports: [one, two])
+        let shown = try await client.prompt(session: Self.seat)
+        desk.onPerform = {
+            desk.mismatch = "This Mac now acts as sam@external."
+            first.stop()
+        }
+        await #expect(throws: RelayDeskError.lostReply) { try await client.allowOnce(shown) }
+        #expect(desk.done.count == 1)
+    }
+
     /// A read lost with its connection is asked again on a new one.
     @Test func aReadRetriesOnANewConnection() async throws {
         let desk = ClientDesk()
