@@ -69,10 +69,11 @@ screencapture -x -o -l "$WID" <scratchpad>/shot.png
 
 ```bash
 P="tell application \"System Events\" to tell (first process whose unix id is $PID)"
-osascript -e "$P to get entire contents of toolbar 1 of window 1"   # find the control
-TAB="radio button 3 of radio group 1 of group 1 of toolbar 1 of window 1"   # Terminals
-# A press right after launch did not always show: press until the control reports the new value, then capture.
-n=0; until [ "$(osascript -e "$P to get value of $TAB")" = 1 ]; do
+osascript -e "$P to get entire contents of window 1"   # find the control
+# The view tabs, in ViewMode order. System Events can't read their names, only their help ("Terminals (⌘3)").
+TAB="button 3 of group 2 of splitter group 1 of group 1 of splitter group 1 of group 1 of window 1"   # Terminals
+# A press right after launch did not always show: press until the tab reports it is selected, then capture.
+n=0; until [ "$(osascript -e "$P to get value of attribute \"AXSelected\" of $TAB" 2>/dev/null)" = true ]; do
     n=$((n + 1)); [ "$n" -gt 15 ] && break
     osascript -e "$P to perform action \"AXPress\" of $TAB" >/dev/null; sleep 1
 done
@@ -91,7 +92,7 @@ Read the logs before reproducing anything. Every build, the person's included, w
 1. **The exception.** The crash report leaves its text out; the system log keeps it, with AppKit's layout-pass trace: `/usr/bin/log show --start "<time>" --end "<time>" --predicate 'process == "OpenRig"'`. Use the full path: `log` is a zsh builtin. Compare the stack with a known bug's before calling them the same.
 2. **The app's own log** (`AppLog`, `App/Shell/AppLog.swift`), soon after the crash, as info lines are not kept long:
    `/usr/bin/log show --start "<time>" --info --style compact --predicate 'subsystem == "dev.openrig.app"'`. Add `AND processID == <pid>` for one copy.
-   - `layout` `[detail 920.0] sidebar 200 detail 920 inspector 320 true min 860 max 780 fit regular`: one line per pane-width change, with the window's minimum width (`min`), the inspector's maximum (`max`) and the toolbar fit.
+   - `layout` `[detail 920.0] sidebar 200 detail 920 inspector 320 true min 860 max 780`: one line per pane-width change, with the window's minimum width (`min`) and the inspector's maximum (`max`).
    - `layout` `banners 920x86`: the status-banner strip above the current view.
    - `layout` `subtitle …`: the toolbar subtitle.
    - `actions` `<key> running`, `succeeded: …`, `failed: …`: each command a control ran through `ActionStore`. Lookups that call the CLI directly aren't logged. The key and text read `<private>` in Release builds; a Debug build shows them.
