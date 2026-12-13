@@ -200,14 +200,16 @@ public final class RemoteSession {
             return
         }
         checking = true
+        var reread = false
         repeat {
             recheck = false
             while let current = pairing, await !check(current) {}
+            // An unconfirmed answer landed with more to send: read again, so the rest goes at the new revision.
+            if !continuing.isEmpty, !reread {
+                reread = true
+                recheck = true
+            }
         } while recheck
-        // An unconfirmed answer landed with more to send: read again, so the rest goes at the new revision.
-        if !continuing.isEmpty {
-            while let current = pairing, await !check(current) {}
-        }
         checking = false
         await continueChains()
     }
