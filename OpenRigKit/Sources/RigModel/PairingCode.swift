@@ -17,10 +17,13 @@ public struct PairingCode: Sendable, Equatable {
     public var pairingSecret: String?
     /// The Mac's name to show, e.g. "Artem's MacBook Pro". Nil when the Mac didn't say.
     public var name: String?
+    /// The Mac's own id, made once and kept, so a new code from a Mac already paired replaces that pairing. Nil from
+    /// Macs before multi-Mac pairing.
+    public var macID: String?
 
     public init(
         reaches: [Reach], actor: String, credentialID: String, token: String, pairingSecret: String? = nil,
-        name: String? = nil
+        name: String? = nil, macID: String? = nil
     ) throws(PairingCodeError) {
         guard !reaches.isEmpty else { throw .malformed("reach") }
         guard actor.contains("@") else { throw .malformed("actor") }
@@ -33,6 +36,7 @@ public struct PairingCode: Sendable, Equatable {
         self.token = token
         self.pairingSecret = pairingSecret
         self.name = name?.isEmpty == true ? nil : name
+        self.macID = macID?.isEmpty == true ? nil : macID
     }
 
     /// Reads a scanned or pasted link. Fields and kinds of reach this version doesn't know are skipped.
@@ -58,7 +62,7 @@ public struct PairingCode: Sendable, Equatable {
         }
         try self.init(
             reaches: reaches, actor: actor, credentialID: credential, token: token, pairingSecret: fields["secret"],
-            name: fields["name"])
+            name: fields["name"], macID: fields["mac"])
     }
 
     public var url: URL {
@@ -73,6 +77,7 @@ public struct PairingCode: Sendable, Equatable {
         ]
         if let pairingSecret { items.append(URLQueryItem(name: "secret", value: pairingSecret)) }
         if let name { items.append(URLQueryItem(name: "name", value: name)) }
+        if let macID { items.append(URLQueryItem(name: "mac", value: macID)) }
         parts.queryItems = items
         // URLComponents leaves "+" alone, which form decoders read as a space.
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
