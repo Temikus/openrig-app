@@ -52,11 +52,48 @@ import Testing
 
     /// Shown and announced when ⌘↩ is refused: why, and what to do instead.
     @Test func shortcutHintSaysWhyEachRefusal() {
-        #expect(ResolveDecision("").shortcutHint == "Type a decision first.")
-        #expect(ResolveDecision(" \n").shortcutHint == "Type a decision first.")
+        #expect(ResolveDecision("").shortcutHint == "Type a decision or pick one above.")
+        #expect(ResolveDecision(" \n").shortcutHint == "Type a decision or pick one above.")
         let short = "⌘↩ resolves from 3 characters. Click Resolve and Unblock to send this as it is."
         #expect(ResolveDecision("O").shortcutHint == short)
         #expect(ResolveDecision(" ok ").shortcutHint == short)
         #expect(ResolveDecision("yes").shortcutHint == nil)
+    }
+
+    @Test func quickDecisionFillsABlankField() {
+        #expect(ResolveDecision.draft("", picking: .goAhead) == "Go ahead.")
+        #expect(ResolveDecision.draft(" \n", picking: .wait) == "Wait. Don't start yet; I'll follow up here.")
+        #expect(ResolveDecision.draft("", picking: .cancel) == "Cancel. Drop this work.")
+    }
+
+    /// Every phrase must pass ⌘↩'s minimum, or a tap then ⌘↩ would beep.
+    @Test func everyQuickDecisionTakesTheShortcut() {
+        for quick in ResolveDecision.Quick.allCases {
+            #expect(ResolveDecision(quick.text).allowsShortcut)
+        }
+    }
+
+    @Test func quickDecisionReplacesAnotherOne() {
+        #expect(ResolveDecision.draft("Go ahead.", picking: .cancel) == "Cancel. Drop this work.")
+        #expect(ResolveDecision.draft(" Cancel. Drop this work.\n", picking: .goAhead) == "Go ahead.")
+        #expect(ResolveDecision.draft("Go ahead.", picking: .goAhead) == "Go ahead.")
+    }
+
+    @Test func quickDecisionGoesInFrontOfATypedNote() {
+        let note = "Run it after 6pm, ops is still deploying"
+        #expect(ResolveDecision.draft(note, picking: .goAhead) == "Go ahead. \(note)")
+        #expect(ResolveDecision.draft("  \(note)\n", picking: .goAhead) == "Go ahead. \(note)")
+        // Picking again swaps the phrase and keeps the note, never stacking two phrases.
+        #expect(
+            ResolveDecision.draft("Go ahead. \(note)", picking: .wait) == "\(ResolveDecision.Quick.wait.text) \(note)")
+        #expect(ResolveDecision.draft("Go ahead. \(note)", picking: .goAhead) == "Go ahead. \(note)")
+    }
+
+    /// A note that only starts like a phrase is the person's own text, not a phrase to swap.
+    @Test func noteThatStartsLikeAPhraseIsKept() {
+        #expect(
+            ResolveDecision.draft("Go ahead.Then ping me", picking: .cancel)
+                == "Cancel. Drop this work. Go ahead.Then ping me")
+        #expect(ResolveDecision.draft("Wait for ops", picking: .goAhead) == "Go ahead. Wait for ops")
     }
 }
