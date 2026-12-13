@@ -176,8 +176,8 @@ A pure function, `route(layout, requests) -> [Wire]`.
 ### Shell
 - `NavigationSplitView` with a `List(selection:)` sidebar and `.badge(n)` on rigs.
 - `.navigationTitle` is the rig name; `.navigationSubtitle` is "7 seats · 1 working · live".
-- Canvas, Queue board and Terminals are underlined tabs in a 36 pt strip above the content (`ViewTabs`, issue #2), with ⌘1/⌘2/⌘3 wired through `Commands`. The toolbar holds only the title and actions, so nothing in it changes with width. The strip is a `safeAreaBar` in a `BannerSlot`, above the banners; it drops the ⌘ hints, then scrolls, if the column is too narrow (at the default text size all of it fits in the 340 pt minimum).
-- The "Needs you" button opens an anchored popover that reuses the strip's row view.
+- Canvas, Queue board and Terminals are underlined tabs in a 36 pt tab strip above the content (`ViewTabs`, issue #2), with ⌘1/⌘2/⌘3 wired through `Commands`. The toolbar holds only the title and actions, so nothing in it changes with width. The tab strip is a `safeAreaBar` in a `BannerSlot`, above the banners; it drops the ⌘ hints, then scrolls, if the column is too narrow (at the default text size all of it fits in the 340 pt minimum).
+- The "Needs you" button opens an anchored popover that reuses the Needs-you strip's row view.
 - "Queue task" is `.glassProminent` and opens a popover with the seat prefilled from selection.
 - The right panel is the native `.inspector`.
 - Glass stays on chrome only. Cards, columns and tiles are opaque content.
@@ -215,7 +215,7 @@ A pure function, `route(layout, requests) -> [Wire]`.
 - The answer bar grows upward for "No, redirect…".
 
 ### Permission control
-One `PermissionControl` view (Allow once · No, redirect… · ⌄) used on the canvas node, the strip, the popover and the answer bar.
+One `PermissionControl` view (Allow once · No, redirect… · ⌄) used on the canvas node, the Needs-you strip, the popover and the answer bar.
 - It binds to a `PromptInstance`: seat, command and the observed-at stamp.
 - It re-reads `permission_stop` immediately before sending, and disables with "prompt changed · view terminal" on a mismatch.
 - "Always allow…" under ⌄ is deferred; see open question 5.

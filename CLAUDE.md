@@ -69,10 +69,11 @@ screencapture -x -o -l "$WID" <scratchpad>/shot.png
 
 ```bash
 P="tell application \"System Events\" to tell (first process whose unix id is $PID)"
-osascript -e "$P to get entire contents of toolbar 1 of window 1"   # find the control
-TAB="radio button 3 of radio group 1 of group 1 of toolbar 1 of window 1"   # Terminals
-# A press right after launch did not always show: press until the control reports the new value, then capture.
-n=0; until [ "$(osascript -e "$P to get value of $TAB")" = 1 ]; do
+osascript -e "$P to get entire contents of window 1"   # find the control
+# The view tabs, in ViewMode order. System Events can't read their names, only their help ("Terminals (⌘3)").
+TAB="button 3 of group 2 of splitter group 1 of group 1 of splitter group 1 of group 1 of window 1"   # Terminals
+# A press right after launch did not always show: press until the tab reports it is selected, then capture.
+n=0; until [ "$(osascript -e "$P to get value of attribute \"AXSelected\" of $TAB" 2>/dev/null)" = true ]; do
     n=$((n + 1)); [ "$n" -gt 15 ] && break
     osascript -e "$P to perform action \"AXPress\" of $TAB" >/dev/null; sleep 1
 done
