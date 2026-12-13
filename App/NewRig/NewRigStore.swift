@@ -343,6 +343,13 @@ final class NewRigStore {
         makingRole = nil
     }
 
+    /// New role's All Seats: closes it and the Add Seat or seat detail it came from.
+    func roleToAllSeats() {
+        closeRole()
+        adding = nil
+        detailSeat = nil
+    }
+
     /// Saves the role, then picks it in Add Seat (keeping what was typed there) or gives it to the detail's seat.
     func saveRole() async {
         guard let making = makingRole, let role = await making.save(), makingRole === making else { return }
@@ -357,7 +364,7 @@ final class NewRigStore {
         case .seat(let id):
             if let seat = seat(id) {
                 undoable("Change Role") { draft?.useRole(role.folder, for: id) }
-                announce("\(seat.member) now has the \(role.name) role.")
+                announce("The \(seat.member) seat now has the \(role.name) role.")
             }
         }
         closeRole()
@@ -756,7 +763,7 @@ final class NewRigStore {
             draft?.seats[i].addedSkills.contains(where: { $0.id == skill.id }) == false
         else { return }
         undoable("Add Skill") { draft?.seats[i].addedSkills.append(skill) }
-        if let member = draft?.seats[i].member { announce("Added \(skill.id) for \(member)") }
+        if let member = draft?.seats[i].member { announce("Added \(skill.id) for the \(member) seat") }
     }
 
     func removeSkill(_ skillID: SkillChoice.ID, from id: RigDraft.Seat.ID) {
@@ -974,7 +981,8 @@ final class NewRigStore {
         if plan.saved == nil {
             guard
                 let added = await actions.result(
-                    of: .addSpec(folder: plan.staged), key: Self.actionKey, success: "Saved \(name) to your library")
+                    of: .addSpec(folder: plan.staged), key: Self.actionKey,
+                    success: "Saved the \(name) rig to your library")
             else { return false }
             struct Added: Decodable { var path: String? }
             let path = (try? JSONDecoder().decode(Added.self, from: Data(added.stdout.utf8)))?.path
@@ -989,13 +997,13 @@ final class NewRigStore {
                     from: URL(filePath: update.from).deletingLastPathComponent())
             } catch {
                 actions.fail(
-                    "Couldn't update \(name) in your library: \(error.localizedDescription) It's unchanged; "
+                    "Couldn't update the \(name) rig in your library: \(error.localizedDescription) It's unchanged; "
                         + "Launch Rig tries again.", key: Self.actionKey)
                 return false
             }
         }
         for step in plan.steps() {
-            guard await actions.perform(step, key: Self.actionKey, success: "Starting \(name)'s seats") else {
+            guard await actions.perform(step, key: Self.actionKey, success: "Starting the \(name) rig's seats") else {
                 return false
             }
         }

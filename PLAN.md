@@ -702,6 +702,12 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - VoiceOver hears the preflight result, and each template card's seats, source and summary.
   - The sheet opens only over the window that asked (`newRigWindow`); one New Rig at a time, app-wide.
   - Copy shows "Copied" for 1.5 s; the picked card's ring greys in an inactive window; the sidebar button reads "New Rig…".
+- **Copy and layout (2026-12-13, #81, #83, #84, #87):**
+  - Subtitles, captions and field help stop at 620 pt (`readableWidth`), about 100 characters a line.
+  - Headings and empty-state titles use sentence case ("Add a seat", "New role", "No seats yet"); buttons, menu items and step names keep title case. The person chose this.
+  - Strings keep straight quotes and apostrophes, as the rest of the app does; the person chose this over curly ones.
+  - Rig and seat names come with their noun: "the proj-demo rig", "the build seat".
+  - Add Seat, New role and a seat's detail each have "‹ All Seats" (Esc) at the top; the footer's Cancel only closes New Rig. New role's All Seats asks "Discard the new role?" when there is work to lose, and goes back to the seat list.
 - **UX review fixes (2026-12-09, round 2):**
   - A failed launch shows only on Review, and clears on any edit or step change, so each step's own problem shows.
   - The Runtime pop-up offers Stub only in DEBUG builds (or on a seat already using it) and labels Terminal "Terminal (no agent)"; a terminal seat's Role reads "None".
@@ -724,12 +730,12 @@ Rig › New Rig… (⇧⌘N, and the sidebar; see Ways in) opens a sheet with th
   - Merged #31's fixes: Blank Rig, Template and Add Seat are on Edit › Undo, and a blank rig with seats counts as work to lose. Add Seat's pop-ups match the table ("Terminal (no agent)", "Extra High", Stub in DEBUG only).
   - Template | Blank Rig keeps the side left and brings the other back as it was left, so switching never drops seats; Start says which side keeps changes, and Cancel counts them (`NewRigWork`, tested).
   - A removed seat's name is free again; an added seat with it is a new member, and the removed seat's edges stay gone (tested).
-  - Add Seat is a panel in place of the Seats table, not a sheet on the sheet. "‹ All Seats" and its Cancel go back, its Cancel and Add Seat take Esc and Return, and the footer's Continue, Back and the rail wait for it, saying why.
+  - Add Seat is a panel in place of the Seats table, not a sheet on the sheet. "‹ All Seats" (Esc) goes back and Add Seat takes Return, and the footer's Continue, Back and the rail wait for it, saying why.
   - Its fields are a label-and-control grid, capped at 260 pt, so it fits the 600 pt sheet. Each says what it means. "Works with" shows the links the seat would get, in plain words ("lead hands work to build"; tested).
   - Role rows are one line, the summary in a tooltip and in full under the list; VoiceOver reads the name as the label and the summary as the value. No search match shows "No Results".
   - The segment reads "Blank Rig". The sidebar's tooltip and empty state mention a blank rig. A failed template load also offers Use Blank Rig. A blank rig with no seats shows "No Seats Yet" with Add Seat…
 - **UX review fixes (2026-12-09, round 2):**
-  - While Add Seat shows, the footer is its action row: its problem, Cancel (Esc, closes the panel only) and Add Seat (Return). The panel's own buttons and "All Seats" are gone. Its fields live in `AddSeatForm` on the store (tested).
+  - While Add Seat shows, the footer is its action row: its problem and Add Seat (Return). (Changed 2026-12-13, #87: its Cancel became the panel's "‹ All Seats", so the footer's Cancel only closes New Rig.) Its fields live in `AddSeatForm` on the store (tested).
   - Terminal is the role list's pinned first row ("A plain shell, no agent"): name `shell`, no role, no links, Runtime, Model and Effort fixed. The panel's Runtime pop-up no longer offers Terminal.
   - The links row is "Links", shown once a row is picked, says they come from the templates and can't be chosen here, and is right for a first seat, a terminal and a rig with no matching roles. The table's caption matches.
   - Role names and defaults are read from the draft's seats on every change, undo included, so a reused name never shows another seat's role (`RigDraft.roleNames`, tested).
@@ -812,11 +818,11 @@ The person asked why agy and OpenCode weren't offered. The daemon (rig 0.7.30) s
 - **Saving:** `rig agent validate` on the staged role, then `rig specs add <folder>`, which puts it in `~/.openrig/specs/<name>` and the agent library. Add Seat then lists it. A name is refused if it isn't `[a-z0-9-]`, a role already has it, or a folder in the spec library has it.
 - **`OPENRIG_DEBUG_NEWROLE_DRAFT=<folder>`** (DEBUG): a prepared draft folder stands in for the kernel's lead, so a test costs no tokens.
 - **Design review fixes (2026-12-09):**
-  - New role is a panel in place of the Seats table, not a sheet on the sheet; the footer is its action row (Cancel, Esc; Save, Return). The rail waits for it, and an undo keeps it open on Seats.
+  - New role is a panel in place of the Seats table, not a sheet on the sheet; the footer is its action row (Save, Return), and "‹ All Seats" (Esc) leaves it for the seat list (changed 2026-12-13, #87: it was the footer's Cancel, back to Add Seat or the detail). The rail waits for it, and an undo keeps it open on Seats.
   - From Add Seat, the role search becomes the request, and Save Role goes back to Add Seat with the new role picked and the typed name and pod kept. The runtime follows the new role's default.
   - From a seat's detail, the link reads "Make a new role for build…", and "Save Role and Use for build" gives that seat the role (`RigDraft.useRole`, on Edit › Undo, tested). The seat keeps its runtime, model, effort, notes, skills and links.
   - Return in the request field drafts only the first time. Draft Again on an edited draft asks "Replace your edits with a new draft?"; the fields are locked while a redraft runs.
-  - Cancel with a draft asks "Discard the new role?" first, and withdraws an open request.
+  - All Seats with a draft asks "Discard the new role?" first, and withdraws an open request.
   - The link is off without a kernel rig, with the reason as its tooltip (`DraftingKernel`, tested). A stopped kernel leaves it on: the panel says "Drafting needs the kernel rig running." with Start Kernel, and Draft Role waits.
   - Drafting shows "Drafting… 1:20 · picked up by the kernel's lead": the elapsed time each second and the row's state from each check, the first right after sending (`RoleAsk.progress`, tested).
   - VoiceOver hears "Draft ready: <name>"; a failure or timeout is announced as urgent.
@@ -839,14 +845,14 @@ The person asked why agy and OpenCode weren't offered. The daemon (rig 0.7.30) s
   - Start Kernel says it usually takes under a minute, and a failed start shows in the panel with OpenRig's words as the tooltip.
 - **Merged #33's bot fixes (2026-12-09):** a seat's detail and New role share one Add Skill list (`SkillPicker`). A role's skills are offered and written only under one safe folder name, the pool's declared id first, and its files go through the seat detail's guarded copy, which refuses a path outside the role's folder (tested).
 - **Bot review fixes (2026-12-09):**
-  - Cancel while the request is being sent closes that request once the send returns (`RoleRequests`, tested).
+  - All Seats while the request is being sent closes that request once the send returns (`RoleRequests`, tested).
   - Save goes on only when `rig agent validate` exits cleanly with a report saying valid; anything else stops it before the library changes (`RoleDraft.validation`, tested).
   - A failed read of the roles turns Make a new role off; Save reads them again first.
   - A request still open after a timeout counts as work, so Cancel asks before withdrawing it.
   - Each draft that comes back gets a fresh role.md editor, so its undo never replays the earlier text.
   - Draft Again sends its request only once earlier withdrawals have finished; if the earlier request won't close, none is sent.
   - Save checks the name after it reads the roles again, so a name taken there stops it with the usual message.
-  - One queue operation at a time: every `rig queue create` and close waits for the one before it (`OneAtATime`, tested). Draft Again is off while a request is being sent; Cancel then withdraws the row the send makes once it returns (`RoleRequests`, tested).
+  - One queue operation at a time: every `rig queue create` and close waits for the one before it (`OneAtATime`, tested). Draft Again is off while a request is being sent; All Seats then withdraws the row the send makes once it returns (`RoleRequests`, tested).
 
 ### Seats graph preview, 2026-11-27
 

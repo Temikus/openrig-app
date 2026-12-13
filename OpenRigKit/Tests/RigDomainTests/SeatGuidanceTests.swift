@@ -189,7 +189,7 @@ import Yams
         #expect(byKind[.role]?.files.map(\.delivery) == [.firstMessage])
         #expect(byKind[.seat]?.files.map(\.delivery) == [.overBudget])
         #expect(byKind[.notes]?.files.map(\.delivery) == [.overBudget])
-        #expect(byKind[.notes]?.detail?.contains("fill build's first message") == true)
+        #expect(byKind[.notes]?.detail?.contains("fill the build seat's first message") == true)
         try Data(repeating: 0x61, count: RigDraft.firstInputRoom - 2 - 8).write(to: role)
         let fits = draft.guidance(for: draft.seats[0], project: project, assets: assets, delivery: .firstInput)
         #expect(fits.first { $0.kind == .seat }?.files.map(\.delivery) == [.firstMessage], "exactly full fits")
