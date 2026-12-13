@@ -120,6 +120,9 @@ import Yams
         #expect(byKind[.seat]?.files.map(\.path) == ["guidance/lead-first-move.md"])
         #expect(byKind[.notes]?.files.map(\.delivery) == [.sent])
         #expect(byKind[.openRig]?.files.first?.url.path.hasSuffix("daemon/assets/guidance/openrig-start.md") == true)
+        #expect(
+            byKind[.openRig]?.files.map(\.delivery) == Array(repeating: .merged(into: "CLAUDE.md"), count: 4),
+            "resolveStartup merges OpenRig's start files")
     }
 
     @Test func aCodexSeatMergesIntoAgentsMd() throws {
