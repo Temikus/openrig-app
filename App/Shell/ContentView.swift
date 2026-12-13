@@ -22,7 +22,6 @@ struct ContentView: View {
     @State private var showsGoTo = false
     /// Bumped by Rig › Needs You… to open the toolbar button's list.
     @State private var needsYouRequests = 0
-    @State private var fit = ToolbarFit.regular
     /// Grows while the inspector shows, so the window can't shrink until the panes overflow it and cut off the sidebar.
     @State private var minimumWidth: CGFloat = 820
     @State private var inspectorMax = InspectorRoom.max
@@ -49,17 +48,13 @@ struct ContentView: View {
         } detail: {
             // The toolbar belongs to the detail column, so its trailing items end at the inspector's edge
             // instead of straddling it; the inspector's toggle sits over the inspector while it shows.
-            RigDetail(showsTitle: fit != .tight)
+            RigDetail()
                 .onGeometryChange(for: CGFloat.self) {
                     $0.size.width
                 } action: { width in
                     // A column animation jitters the width by half a point each frame.
                     guard abs(width - (measured.detailWidth ?? -1)) >= 1 else { return }
                     measured.detailWidth = width
-                    let fits = ToolbarFit(detailWidth: width)
-                    // Mid-drag the toolbar only narrows: the change swaps its items with a fade, and a drag
-                    // back and forth over the threshold swapped them every time. It widens when the drag ends.
-                    if fit != fits, !(measured.liveResize && fits < fit) { fit = fits }
                     updateInspector()
                     logWidths("detail \(width)")
                 }
@@ -117,7 +112,6 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndLiveResizeNotification)) { _ in
             measured.liveResize = false
             updateWidthLimits()
-            if let fits = detailWidth.map(ToolbarFit.init), fit != fits { fit = fits }
         }
         // Under New Rig the window's own commands would act behind the sheet.
         .focusedSceneValue(\.windowActions, store.newRigWindow == windowID && store.newRig != nil ? nil : windowActions)
@@ -173,23 +167,7 @@ struct ContentView: View {
     }
 
     @ToolbarContentBuilder private var detailToolbar: some ToolbarContent {
-        @Bindable var store = store
-        // Centred, the picker needs room on both sides; when tight it goes leading instead.
-        ToolbarItem(placement: fit == .tight ? .navigation : .principal) {
-            Picker("View", selection: $store.viewMode) {
-                ForEach(ViewMode.allCases) { mode in
-                    // Icons at every width: a label that came and went with the width re-made the item, with a fade.
-                    Label(mode.title, systemImage: mode.systemImage)
-                        .labelStyle(.iconOnly)
-                        .help("\(mode.title) (\(mode.shortcutHint))")
-                        .tag(mode)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-        }
-        // If tight and still short, the picker overflows first: ⌘1–3 still switch views, and Needs you stays in sight.
-        .keptVisible(fit != .tight)
+        // The view switcher is the tab strip above the content (ViewTabs), so nothing here changes with width.
         if let summary = store.selectedRig {
             ToolbarItem(placement: .primaryAction) {
                 RigPowerButton(summary: summary, confirmingStop: $showsStopConfirmation)
@@ -288,7 +266,7 @@ struct ContentView: View {
         let state =
             "[\(change)] sidebar \(Int(measured.sidebarWidth))"
             + " detail \(w(detailWidth)) inspector \(Int(measured.inspectorWidth)) \(showsInspector)"
-            + " min \(Int(minimumWidth)) max \(Int(inspectorMax)) fit \(fit)"
+            + " min \(Int(minimumWidth)) max \(Int(inspectorMax))"
         AppLog.layout.info("\(state, privacy: .public)")
         #if DEBUG
             guard let path = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_WIDTHS"] else { return }
@@ -344,18 +322,6 @@ enum InspectorRoom {
     static let needed: CGFloat = ideal + detailMinimum
 
     static func canOpen(detailWidth: CGFloat) -> Bool { detailWidth >= needed }
-}
-
-/// How much of the toolbar fits over the detail column; the inspector's toolbar sits over the inspector.
-/// Ordered widest first.
-enum ToolbarFit: Comparable {
-    case regular
-    /// No rig title, and the view picker after the sidebar toggle; it overflows first if still short.
-    case tight
-
-    init(detailWidth: CGFloat) {
-        self = detailWidth >= 400 ? .regular : .tight
-    }
 }
 
 extension ToolbarContent {
@@ -651,8 +617,6 @@ struct DaemonStatusFooter: View {
 // MARK: - Detail
 
 struct RigDetail: View {
-    /// Off when the toolbar is tight, to leave room for the view picker; the sidebar still shows the rig.
-    var showsTitle = true
     @Environment(AppStore.self) private var store
 
     var body: some View {
@@ -680,12 +644,15 @@ struct RigDetail: View {
                             AppLog.layout.info("banners \(Int($0.width))x\(Int($0.height))")
                         }
                 }
+                // Above the banners, under the toolbar. A bar, so content scrolls under it with the toolbar's edge effect.
+                .safeAreaBar(edge: .top, spacing: 0) {
+                    BannerSlot { ViewTabs() }
+                }
                 .navigationTitle(summary.name)
                 .navigationSubtitle(subtitle(rig, summary))
                 .onChange(of: subtitle(rig, summary), initial: true) {
                     AppLog.layout.info("subtitle \($1, privacy: .public)")
                 }
-                .toolbar(removing: showsTitle ? nil : .title)
             } else if case .unreachable(let reason, _) = store.daemon {
                 // Named for what can fix it: start a local daemon, or check the address someone set.
                 ContentUnavailableView {
@@ -739,6 +706,57 @@ struct RigDetail: View {
         let working = graph.seats.filter { SeatPhase($0) == .working }.count
         return
             "\(graph.seats.count) \(graph.seats.count == 1 ? "seat" : "seats") · \(working) working · \(store.isLive ? "live" : "polling")"
+    }
+}
+
+/// Canvas, Queue board and Terminals as tabs above the content. Drops the ⌘ hints, then scrolls, as the column narrows.
+struct ViewTabs: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        VStack(spacing: 0) {
+            tabs.frame(height: 36)
+            Divider()
+        }
+    }
+
+    private var tabs: some View {
+        ViewThatFits(in: .horizontal) {
+            row(hints: true)
+            row(hints: false)
+            ScrollView(.horizontal) { row(hints: false) }.scrollIndicators(.never)
+        }
+    }
+
+    private func row(hints: Bool) -> some View {
+        HStack(spacing: 20) {
+            ForEach(ViewMode.allCases) { mode in
+                let selected = store.viewMode == mode
+                Button {
+                    store.viewMode = mode
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(mode.title)
+                            .fontWeight(selected ? .semibold : .regular)
+                            .foregroundStyle(selected ? .primary : .secondary)
+                        if hints {
+                            Text(mode.shortcutHint).font(.caption).foregroundStyle(.tertiary)
+                        }
+                    }
+                    .fixedSize()
+                    .frame(maxHeight: .infinity)
+                    .overlay(alignment: .bottom) {
+                        if selected { Capsule().fill(.primary).frame(height: 2) }
+                    }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .help("\(mode.title) (\(mode.shortcutHint))")
+                .accessibilityAddTraits(selected ? [.isSelected] : [])
+            }
+        }
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

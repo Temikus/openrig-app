@@ -91,7 +91,7 @@ Read the logs before reproducing anything. Every build, the person's included, w
 1. **The exception.** The crash report leaves its text out; the system log keeps it, with AppKit's layout-pass trace: `/usr/bin/log show --start "<time>" --end "<time>" --predicate 'process == "OpenRig"'`. Use the full path: `log` is a zsh builtin. Compare the stack with a known bug's before calling them the same.
 2. **The app's own log** (`AppLog`, `App/Shell/AppLog.swift`), soon after the crash, as info lines are not kept long:
    `/usr/bin/log show --start "<time>" --info --style compact --predicate 'subsystem == "dev.openrig.app"'`. Add `AND processID == <pid>` for one copy.
-   - `layout` `[detail 920.0] sidebar 200 detail 920 inspector 320 true min 860 max 780 fit regular`: one line per pane-width change, with the window's minimum width (`min`), the inspector's maximum (`max`) and the toolbar fit.
+   - `layout` `[detail 920.0] sidebar 200 detail 920 inspector 320 true min 860 max 780`: one line per pane-width change, with the window's minimum width (`min`) and the inspector's maximum (`max`).
    - `layout` `banners 920x86`: the status-banner strip above the current view.
    - `layout` `subtitle …`: the toolbar subtitle.
    - `actions` `<key> running`, `succeeded: …`, `failed: …`: each command a control ran through `ActionStore`. Lookups that call the CLI directly aren't logged. The key and text read `<private>` in Release builds; a Debug build shows them.
