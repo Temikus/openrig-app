@@ -76,8 +76,8 @@ public actor RelayDeskClient {
         self.open = open
     }
 
-    /// Network keeps a connection, and its socket, until it is cancelled: one this client drops unclosed would stay
-    /// open for the life of the process.
+    /// Network keeps a connection, and its socket, until it is cancelled. Without this, a client released without
+    /// `close()` would keep its channel open for the life of the process.
     deinit { channel?.close() }
 
     /// `handler` runs, off this actor, each time the Mac says the phone's token no longer holds.
