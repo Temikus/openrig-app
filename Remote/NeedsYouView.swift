@@ -3,9 +3,58 @@ import RigModel
 import SwiftUI
 
 /// The decisions waiting on the person, or why the phone can't show them. Each decision opens its question screen.
+/// One Mac shows as before; several show a section each.
 struct NeedsYouView: View {
-    @Environment(RemoteSession.self) private var model
+    @Environment(PairedMacs.self) private var macs
     @State private var path = NeedsLink.launchPath
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            root
+                .navigationTitle("Needs you")
+                .toolbar {
+                    // A custom view: navigationSubtitle drops the dot's image.
+                    ToolbarItem(placement: .largeSubtitle) { MacLine() }
+                }
+                .refreshable { await macs.refresh() }
+                .navigationDestination(for: MacRoute<NeedsLink>.self) { route in
+                    if let session = macs.session(route.mac) {
+                        Group {
+                            switch route.link {
+                            case .decision(let id): QuestionView(id: id)
+                            case .prompt(let session): PromptView(session: session)
+                            case .row(let id): RowView(id: id)
+                            }
+                        }
+                        .environment(session)
+                    }
+                }
+        }
+        // A Mac that unpaired this phone, or was removed: its open screens can't act any more.
+        .onChange(of: macs.statuses) { macs.keepOpen(&path) }
+        .onChange(of: macs.macs.map(\.slot)) { macs.keepOpen(&path) }
+    }
+
+    @ViewBuilder var root: some View {
+        if macs.macs.count == 1, let only = macs.macs.first {
+            MacNeedsYou().environment(only)
+        } else if let blocked = macs.macs.first(where: { $0.status == .localNetworkDenied }) {
+            // Local Network access stops every Mac at once: one screen says so.
+            MacNeedsYou().environment(blocked)
+        } else {
+            List {
+                ForEach(macs.macs, id: \.slot) { session in
+                    MacNeedsSections().environment(session)
+                }
+            }
+        }
+    }
+}
+
+/// One Mac's Needs you, or the screen that says why it can't show it.
+struct MacNeedsYou: View {
+    @Environment(RemoteSession.self) private var model
+    @Environment(PairedMacs.self) private var macs
     @State private var confirmingPairAgain = Self.launchConfirmingPairAgain
 
     static var launchConfirmingPairAgain: Bool {
@@ -16,28 +65,7 @@ struct NeedsYouView: View {
         #endif
     }
 
-    var body: some View {
-        NavigationStack(path: $path) {
-            content
-                .navigationTitle("Needs you")
-                .toolbar {
-                    // A custom view: navigationSubtitle drops the dot's image.
-                    ToolbarItem(placement: .largeSubtitle) { MacLine() }
-                }
-                .refreshable { await model.refresh() }
-                .navigationDestination(for: NeedsLink.self) { link in
-                    switch link {
-                    case .decision(let id): QuestionView(id: id)
-                    case .prompt(let session): PromptView(session: session)
-                    case .row(let id): RowView(id: id)
-                    }
-                }
-        }
-        // The root says the phone was unpaired; an open screen can't act any more.
-        .onChange(of: model.status) { if model.status?.closesOpenScreens == true { path = [] } }
-    }
-
-    @ViewBuilder var content: some View {
+    @ViewBuilder var body: some View {
         if let needs = model.needsYouList {
             list(needs)
         } else {
@@ -58,7 +86,7 @@ struct NeedsYouView: View {
                         Button("Pair Again…") { confirmingPairAgain = true }
                     }
                 }
-                .unpairConfirmation(isPresented: $confirmingPairAgain, .pairAgain)
+                .unpairConfirmation(model, isPresented: $confirmingPairAgain, .pairAgain)
             case .localNetworkDenied:
                 unavailable(
                     "Local Network access is off", systemImage: "network.slash",
@@ -81,7 +109,7 @@ struct NeedsYouView: View {
                     description: onlyThisMac
                         ? "\(model.macName) made this code in a build that keeps its relay on the Mac, so a phone on the Wi-Fi can't reach it. Pair again from OpenRig Canary or a release build, then unpair the old phone in that Mac's Settings › Phone."
                         : "\(model.macName) made this code before OpenRig encrypted the Wi-Fi link, and this phone won't send its key unencrypted. Pair again with a new code from the Mac, then unpair the old phone in its Settings › Phone."
-                ) { Button("Pair again") { model.unpair() }.buttonStyle(.borderedProminent) }
+                ) { Button("Pair again") { macs.remove(model) }.buttonStyle(.borderedProminent) }
             case .connected:
                 // shownRequests is never nil when connected.
                 EmptyView()
@@ -91,67 +119,8 @@ struct NeedsYouView: View {
 
     func list(_ needs: NeedsYouList) -> some View {
         List {
-            if case .unreachable = model.status, let lastReached = model.lastReached {
-                Section {
-                    Label {
-                        Text(
-                            "Can't reach \(model.macName). This is the list from \(lastReached, format: .dateTime.hour().minute())."
-                        )
-                    } icon: {
-                        Image(systemName: "wifi.exclamationmark").foregroundStyle(Color.statusBad)
-                    }
-                    .font(.subheadline)
-                }
-            }
-            // As board 5A: prompts first, since a seat is stopped until they're answered. A row only opens.
-            if !needs.prompts.isEmpty {
-                Section("Prompts · a seat is stopped until you answer") {
-                    ForEach(needs.prompts, id: \.id) { item in
-                        NavigationLink(value: NeedsLink.prompt(item.session ?? "")) { PromptRow(item: item) }
-                    }
-                }
-            }
-            if !needs.decisions.isEmpty {
-                section(needs.prompts.isEmpty ? nil : "Decisions") {
-                    ForEach(needs.decisions) { request in
-                        NavigationLink(value: NeedsLink.decision(request.id)) { DecisionRow(request: request) }
-                    }
-                }
-            }
-            if !needs.rows.isEmpty {
-                section(needs.prompts.isEmpty && needs.decisions.isEmpty ? nil : "For you") {
-                    ForEach(needs.rows, id: \.id) { item in
-                        NavigationLink(value: NeedsLink.row(item.row ?? "")) { ItemRow(item: item) }
-                    }
-                }
-            }
-            if !needs.seatsDown.isEmpty {
-                Section("Seats down") {
-                    ForEach(needs.seatsDown, id: \.id) { item in
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title)
-                                Text("\(item.rig) · start it on the Mac").font(.caption).foregroundStyle(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: "exclamationmark.circle").foregroundStyle(Color.attention)
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-            }
-            // Other rigs' prompts and seats down aren't listed one by one: the Mac shows them on that rig's seats.
-            if !needs.elsewhere.isEmpty {
-                Section {
-                    ForEach(needs.elsewhere, id: \.rig) { other in
-                        Text(
-                            "\(other.count) more in \(other.rig): \(other.count == 1 ? "a prompt or a seat down" : "prompts or seats down"). See that rig's seats on the Mac."
-                        )
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-            }
+            if case .unreachable = model.status, model.lastReached != nil { Section { StaleListLine() } }
+            NeedsGroups(needs: needs)
         }
         .overlay {
             if needs.isEmpty {
@@ -162,11 +131,6 @@ struct NeedsYouView: View {
                 }
             }
         }
-    }
-
-    /// A header only when another section comes first, so a list of only decisions looks as before.
-    @ViewBuilder func section(_ header: String?, @ViewBuilder _ content: () -> some View) -> some View {
-        if let header { Section(header) { content() } } else { Section { content() } }
     }
 
     /// Paired through the Mac's relay. After Unpair the relay refuses the phone's key, and iOS doesn't always report
@@ -206,12 +170,116 @@ struct NeedsYouView: View {
     }
 }
 
-/// The phone was unpaired, on Needs you and Rigs alike. Either tab's prompt screen can leave an unconfirmed answer.
-struct UnpairedState: View {
+/// "Can't reach" over the last list read, when the Mac went out of reach after it.
+struct StaleListLine: View {
     @Environment(RemoteSession.self) private var model
 
     var body: some View {
-        NeedsYouView.state {
+        if case .unreachable = model.status, let lastReached = model.lastReached {
+            Label {
+                Text(
+                    "Can't reach \(model.macName). This is the list from \(lastReached, format: .dateTime.hour().minute())."
+                )
+            } icon: {
+                Image(systemName: "wifi.exclamationmark").foregroundStyle(Color.statusBad)
+            }
+            .font(.subheadline)
+        }
+    }
+}
+
+/// One Mac's prompts, decisions, rows and seats down, as sections of the tab's list.
+struct NeedsGroups: View {
+    @Environment(RemoteSession.self) private var model
+    var needs: NeedsYouList
+
+    var body: some View {
+        // As board 5A: prompts first, since a seat is stopped until they're answered. A row only opens.
+        if !needs.prompts.isEmpty {
+            Section("Prompts · a seat is stopped until you answer") {
+                ForEach(needs.prompts, id: \.id) { item in
+                    NavigationLink(value: route(.prompt(item.session ?? ""))) { PromptRow(item: item) }
+                }
+            }
+        }
+        if !needs.decisions.isEmpty {
+            section(needs.prompts.isEmpty ? nil : "Decisions") {
+                ForEach(needs.decisions) { request in
+                    NavigationLink(value: route(.decision(request.id))) { DecisionRow(request: request) }
+                }
+            }
+        }
+        if !needs.rows.isEmpty {
+            section(needs.prompts.isEmpty && needs.decisions.isEmpty ? nil : "For you") {
+                ForEach(needs.rows, id: \.id) { item in
+                    NavigationLink(value: route(.row(item.row ?? ""))) { ItemRow(item: item) }
+                }
+            }
+        }
+        if !needs.seatsDown.isEmpty {
+            Section("Seats down") {
+                ForEach(needs.seatsDown, id: \.id) { item in
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title)
+                            Text("\(item.rig) · start it on the Mac").font(.caption).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "exclamationmark.circle").foregroundStyle(Color.attention)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+        // Other rigs' prompts and seats down aren't listed one by one: the Mac shows them on that rig's seats.
+        if !needs.elsewhere.isEmpty {
+            Section {
+                ForEach(needs.elsewhere, id: \.rig) { other in
+                    Text(
+                        "\(other.count) more in \(other.rig): \(other.count == 1 ? "a prompt or a seat down" : "prompts or seats down"). See that rig's seats on the Mac."
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    func route(_ link: NeedsLink) -> MacRoute<NeedsLink> { MacRoute(mac: model.slot, link: link) }
+
+    /// A header only when another section comes first, so a list of only decisions looks as before.
+    @ViewBuilder func section(_ header: String?, @ViewBuilder _ content: () -> some View) -> some View {
+        if let header { Section(header) { content() } } else { Section { content() } }
+    }
+
+}
+
+/// One Mac's part of Needs you when several are paired: a header, then its list, or a card saying why it has none.
+struct MacNeedsSections: View {
+    @Environment(RemoteSession.self) private var model
+
+    var body: some View {
+        Section {
+            if let needs = model.needsYouList {
+                StaleListLine()
+                if needs.isEmpty { Text("Nothing needs you").foregroundStyle(.secondary) }
+            } else {
+                MacStateCard()
+            }
+        } header: {
+            MacHeader()
+        }
+        if let needs = model.needsYouList { NeedsGroups(needs: needs) }
+    }
+}
+
+/// The phone was unpaired, on Needs you and Rigs alike. Either tab's prompt screen can leave an unconfirmed answer.
+struct UnpairedState: View {
+    @Environment(RemoteSession.self) private var model
+    @Environment(PairedMacs.self) private var macs
+
+    var body: some View {
+        MacNeedsYou.state {
             ContentUnavailableView {
                 Label("This phone was unpaired", systemImage: "iphone.slash")
             } description: {
@@ -221,28 +289,9 @@ struct UnpairedState: View {
                             "\n\nAn answer you sent just before may have gone through. Look at \($0) on the Mac."
                         } ?? ""))
             } actions: {
-                Button("Pair again") { model.unpair() }.buttonStyle(.borderedProminent)
+                Button("Pair again") { macs.remove(model) }.buttonStyle(.borderedProminent)
             }
         }
-    }
-}
-
-/// The board's line under "Needs you": the status dot and the Mac's name. VoiceOver hears the status in words.
-struct MacLine: View {
-    @Environment(RemoteSession.self) private var model
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "circle.fill")
-                .font(.system(size: 7))
-                .foregroundStyle(StatusLabel.colour(for: model.status))
-            Text(model.macName)
-        }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(model.macName), \(StatusLabel.words(for: model.status))")
     }
 }
 
@@ -254,11 +303,12 @@ enum NeedsLink: Hashable {
     /// A row answered with Reply, Got it or Done, by row id.
     case row(String)
 
-    static var launchPath: [NeedsLink] {
+    /// On the first Mac.
+    static var launchPath: [MacRoute<NeedsLink>] {
         #if DEBUG
-            if let id = DebugHooks.openDecision { return [.decision(id)] }
-            if let session = DebugHooks.openPrompt { return [.prompt(session)] }
-            if let id = DebugHooks.openRow { return [.row(id)] }
+            if let id = DebugHooks.openDecision { return [MacRoute(link: .decision(id))] }
+            if let session = DebugHooks.openPrompt { return [MacRoute(link: .prompt(session))] }
+            if let id = DebugHooks.openRow { return [MacRoute(link: .row(id))] }
         #endif
         return []
     }

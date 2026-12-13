@@ -587,6 +587,14 @@ An iPhone app (`Remote/`, `OpenRigRemote`) that pairs with the Mac app from a QR
   - The Mac-side calls go through `RelayDeskClient`: one call at a time on one channel, 15 s per call.
   - A call that never went out is tried once more. A read whose reply was lost is asked again. An acting call whose reply was lost isn't. The exception is Allow once and Decline, which are resent once, because the Mac's `observedAt` check stops a second answer.
 
+**Several Macs** (the person's OK, 2026-12-13: one merged list, and a Mac id in the code)
+- `PairedMacs` holds one `RemoteSession` per Mac, each checked on its own, so a sleeping Mac never holds up the others.
+- **Storage:** one Keychain item per Mac (`KeychainPairingVault`), under the same service. The item phones kept before, account `pairing`, loads as a Mac.
+- **The outbox** stays one file. A session sends and drops only its own credential's entries; entries whose Mac is gone are dropped at launch.
+- **Same Mac or another:** the code carries `mac=<uuid>`, made once per Mac (`macID` in its defaults). A code from a paired Mac replaces that pairing, in its place; any other adds one. A code without an id matches by name and first address.
+- **Screens:** one Mac looks as before. From two, Needs you and Rigs get a section per Mac, and a Mac that can't list shows a card in its section (Unpaired keeps `unconfirmedPromptSeat`'s line). Local Network off stops every Mac, so it stays one screen. A pushed screen carries its Mac (`MacRoute`), and only that Mac's Unpaired closes it.
+- **Adding and removing:** Settings › Pair Another Mac…, and Pair Again… on a Mac's card or its screen in Settings, open the pairing flow in a sheet. A Mac that stops answering while the app is open keeps its last list and no card, so its Settings screen is the way back. Remove asks first, counting that Mac's unsent answers.
+
 **The person's picks**
 - **Reach:** the same Wi-Fi now. The pairing code lists reaches by kind (`loopback`, `lan`, `tailnet`), so Tailscale is a kind to add, not a redesign.
 - **Scope C:** decisions, permission prompts, messages and tasks. FYIs, decisions without options and rows held on the person come along, so an empty list never hides something waiting. A row held on another agent's seat is not listed (Needs You window, 2026-11-25).
@@ -602,10 +610,10 @@ An iPhone app (`Remote/`, `OpenRigRemote`) that pairs with the Mac app from a QR
 
 **DEBUG launch hooks**
 - **Phone** (pass them to `simctl launch` with the `SIMCTL_CHILD_` prefix):
-  - `OPENRIG_DEBUG_PAIR_LINK=<link>` pairs at launch.
+  - `OPENRIG_DEBUG_PAIR_LINK=<link> [<link>…]` pairs at launch, one Mac per link.
   - `OPENRIG_DEBUG_OPEN_LINK=<link>` handles a link as opening it does, and waits for the confirmation.
   - `OPENRIG_DEBUG_RELAY_HOST=<host>` sends every `lan` reach to that host, still through the relay. Use `127.0.0.1` to reach a Debug Mac copy.
-  - `OPENRIG_DEBUG_STATE=unreachable|local-network-denied|unpaired|unsupported|no-safe-address` replaces the status after each check. In the simulator, loopback is safe, so `no-safe-address` is the only way to see a loopback-only code's screen.
+  - `OPENRIG_DEBUG_STATE=unreachable|local-network-denied|unpaired|unsupported|no-safe-address` replaces the status after each check, on every Mac. `2:unpaired` sets only the second Mac's; separate several with commas. In the simulator, loopback is safe, so `no-safe-address` is the only way to see a loopback-only code's screen.
   - `OPENRIG_DEBUG_SCREEN=scanner|settings|rigs`.
   - `OPENRIG_DEBUG_OPEN_DECISION=<id>` and `OPENRIG_DEBUG_DRAFT=reply:<text>` or `picks:<question>=<option>,…`.
   - `OPENRIG_DEBUG_RIG=<rig>`, `OPENRIG_DEBUG_SEAT=<session>`, `OPENRIG_DEBUG_COMPOSE=message|task` and `OPENRIG_DEBUG_TEXT=<text>` open the Rigs tab on a seat, a sheet and its text. `OPENRIG_DEBUG_SEAT_PROMPT=1` opens that seat's prompt screen.

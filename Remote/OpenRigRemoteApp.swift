@@ -4,27 +4,28 @@ import SwiftUI
 
 @main
 struct OpenRigRemoteApp: App {
-    @State private var model = RemoteSession.live()
+    @State private var macs = PairedMacs.live()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
-                .environment(model)
+                .environment(macs)
                 // A pairing link opened from the camera, Messages or a web page. It waits for a confirmation.
-                .onOpenURL { model.receive(openedLink: $0.absoluteString) }
+                .onOpenURL { macs.receive(openedLink: $0.absoluteString) }
                 #if DEBUG
                     // Here, not in the model's init: SwiftUI may build an App's @State value more than once.
                     .task {
-                        if let link = DebugHooks.pairLink { model.pair(link: link) }
-                        if let link = DebugHooks.openedLink { model.receive(openedLink: link) }
-                        DebugHooks.seedUnsent(for: model.pairing?.code.credentialID)
+                        for link in DebugHooks.pairLinks { macs.pair(link: link) }
+                        if let link = DebugHooks.openedLink { macs.receive(openedLink: link) }
+                        DebugHooks.seedUnsent(for: macs.macs.first?.pairing?.code.credentialID)
+                        DebugHooks.applyStates(to: macs.macs)
                     }
                 #endif
-                // While the app is open: every five seconds, and on each event from the Mac. Cancelled in the
-                // background.
-                .task(id: scenePhase == .active) {
-                    if scenePhase == .active { await model.keepFresh() }
+                // While the app is open: every five seconds, and on each event from each Mac. Cancelled in the
+                // background, and restarted when a Mac is added or removed.
+                .task(id: [scenePhase == .active ? "active" : ""] + macs.macs.map(\.slot)) {
+                    if scenePhase == .active { await macs.keepFresh() }
                 }
         }
     }
@@ -46,57 +47,73 @@ enum RemoteTab: Hashable {
 }
 
 struct RootView: View {
-    @Environment(RemoteSession.self) private var model
+    @Environment(PairedMacs.self) private var macs
     /// `OPENRIG_DEBUG_SCREEN`'s tab is set here, not in onAppear: a tab switched there kept its tab bar on a pushed
     /// screen that hides it.
     @State private var tab = RemoteTab.launch
+    @State private var pairing: PairingRequest?
+
+    /// The pairing sheet: a new Mac, or a new code for one.
+    struct PairingRequest: Identifiable {
+        let id = UUID()
+        var replacing: RemoteSession?
+    }
 
     var body: some View {
         content
             // An alert, not a confirmation dialog: iOS 26 draws a dialog without its Cancel button, which would leave
             // accepting a stranger's link as the only visible choice.
             .alert(
-                "Pair with \(model.pendingCode?.name ?? "this Mac")?", isPresented: pendingBinding,
-                presenting: model.pendingCode
+                "Pair with \(macs.pendingCode?.name ?? "this Mac")?", isPresented: pendingBinding,
+                presenting: macs.pendingCode
             ) { _ in
                 Button("Cancel", role: .cancel) {}
-                Button("Pair") { model.confirmPending() }
+                Button("Pair") { macs.confirmPending() }
             } message: { code in
                 Text(pendingMessage(code))
             }
             .alert("OpenRig", isPresented: errorBinding) {
                 Button("OK", role: .cancel) {}
             } message: {
-                Text(model.pairingError ?? "")
+                Text(macs.pairingError ?? "")
             }
+            .sheet(item: $pairing) { PairingSheet(replacing: $0.replacing) }
+            .environment(\.showPairing) { pairing = PairingRequest(replacing: $0) }
     }
 
     var pendingBinding: Binding<Bool> {
-        Binding(get: { model.pendingCode != nil }, set: { if !$0 { model.pendingCode = nil } })
+        Binding(get: { macs.pendingCode != nil }, set: { if !$0 { macs.pendingCode = nil } })
     }
 
-    /// The pairing flow shows its own errors. Once paired, an opened link's error or a failed Unpair needs an alert.
+    /// The pairing flow shows its own errors. Once paired, an opened link's error or a failed Remove needs an alert.
     var errorBinding: Binding<Bool> {
         Binding(
-            get: { model.pairing != nil && model.pairingError != nil },
-            set: { if !$0 { model.pairingError = nil } })
+            get: { !macs.isEmpty && pairing == nil && macs.pairingError != nil },
+            set: { if !$0 { macs.pairingError = nil } })
     }
 
     func pendingMessage(_ code: PairingCode) -> String {
         let address = RemoteEndpoint.all(in: code).first?.description ?? ""
-        let replaces = model.pairing.map { _ in " This replaces \(model.macName)." } ?? ""
+        let replaces =
+            if let old = macs.replaced(by: code) {
+                " This replaces the pairing with \(old.macName)."
+            } else if !macs.isEmpty {
+                " This adds a Mac; the ones paired now stay."
+            } else {
+                ""
+            }
         // The warning first: at large text sizes the alert cuts the end of its message.
         return
             "Pair only if this link came from your own Mac.\(replaces) It asks this phone to answer as \(code.actor) through \(address)."
     }
 
     @ViewBuilder var content: some View {
-        if model.pairing == nil {
+        if macs.isEmpty {
             PairingFlow()
         } else {
             TabView(selection: $tab) {
                 Tab("Needs you", systemImage: "tray", value: .needs) { NeedsYouView() }
-                    .badge(model.needsYouList?.count ?? 0)
+                    .badge(macs.needsCount)
                 Tab("Rigs", systemImage: "point.3.connected.trianglepath.dotted", value: .rigs) { RigsView() }
                 Tab("Settings", systemImage: "gear", value: .settings) { SettingsView() }
             }
@@ -126,6 +143,19 @@ struct StatusLabel: View {
         case .unpaired: "Unpaired"
         case .unsupportedDaemon: "Can't talk to it"
         case .noSafeAddress: "Needs a new code"
+        }
+    }
+
+    /// After a Mac's name, in the line under a tab's title: "Studio can't be reached".
+    static func phrase(for status: RemoteStatus?) -> String {
+        switch status {
+        case nil: "is connecting"
+        case .connected: "is connected"
+        case .unreachable: "can't be reached"
+        case .localNetworkDenied: "needs Local Network access"
+        case .unpaired: "unpaired this phone"
+        case .unsupportedDaemon: "needs an update"
+        case .noSafeAddress: "needs a new code"
         }
     }
 

@@ -126,56 +126,150 @@ enum RigsLink: Hashable {
     case seat(rig: String, session: String)
     case prompt(rig: String, session: String)
 
-    static var launchPath: [RigsLink] {
+    /// On the first Mac.
+    static var launchPath: [MacRoute<RigsLink>] {
         #if DEBUG
             guard let rig = DebugHooks.openRig else { return [] }
-            guard let seat = DebugHooks.openSeat else { return [.rig(rig)] }
+            guard let seat = DebugHooks.openSeat else { return [MacRoute(link: .rig(rig))] }
             let opened: [RigsLink] = [.rig(rig), .seat(rig: rig, session: seat)]
-            return DebugHooks.seatPrompt ? opened + [.prompt(rig: rig, session: seat)] : opened
+            return (DebugHooks.seatPrompt ? opened + [.prompt(rig: rig, session: seat)] : opened)
+                .map { MacRoute(link: $0) }
         #else
             return []
         #endif
     }
 }
 
-/// Rigs first, each with what waits in it; a rig opens its seats (board 6B).
+/// Each Mac's `RigsStore`, by slot. A new code for a Mac keeps its slot, and its store resets on the new client.
+@MainActor @Observable
+final class RigsStores {
+    @ObservationIgnored private var stores: [String: RigsStore] = [:]
+
+    func store(for slot: String) -> RigsStore {
+        if let store = stores[slot] { return store }
+        let store = RigsStore()
+        stores[slot] = store
+        return store
+    }
+}
+
+/// Rigs first, each with what waits in it; a rig opens its seats (board 6B). One Mac shows as before; several show
+/// a section each.
 struct RigsView: View {
-    @Environment(RemoteSession.self) private var model
-    @State private var store = RigsStore()
+    @Environment(PairedMacs.self) private var macs
+    @State private var stores = RigsStores()
     @State private var path = RigsLink.launchPath
 
     var body: some View {
         NavigationStack(path: $path) {
-            content
+            root
                 .navigationTitle("Rigs")
                 .toolbar { ToolbarItem(placement: .largeSubtitle) { MacLine() } }
-                .refreshable { await store.loadRigs(macName: model.macName) }
-                .navigationDestination(for: RigsLink.self) { link in
-                    switch link {
-                    case .rig(let name): RigScreen(rig: name)
-                    case .seat(let rig, let session): SeatScreen(rig: rig, session: session)
-                    // The screen Needs you opens, so its checks before Allow once hold here too.
-                    case .prompt(let rig, let session): PromptView(session: session, rig: rig)
+                .refreshable {
+                    for session in macs.macs {
+                        await stores.store(for: session.slot).loadRigs(macName: session.macName)
+                    }
+                }
+                .navigationDestination(for: MacRoute<RigsLink>.self) { route in
+                    if let session = macs.session(route.mac) {
+                        Group {
+                            switch route.link {
+                            case .rig(let name): RigScreen(rig: name)
+                            case .seat(let rig, let session): SeatScreen(rig: rig, session: session)
+                            // The screen Needs you opens, so its checks before Allow once hold here too.
+                            case .prompt(let rig, let session): PromptView(session: session, rig: rig)
+                            }
+                        }
+                        .environment(session)
+                        .environment(stores.store(for: session.slot))
                     }
                 }
         }
-        .environment(store)
-        .onChange(of: model.status) { if model.status?.closesOpenScreens == true { path = [] } }
-        .onAppear { store.use(model.desk) }
-        .onChange(of: model.desk.map(ObjectIdentifier.init)) { store.use(model.desk) }
-        // Restarts with each new client, so the first read follows the session's first connection.
-        .task(id: model.desk.map(ObjectIdentifier.init)) {
-            while !Task.isCancelled {
-                await store.loadRigs(macName: model.macName)
-                try? await Task.sleep(for: .seconds(5))
+        .background {
+            ForEach(macs.macs, id: \.slot) { session in
+                RigsFeeder().environment(session).environment(stores.store(for: session.slot))
+            }
+        }
+        .onChange(of: macs.statuses) { macs.keepOpen(&path) }
+        .onChange(of: macs.macs.map(\.slot)) { macs.keepOpen(&path) }
+    }
+
+    @ViewBuilder var root: some View {
+        if macs.macs.count == 1, let only = macs.macs.first {
+            MacRigs().environment(only).environment(stores.store(for: only.slot))
+        } else {
+            List {
+                ForEach(macs.macs, id: \.slot) { session in
+                    MacRigsSection().environment(session).environment(stores.store(for: session.slot))
+                }
             }
         }
     }
+}
+
+/// Reads one Mac's rigs every 5 s through its relay client, for as long as the tab is open.
+private struct RigsFeeder: View {
+    @Environment(RemoteSession.self) private var model
+    @Environment(RigsStore.self) private var store
+
+    var body: some View {
+        Color.clear
+            .onAppear { store.use(model.desk) }
+            .onChange(of: model.desk.map(ObjectIdentifier.init)) { store.use(model.desk) }
+            // Restarts with each new client, so the first read follows the session's first connection.
+            .task(id: model.desk.map(ObjectIdentifier.init)) {
+                while !Task.isCancelled {
+                    await store.loadRigs(macName: model.macName)
+                    try? await Task.sleep(for: .seconds(5))
+                }
+            }
+    }
+}
+
+/// One Mac's rigs as a section, when several Macs are paired. Why a Mac can't list them is one row: Needs you
+/// says it in full.
+struct MacRigsSection: View {
+    @Environment(RemoteSession.self) private var model
+    @Environment(RigsStore.self) private var store
+
+    var body: some View {
+        Section {
+            if model.status == .unpaired {
+                note("This Mac unpaired this phone. Needs you says what to do.")
+            } else if model.pairing?.code.reaches.contains(where: { $0.kind == .lan }) != true {
+                note("Paired without this Mac's Wi-Fi link, which the Rigs tab uses. Pair again with a new code.")
+            } else if let rigs = store.rigs {
+                if let readError = store.readError { ReadErrorRow(error: readError) }
+                ForEach(rigs, id: \.id) { rig in
+                    NavigationLink(value: MacRoute(mac: model.slot, link: RigsLink.rig(rig.name))) {
+                        RigRow(rig: rig, waiting: model.needsYouList?.count(inRig: rig.name) ?? 0)
+                    }
+                }
+                if rigs.isEmpty { note("No rigs") }
+            } else if let readError = store.readError {
+                ReadErrorRow(error: readError)
+            } else if store.client == nil, let status = model.status, !status.isConnected {
+                note("Rigs show once this phone reaches \(model.macName) on the Wi-Fi.")
+            } else {
+                ProgressView("Asking \(model.macName)…").frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } header: {
+            MacHeader()
+        }
+    }
+
+    func note(_ words: String) -> some View { Text(words).font(.subheadline).foregroundStyle(.secondary) }
+}
+
+/// One Mac's rigs, or why it can't list them.
+struct MacRigs: View {
+    @Environment(RemoteSession.self) private var model
+    @Environment(RigsStore.self) private var store
 
     /// Mac-side calls only go through the relay, which a pairing without a Wi-Fi reach never uses.
     var viaRelay: Bool { model.pairing?.code.reaches.contains { $0.kind == .lan } == true }
 
-    @ViewBuilder var content: some View {
+    @ViewBuilder var body: some View {
         if model.status == .unpaired {
             UnpairedState()
         } else if !viaRelay {
@@ -190,7 +284,7 @@ struct RigsView: View {
             List {
                 if let readError = store.readError { ReadErrorRow(error: readError) }
                 ForEach(rigs, id: \.id) { rig in
-                    NavigationLink(value: RigsLink.rig(rig.name)) {
+                    NavigationLink(value: MacRoute(mac: model.slot, link: RigsLink.rig(rig.name))) {
                         // What Needs you lists for this rig. The rows can fall short of the tab badge: an item whose
                         // rig has no row here counts only there.
                         RigRow(rig: rig, waiting: model.needsYouList?.count(inRig: rig.name) ?? 0)
@@ -208,7 +302,7 @@ struct RigsView: View {
             } description: {
                 Text(readError.words)
             }
-        } else if store.client == nil, let status = model.status, !isConnected(status) {
+        } else if store.client == nil, let status = model.status, !status.isConnected {
             // The session has no client until it reaches the Mac; Needs you says why in full.
             ContentUnavailableView {
                 Label("Can't reach \(model.macName)", systemImage: "wifi.exclamationmark")
@@ -218,10 +312,6 @@ struct RigsView: View {
         } else {
             ProgressView("Asking \(model.macName)…")
         }
-    }
-
-    func isConnected(_ status: RemoteStatus) -> Bool {
-        if case .connected = status { true } else { false }
     }
 }
 
@@ -303,7 +393,11 @@ struct RigScreen: View {
             List {
                 if let readError = store.readError { ReadErrorRow(error: readError) }
                 ForEach(seats, id: \.session) { seat in
-                    NavigationLink(value: RigsLink.seat(rig: rig, session: seat.session)) { SeatRow(seat: seat) }
+                    NavigationLink(
+                        value: MacRoute(mac: model.slot, link: RigsLink.seat(rig: rig, session: seat.session))
+                    ) {
+                        SeatRow(seat: seat)
+                    }
                 }
             }
         } else if let readError = store.readError {
@@ -477,7 +571,7 @@ struct SeatScreen: View {
     @ViewBuilder func promptSection(_ seat: RelaySeat) -> some View {
         if seat.atPrompt {
             Section {
-                NavigationLink(value: RigsLink.prompt(rig: rig, session: session)) {
+                NavigationLink(value: MacRoute(mac: model.slot, link: RigsLink.prompt(rig: rig, session: session))) {
                     PromptCard(command: store.prompts[session])
                 }
                 .listRowBackground(Color.statusBad.opacity(0.12))
