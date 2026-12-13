@@ -26,7 +26,7 @@ struct SeatDetail: View {
         VStack(alignment: .leading, spacing: 14) {
             // Typing in the notes or the filter keeps Esc.
             AllSeatsLink(
-                escape: !model.detailTyping, help: "Back to the seat list (Esc). Your notes and skills are kept."
+                escape: !model.detailTyping, help: "Back to the seat list, keeping your notes and skills"
             ) { model.detailSeat = nil }
             VStack(alignment: .leading, spacing: 2) {
                 Text(seat.member).font(.title2.bold())

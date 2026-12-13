@@ -247,6 +247,7 @@ extension View {
 /// panel's text field needs it. The footer's Cancel only ever closes New Rig.
 struct AllSeatsLink: View {
     var escape = true
+    /// The tooltip; "(Esc)" is added while Esc goes back.
     let help: String
     let action: () -> Void
 
@@ -254,7 +255,7 @@ struct AllSeatsLink: View {
         Button("All Seats", systemImage: "chevron.left", action: action)
             .buttonStyle(.borderless)
             .keyboardShortcut(escape ? .cancelAction : nil)
-            .help(help)
+            .help(escape ? "\(help) (Esc)" : help)
     }
 }
 
@@ -770,7 +771,7 @@ struct AddSeatPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            AllSeatsLink(escape: form.search.isEmpty, help: "Back to the seat list without adding a seat (Esc)") {
+            AllSeatsLink(escape: form.search.isEmpty, help: "Back to the seat list without adding a seat") {
                 model.adding = nil
             }
             VStack(alignment: .leading, spacing: 4) {

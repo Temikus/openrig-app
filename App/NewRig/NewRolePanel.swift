@@ -73,15 +73,16 @@ struct NewRolePanel: View {
     }
 
     private var backHelp: String {
-        if role.saved != nil { return "Back to the seat list (Esc). \(role.name) stays in your library." }
-        return role.phase == .drafting || role.requestOpen
-            ? "Withdraw the request and go back to the seat list (Esc)"
-            : "Back to the seat list without saving the role (Esc)"
+        if role.saved != nil { return "Back to the seat list, keeping \(role.name) in your library" }
+        return withdraws
+            ? "Withdraw the request and go back to the seat list" : "Back to the seat list without saving the role"
     }
 
+    /// A request to the kernel's lead is on its way or open. A DEBUG canned draft sends none.
+    private var withdraws: Bool { (role.phase == .drafting && role.needsKernel) || role.requestOpen }
+
     private var discardText: String {
-        let open = role.phase == .drafting || role.requestOpen
-        let withdrawn = open ? " The request to the kernel's lead is withdrawn." : ""
+        let withdrawn = withdraws ? " The request to the kernel's lead is withdrawn." : ""
         guard role.draft != nil else {
             return
                 (role.phase == .drafting
