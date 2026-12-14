@@ -37,36 +37,116 @@ import Testing
         #expect(scan.carry.isEmpty)
     }
 
-    @Test func readsOnlyWhatWasAdded() async throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: "compactions-\(UUID().uuidString).jsonl")
-        defer { try? FileManager.default.removeItem(at: file) }
-        try lines(Self.start, Self.auto).write(to: file)
-        let reader = CompactionReader()
-        let first = try #require(await reader.tally(at: file))
-        #expect(first.total == 1)
-        let handle = try FileHandle(forWritingTo: file)
-        try handle.seekToEnd()
-        try handle.write(contentsOf: lines(Self.manual))
-        try handle.close()
-        let second = try #require(await reader.tally(at: file))
-        #expect(second.auto == 1 && second.manual == 1, "the first boundary isn't counted twice")
-        #expect(await reader.tally(at: file) == second, "nothing new: the same tally")
+    /// A throwaway Claude Code home with transcripts in its project folders.
+    final class Home {
+        static let token = "cddcfa24-bdad-4af9-b15c-3927fa65c8d5"
+        let url = FileManager.default.temporaryDirectory.appending(path: "compactions-\(UUID().uuidString)")
+        var path: String { url.path(percentEncoded: false) }
+
+        deinit { try? FileManager.default.removeItem(at: url) }
+
+        func file(_ cwd: String) -> URL { ClaudeTranscript.path(home: path, cwd: cwd, session: Self.token)! }
+
+        @discardableResult func write(_ data: Data, cwd: String, modified: Date = .now) throws -> URL {
+            let file = file(cwd)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: file)
+            try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: file.path)
+            return file
+        }
+
+        func append(_ data: Data, to file: URL) throws {
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seekToEnd()
+            try handle.write(contentsOf: data)
+            try handle.close()
+        }
+
+        func tally(_ reader: CompactionReader, cwd: String = "/repo") async -> CompactionTally? {
+            await reader.tally(home: path, cwd: cwd, session: Self.token)
+        }
     }
 
-    @Test func aMissingFileHasNoTally() async {
-        let missing = FileManager.default.temporaryDirectory.appending(path: "no-such-\(UUID().uuidString).jsonl")
-        #expect(await CompactionReader().tally(at: missing) == nil)
+    @Test func readsOnlyWhatWasAdded() async throws {
+        let home = Home()
+        let file = try home.write(lines(Self.start, Self.auto), cwd: "/repo")
+        let reader = CompactionReader()
+        #expect(await home.tally(reader)?.total == 1)
+        try home.append(lines(Self.manual), to: file)
+        let second = try #require(await home.tally(reader))
+        #expect(second.auto == 1 && second.manual == 1, "the first boundary isn't counted twice")
+        #expect(await home.tally(reader) == second, "nothing new: the same tally")
+    }
+
+    @Test func aMissingFileHasNoTally() async throws {
+        let home = Home()
+        #expect(await home.tally(CompactionReader()) == nil, "no projects folder")
+        try FileManager.default.createDirectory(
+            at: home.url.appending(path: "projects/-other"), withIntermediateDirectories: true)
+        #expect(await home.tally(CompactionReader()) == nil)
     }
 
     /// A file rewritten shorter than what was read starts again; a new occupant's file is a new path anyway.
     @Test func aReplacedFileIsReadAgain() async throws {
-        let file = FileManager.default.temporaryDirectory.appending(path: "compactions-\(UUID().uuidString).jsonl")
-        defer { try? FileManager.default.removeItem(at: file) }
-        try lines(Self.start, Self.auto, Self.auto, Self.auto).write(to: file)
+        let home = Home()
+        try home.write(lines(Self.start, Self.auto, Self.auto, Self.auto), cwd: "/repo")
         let reader = CompactionReader()
-        #expect(await reader.tally(at: file)?.total == 3)
-        try lines(Self.start).write(to: file)
-        #expect(await reader.tally(at: file)?.total == 0)
+        #expect(await home.tally(reader)?.total == 3)
+        try home.write(lines(Self.start), cwd: "/repo")
+        #expect(await home.tally(reader)?.total == 0)
+    }
+
+    /// Claude Code's EnterWorktree moves the transcript to the worktree's project folder, and ExitWorktree back.
+    @Test func aTranscriptIsFollowedIntoAWorktreeAndBack() async throws {
+        let home = Home()
+        let launch = try home.write(lines(Self.start, Self.auto), cwd: "/repo")
+        let reader = CompactionReader()
+        #expect(await home.tally(reader)?.total == 1)
+
+        let worktree = home.file("/repo/.claude/worktrees/x")
+        try FileManager.default.createDirectory(
+            at: worktree.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: launch, to: worktree)
+        try home.append(lines(Self.manual), to: worktree)
+        let moved = try #require(await home.tally(reader))
+        #expect(moved.auto == 1 && moved.manual == 1, "carries on from where it was, without counting twice")
+        #expect(await home.tally(CompactionReader()) == moved, "found without having seen the launch folder")
+
+        try FileManager.default.moveItem(at: worktree, to: launch)
+        try home.append(lines(Self.auto), to: launch)
+        #expect(await home.tally(reader)?.total == 3)
+    }
+
+    @Test func theLaunchFolderWinsThenTheNewestFile() throws {
+        let home = Home()
+        let find = { ClaudeTranscript.find(home: home.path, cwd: "/repo", session: Home.token)?.standardizedFileURL }
+        try home.write(lines(Self.start), cwd: "/old", modified: .now - 3600)
+        let newer = try home.write(lines(Self.start), cwd: "/new", modified: .now - 60)
+        #expect(find() == newer.standardizedFileURL)
+        let launch = try home.write(lines(Self.start), cwd: "/repo", modified: .now - 7200)
+        #expect(find() == launch.standardizedFileURL)
+        #expect(ClaudeTranscript.find(home: home.path, cwd: "/repo", session: "../old/x") == nil, "a token, not a path")
+    }
+
+    @Test func aForgottenTranscriptIsReadAfresh() async throws {
+        let home = Home()
+        try home.write(lines(Self.start, Self.auto), cwd: "/repo")
+        let reader = CompactionReader()
+        _ = await home.tally(reader)
+        await reader.keep(only: [Home.token])
+        #expect(await reader.held == 1)
+        await reader.keep(only: [])
+        #expect(await reader.held == 0)
+        #expect(await home.tally(reader)?.total == 1)
+    }
+
+    @Test func anUnknownCountSaysWhy() {
+        #expect(CompactionCount.known(CompactionTally(auto: 2)).tally?.total == 2)
+        for reason in CompactionCount.Reason.allCases {
+            #expect(CompactionCount.unknown(reason).tally == nil)
+            #expect(!reason.words.isEmpty)
+        }
     }
 
     @Test func theTranscriptPathFollowsClaudeCodesLayout() {
@@ -90,20 +170,42 @@ import Testing
         #expect(CompactionLevel.of(6, warn: 6, high: 4) == .high)
     }
 
-    /// The mark's caption text needs 4.5:1 on its fill (review of 54f5103: white on system orange was 2.2:1).
-    @Test func theMarksTextReadsOnItsFill() throws {
-        for level in [CompactionLevel.warn, .high] {
-            let text = try #require(CompactionColors.text(level))
-            let fill = try #require(CompactionColors.fill(level))
-            #expect(CompactionColors.contrast(text, fill) >= 4.5, "\(level)")
+    /// Orange stays below red, whatever was saved or passed at launch.
+    @Test(arguments: [
+        (4, 6, 4, 6), (1, 2, 1, 2), (49, 50, 49, 50), (8, 1, 8, 9), (6, 6, 6, 7), (50, 50, 49, 50), (0, 0, 1, 2),
+        (-3, 99, 1, 50), (99, 1, 49, 50),
+    ])
+    func crossedThresholdsAreRepaired(warn: Int, high: Int, fixedWarn: Int, fixedHigh: Int) {
+        let fixed = CompactionThresholds(warn: warn, high: high)
+        #expect(fixed.warn == fixedWarn && fixed.high == fixedHigh)
+        #expect(fixed.warnRange.contains(fixed.warn) && fixed.highRange.contains(fixed.high))
+    }
+
+    /// Caption text needs 4.5:1, and 7:1 with Increase Contrast. White on system orange was 2.2:1.
+    @Test(arguments: [CompactionLevel.warn, .high], CompactionColors.Appearance.allCases)
+    func theMarksTextReadsOnItsFill(level: CompactionLevel, appearance: CompactionColors.Appearance) throws {
+        let paint = try #require(CompactionColors.paint(level, appearance))
+        let needed = appearance.highContrast ? 7.0 : 4.5
+        #expect(CompactionColors.contrast(paint.text, paint.fill) >= needed)
+    }
+
+    /// The canvas card as drawn in dark mode, its lightest case. Red alone was 2.3:1 on it.
+    @Test func theMarkStandsOutFromADarkCard() throws {
+        let card = CompactionColors.RGB(hex: 0x323232)
+        for appearance in [CompactionColors.Appearance.dark, .darkHighContrast] {
+            for level in [CompactionLevel.warn, .high] {
+                let paint = try #require(CompactionColors.paint(level, appearance))
+                #expect(CompactionColors.contrast(paint.edge, card) >= 3, "\(level) \(appearance)")
+            }
         }
-        #expect(CompactionColors.fill(.fine) == nil)
-        // The ratios as computed, and the pairs they replaced.
-        let white = CompactionColors.RGB(1, 1, 1)
-        #expect(abs(CompactionColors.contrast(CompactionColors.warnText, CompactionColors.warnFill) - 9.6) < 0.1)
-        #expect(abs(CompactionColors.contrast(white, CompactionColors.highFill) - 5.6) < 0.1)
-        #expect(CompactionColors.contrast(white, CompactionColors.warnFill) < 4.5)
+    }
+
+    @Test func noMarkBelowOrangeAndKnownRatios() {
+        for appearance in CompactionColors.Appearance.allCases {
+            #expect(CompactionColors.paint(.fine, appearance) == nil)
+        }
+        let (white, black) = (CompactionColors.RGB(1, 1, 1), CompactionColors.RGB(0, 0, 0))
+        #expect(CompactionColors.contrast(white, black) == 21)
         #expect(CompactionColors.contrast(white, CompactionColors.RGB(hex: 0xFF3B30)) < 4.5, "system red")
-        #expect(CompactionColors.contrast(white, CompactionColors.RGB(0, 0, 0)) == 21)
     }
 }

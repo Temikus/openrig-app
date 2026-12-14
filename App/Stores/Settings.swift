@@ -51,6 +51,9 @@ final class AppSettings {
     /// A seat's compactions turn its mark orange at this many, red at `compactionsHigh` (the person's 4 and 6).
     var compactionsWarn: Int { didSet { save(compactionsWarn, "compactionsWarn") } }
     var compactionsHigh: Int { didSet { save(compactionsHigh, "compactionsHigh") } }
+    var compactionThresholds: CompactionThresholds {
+        CompactionThresholds(warn: compactionsWarn, high: compactionsHigh)
+    }
     /// Written as the person moves around; read by "Open to" and "Reopen the last rig".
     var lastRigName: String? { didSet { save(lastRigName, "lastRigName") } }
     var lastView: ViewMode { didSet { save(lastView.rawValue, "lastView") } }
@@ -91,10 +94,11 @@ final class AppSettings {
         menuBarItem = defaults.object(forKey: "menuBarItem") == nil || defaults.bool(forKey: "menuBarItem")
         appearance = defaults.string(forKey: "appearance").flatMap(Appearance.init) ?? .system
         // integer(forKey:) also reads a launch argument (`-compactionsWarn 1`), which arrives as a string.
-        compactionsWarn =
-            defaults.object(forKey: "compactionsWarn") == nil ? 4 : defaults.integer(forKey: "compactionsWarn")
-        compactionsHigh =
-            defaults.object(forKey: "compactionsHigh") == nil ? 6 : defaults.integer(forKey: "compactionsHigh")
+        let thresholds = CompactionThresholds(
+            warn: defaults.object(forKey: "compactionsWarn") == nil ? 4 : defaults.integer(forKey: "compactionsWarn"),
+            high: defaults.object(forKey: "compactionsHigh") == nil ? 6 : defaults.integer(forKey: "compactionsHigh"))
+        compactionsWarn = thresholds.warn
+        compactionsHigh = thresholds.high
         lastRigName = defaults.string(forKey: "lastRigName")
         lastView = defaults.string(forKey: "lastView").flatMap(ViewMode.init) ?? .canvas
         actAs = defaults.string(forKey: "actAs")

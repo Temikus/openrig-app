@@ -143,6 +143,10 @@ struct SeatNode: View {
             .buttonStyle(.plain)
             // On the button, not the node: a label on the node is inherited by the prompt's buttons inside it.
             .accessibilityLabel("\(seat.displayName), \(phase.label)")
+            // The label replaces the mark's own words.
+            .accessibilityValue(
+                compactions.flatMap { CompactionMark.spoken($0.tally, warn: $0.warn, high: $0.high) } ?? ""
+            )
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             if let prompt {
                 Divider()
@@ -181,11 +185,6 @@ struct SeatNode: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 4)
-                if let compactions {
-                    CompactionMark(
-                        tally: compactions.tally, contextUsed: seat.contextUsedPercent, warn: compactions.warn,
-                        high: compactions.high)
-                }
                 if showsModel, let model = seat.model {
                     Text(shortModelName(model))
                         .font(.caption2.monospaced())
@@ -195,13 +194,25 @@ struct SeatNode: View {
                 }
             }
             .frame(height: 20)
-            TimelineView(.periodic(from: .now, by: 30)) { context in
-                Text(stateLine(now: context.date))
-                    .font(.caption)
-                    .foregroundStyle(phase == .idle || phase == .unknown ? .secondary : phase.color)
-                    .lineLimit(1)
-                    .padding(.leading, 15)
+            HStack(spacing: 7) {
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    Text(stateLine(now: context.date))
+                        .font(.caption)
+                        .foregroundStyle(phase == .idle || phase == .unknown ? .secondary : phase.color)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                // Here, not on the name line, which the mark would cut short. Its frame is shorter than the text, so
+                // the card keeps its height.
+                if let compactions {
+                    CompactionMark(
+                        tally: compactions.tally, contextUsed: seat.contextUsedPercent, warn: compactions.warn,
+                        high: compactions.high
+                    )
+                    .frame(height: 12)
+                }
             }
+            .padding(.leading, 15)
         }
         .padding(.horizontal, 12)
         .padding(.top, 12)

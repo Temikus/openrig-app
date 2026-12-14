@@ -20,6 +20,47 @@ public struct CompactionTally: Sendable, Equatable {
     public var total: Int { auto + manual }
 }
 
+/// A seat's compactions, or why the app can't count them.
+public enum CompactionCount: Sendable, Equatable {
+    case known(CompactionTally)
+    case unknown(Reason)
+
+    public enum Reason: Sendable, Equatable, CaseIterable {
+        case notClaudeCode, daemonElsewhere, statusUnread, noTranscript
+
+        /// For the inspector, in place of the count.
+        public var words: String {
+            switch self {
+            case .notClaudeCode: "Counted for Claude Code seats only"
+            case .daemonElsewhere: "Not known: the daemon is on another Mac"
+            case .statusUnread: "Not known: couldn't read the seat's status"
+            case .noTranscript: "Not known: transcript not found"
+            }
+        }
+    }
+
+    public var tally: CompactionTally? {
+        if case .known(let tally) = self { tally } else { nil }
+    }
+}
+
+/// The person's two thresholds, with orange always below red. Crossed values are repaired: red moves above orange.
+public struct CompactionThresholds: Sendable, Equatable {
+    public static let range = 1...50
+    public let warn: Int
+    public let high: Int
+
+    public init(warn: Int, high: Int) {
+        let (low, top) = (Self.range.lowerBound, Self.range.upperBound)
+        self.warn = min(max(warn, low), top - 1)
+        self.high = min(max(high, self.warn + 1), top)
+    }
+
+    /// What each can be set to while the other stays.
+    public var warnRange: ClosedRange<Int> { Self.range.lowerBound...(high - 1) }
+    public var highRange: ClosedRange<Int> { (warn + 1)...Self.range.upperBound }
+}
+
 /// How the count reads against the person's thresholds.
 public enum CompactionLevel: Sendable, Equatable, Comparable {
     case fine, warn, high
@@ -41,6 +82,22 @@ public enum ClaudeTranscript {
         else { return nil }
         return URL(filePath: home).appending(path: "projects").appending(path: slug(cwd))
             .appending(path: "\(session).jsonl")
+    }
+
+    /// The session's transcript: in the launch folder's project, else in any other, the newest first. Claude Code's
+    /// EnterWorktree moves the file to the worktree's project folder while `cwd` stays the launch folder.
+    static func find(home: String, cwd: String, session: String) -> URL? {
+        guard let launch = path(home: home, cwd: cwd, session: session) else { return nil }
+        let files = FileManager.default
+        if files.fileExists(atPath: launch.path) { return launch }
+        let projects = launch.deletingLastPathComponent().deletingLastPathComponent()
+        let folders = (try? files.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
+        return folders.compactMap { folder -> (url: URL, modified: Date)? in
+            let file = folder.appending(path: launch.lastPathComponent)
+            guard let attributes = try? files.attributesOfItem(atPath: file.path) else { return nil }
+            return (file, attributes[.modificationDate] as? Date ?? .distantPast)
+        }
+        .max { $0.modified < $1.modified }?.url
     }
 
     static func slug(_ cwd: String) -> String {
@@ -102,18 +159,26 @@ public struct CompactionScan: Sendable, Equatable {
 
 /// Reads each seat's transcript incrementally, off the main thread: only the bytes added since the last read.
 public actor CompactionReader {
-    private var scans: [URL: CompactionScan] = [:]
+    /// By session, not by file, so a transcript that moves folder is read on from where it was.
+    private var read: [String: (file: URL, scan: CompactionScan)] = [:]
 
     public init() {}
 
-    /// The tally for the transcript at `file`, nil when it doesn't exist. A file shorter than what was read (replaced
-    /// or rewritten) is read again from the start.
-    public func tally(at file: URL) -> CompactionTally? {
-        guard let size = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? UInt64 else {
-            scans[file] = nil
+    var held: Int { read.count }
+
+    /// The tally for `session`'s transcript, nil when there is none. A file shorter than what was read (replaced or
+    /// rewritten) is read again from the start.
+    public func tally(home: String, cwd: String, session: String) -> CompactionTally? {
+        let known = read[session]
+        // Look through the project folders only when the file isn't where it was.
+        let place = known.flatMap { size(of: $0.file) == nil ? nil : $0.file }
+        guard let file = place ?? ClaudeTranscript.find(home: home, cwd: cwd, session: session),
+            let size = size(of: file)
+        else {
+            read[session] = nil
             return nil
         }
-        var scan = scans[file] ?? CompactionScan()
+        var scan = known?.scan ?? CompactionScan()
         if size < scan.offset { scan = CompactionScan() }
         if size > scan.offset, let handle = try? FileHandle(forReadingFrom: file) {
             defer { try? handle.close() }
@@ -121,18 +186,21 @@ public actor CompactionReader {
             // In pieces, so a first read of a long transcript doesn't hold it all in memory.
             while let chunk = try? handle.read(upToCount: 4 << 20), !chunk.isEmpty { scan.read(chunk) }
         }
-        scans[file] = scan
+        read[session] = (file, scan)
         return scan.tally
     }
 
-    /// Forget transcripts no seat names any more (a handover's predecessor, a deleted rig).
-    public func keep(only files: Set<URL>) {
-        scans = scans.filter { files.contains($0.key) }
+    /// Forget sessions no seat names any more (a handover's predecessor, a deleted rig).
+    public func keep(only sessions: Set<String>) {
+        read = read.filter { sessions.contains($0.key) }
+    }
+
+    private func size(of file: URL) -> UInt64? {
+        (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? UInt64
     }
 }
 
-/// The compaction mark's colours, as sRGB, so their contrast is checked in a test. They are fixed rather than
-/// appearance-adaptive, so the same ratio holds in light and dark mode.
+/// The compaction mark's colours, as sRGB, so a test checks their contrast. The app's `Theme` draws with them.
 public enum CompactionColors {
     public struct RGB: Sendable, Equatable {
         public var red, green, blue: Double
@@ -154,26 +222,33 @@ public enum CompactionColors {
         }
     }
 
-    /// System orange, with black text: about 9.6:1. (White on it is 2.2:1.)
-    public static let warnFill = RGB(hex: 0xFF9500)
-    public static let warnText = RGB(0, 0, 0)
-    /// A deeper red than system red, so white caption text reads: about 5.6:1. (White on system red is about 3.5:1.)
-    public static let highFill = RGB(hex: 0xC62828)
-    public static let highText = RGB(1, 1, 1)
-
-    public static func fill(_ level: CompactionLevel) -> RGB? {
-        switch level {
-        case .fine: nil
-        case .warn: warnFill
-        case .high: highFill
-        }
+    public enum Appearance: Sendable, CaseIterable {
+        case light, dark, lightHighContrast, darkHighContrast
+        var highContrast: Bool { self == .lightHighContrast || self == .darkHighContrast }
     }
 
-    public static func text(_ level: CompactionLevel) -> RGB? {
-        switch level {
-        case .fine: nil
-        case .warn: warnText
-        case .high: highText
+    /// `edge` is the mark's outline: the fill's own colour where the fill stands out from what is behind it.
+    public struct Paint: Sendable, Equatable {
+        public let text, fill, edge: RGB
+    }
+
+    /// Nil below orange, where there is no mark.
+    public static func paint(_ level: CompactionLevel, _ appearance: Appearance) -> Paint? {
+        let (white, black) = (RGB(1, 1, 1), RGB(0, 0, 0))
+        // System orange with black text, about 9.6:1.
+        let orange = RGB(hex: 0xFF9500)
+        // Deeper than system red, so white caption text reads: about 5.6:1.
+        let red = RGB(hex: 0xC62828)
+        let deepRed = RGB(hex: 0xA81C1C)
+        return switch (level, appearance) {
+        case (.fine, _): nil
+        case (.warn, .lightHighContrast): Paint(text: black, fill: orange, edge: RGB(hex: 0x7A4300))
+        case (.warn, _): Paint(text: black, fill: orange, edge: orange)
+        case (.high, .light): Paint(text: white, fill: red, edge: red)
+        // The red fill is only 2.3:1 on a dark card, so a lighter edge outlines it.
+        case (.high, .dark): Paint(text: white, fill: red, edge: RGB(hex: 0xF0625A))
+        case (.high, .lightHighContrast): Paint(text: white, fill: deepRed, edge: deepRed)
+        case (.high, .darkHighContrast): Paint(text: white, fill: deepRed, edge: RGB(hex: 0xFF9A92))
         }
     }
 
