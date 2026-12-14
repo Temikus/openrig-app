@@ -103,13 +103,12 @@ private struct MacDetails: View {
 /// list on Needs you, which then has no card to offer it.
 private struct MacScreen: View {
     @Environment(RemoteSession.self) private var model
-    @Environment(\.showPairing) private var showPairing
     @State private var confirmingRemove = false
 
     var body: some View {
         Form {
             MacDetails()
-            Section { Button("Pair Again…") { showPairing(model) } }
+            Section { PairAgainButton() }
             Section {
                 Button("Remove This Mac", role: .destructive) { confirmingRemove = true }
             } footer: {

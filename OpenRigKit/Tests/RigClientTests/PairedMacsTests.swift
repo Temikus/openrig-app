@@ -101,6 +101,35 @@ import Testing
         #expect(paired.macs.count == 2)
     }
 
+    /// A pairing made before the Mac id, then a new code from the same Mac, now with an id and on another port.
+    @Test func aPairingWithoutAnIDIsReplacedByItsMacsNewCode() throws {
+        let paired = macs()
+        paired.pair(
+            link: "openrig-remote://pair?v=1&reach=loopback:7433:127.0.0.1&actor=human-example@external"
+                + "&credential=c1&token=orapp_c1&name=Mini")
+        paired.pair(
+            link: "openrig-remote://pair?v=1&reach=loopback:7444:127.0.0.1&actor=human-example@external"
+                + "&credential=c2&token=orapp_c2&name=Mini&mac=M-MINI")
+        #expect(paired.macs.count == 1)
+        #expect(paired.macs[0].pairing?.code.credentialID == "c2")
+    }
+
+    /// A slot the Keychain won't read still owns its answers: only a full read of every slot drops strays.
+    @Test func anUnreadableSlotKeepsItsAnswers() throws {
+        let vault = UnreadableSlotVault(MemoryPairingVault())
+        let outbox = MemoryAnswerOutbox()
+        macs(vault.inner, outbox: outbox).pair(link: laptop)
+        try outbox.add(answer("hidden1", for: "c-hidden"))
+        _ = PairedMacs(vault: vault, outbox: outbox) { slot, store in
+            RemoteSession(
+                slot: slot, store: store, outbox: outbox,
+                connect: { _ in
+                    RemoteConnector.Outcome(status: .unreachable(detail: nil), client: nil)
+                })
+        }
+        #expect(try outbox.load().map(\.id) == ["hidden1"])
+    }
+
     /// Phones from before multi-Mac pairing kept one item, account `pairing`. It loads as a Mac, and a code from
     /// another Mac adds to it.
     @Test func theOldSinglePairingLoadsAsTheFirstMac() throws {
@@ -139,5 +168,23 @@ import Testing
         paired.pair(link: "openrig-remote://pair?v=9")
         #expect(paired.pairingError?.contains("newer OpenRig") == true)
         #expect(paired.isEmpty)
+    }
+}
+
+/// A vault with one more slot whose item won't read, as a locked or damaged Keychain item might.
+final class UnreadableSlotVault: PairingVault {
+    let inner: MemoryPairingVault
+    init(_ inner: MemoryPairingVault) { self.inner = inner }
+
+    func slots() throws -> [String] { try inner.slots() + ["unreadable"] }
+    func store(slot: String) -> any PairingStore {
+        slot == "unreadable" ? FailingLoadStore() : inner.store(slot: slot)
+    }
+
+    final class FailingLoadStore: PairingStore {
+        struct Failure: Error {}
+        func load() throws -> RemotePairing? { throw Failure() }
+        func save(_ pairing: RemotePairing) throws { throw Failure() }
+        func delete() throws { throw Failure() }
     }
 }

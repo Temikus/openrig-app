@@ -21,6 +21,8 @@ struct OpenRigRemoteApp: App {
                         DebugHooks.seedUnsent(for: macs.macs.first?.pairing?.code.credentialID)
                         DebugHooks.applyStates(to: macs.macs)
                     }
+                    // A Mac paired later gets its state too.
+                    .onChange(of: macs.macs.map(\.slot)) { DebugHooks.applyStates(to: macs.macs) }
                 #endif
                 // While the app is open: every five seconds, and on each event from each Mac. Cancelled in the
                 // background, and restarted when a Mac is added or removed.

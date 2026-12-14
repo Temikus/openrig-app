@@ -15,9 +15,10 @@ extension PairedMacs {
 
     var statuses: [RemoteStatus?] { macs.map(\.status) }
 
-    /// Drops screens whose Mac is gone or unpaired this phone: they can't act any more.
+    /// Drops screens whose Mac is gone or unpaired this phone: they can't act any more. A Mac still connecting
+    /// (status nil, e.g. after a new code) keeps them.
     func keepOpen<Link>(_ path: inout [MacRoute<Link>]) {
-        path.removeAll { session($0.mac)?.status?.closesOpenScreens ?? true }
+        path.removeAll { route in session(route.mac).map { $0.status?.closesOpenScreens == true } ?? true }
     }
 }
 
@@ -111,7 +112,6 @@ struct MacHeader: View {
 /// other Macs keep working. The full-screen states are for one Mac.
 struct MacStateCard: View {
     @Environment(RemoteSession.self) private var model
-    @Environment(\.showPairing) private var showPairing
     @State private var confirmingRemove = false
 
     var body: some View {
@@ -124,7 +124,7 @@ struct MacStateCard: View {
                 "Check that it's awake with OpenRig open, that “Let paired phones connect” is on in its Settings › Phone, and that this phone is on the same Wi-Fi."
             ) {
                 Button("Try again") { Task { await model.refresh() } }.disabled(model.checking)
-                Button("Pair Again…") { showPairing(model) }
+                PairAgainButton()
             }
         case .unpaired:
             card(
@@ -134,7 +134,7 @@ struct MacStateCard: View {
                         "\n\nAn answer you sent just before may have gone through. Look at \($0) on the Mac."
                     } ?? "")
             ) {
-                Button("Pair Again…") { showPairing(model) }.buttonStyle(.borderedProminent)
+                PairAgainButton().buttonStyle(.borderedProminent)
                 Button("Remove", role: .destructive) { confirmingRemove = true }
             }
         case .unsupportedDaemon:
@@ -143,14 +143,14 @@ struct MacStateCard: View {
                 "Something answered at \(model.address ?? "that address"), but not an OpenRig this app can use. Update OpenRig on the Mac, then pair again."
             ) {
                 Button("Try again") { Task { await model.refresh() } }.disabled(model.checking)
-                Button("Pair Again…") { showPairing(model) }
+                PairAgainButton()
             }
         case .noSafeAddress:
             card(
                 "This pairing has no encrypted link",
                 "\(model.macName) made this code in a build this phone can't reach safely. Pair again with a new code from that Mac."
             ) {
-                Button("Pair Again…") { showPairing(model) }.buttonStyle(.borderedProminent)
+                PairAgainButton().buttonStyle(.borderedProminent)
                 Button("Remove", role: .destructive) { confirmingRemove = true }
             }
         case .localNetworkDenied:
@@ -172,6 +172,18 @@ struct MacStateCard: View {
 
 extension RemoteStatus {
     var isConnected: Bool { if case .connected = self { true } else { false } }
+}
+
+/// Opens the pairing sheet for this Mac. A new code drops its unsent answers, so with some waiting it asks first.
+struct PairAgainButton: View {
+    @Environment(RemoteSession.self) private var model
+    @Environment(\.showPairing) private var showPairing
+    @State private var confirming = false
+
+    var body: some View {
+        Button("Pair Again…") { if model.unsentAnswers > 0 { confirming = true } else { showPairing(model) } }
+            .unpairConfirmation(model, isPresented: $confirming, .pairAgain) { showPairing(model) }
+    }
 }
 
 /// The pairing flow in a sheet, from Settings or a Mac's Pair Again: the same explainer and scanner as first launch.

@@ -35,10 +35,12 @@ import Testing
     @Test func removeNamesTheMacAndKeepsTheOthers() {
         let words = UnpairWording(.remove, mac: "Studio Mac", unsent: 0)
         #expect(words.title == "Remove Studio Mac?")
-        #expect(words.message.hasPrefix("Your other Macs stay paired."))
+        let rest =
+            "Your other Macs stay paired. Studio Mac still lists this phone until you unpair it there, under Settings › Phone."
+        #expect(words.message == rest)
         #expect(words.confirm == "Remove")
         let waiting = UnpairWording(.remove, mac: "Studio Mac", unsent: 1)
         #expect(waiting.title == "Drop 1 unsent answer and remove Studio Mac?")
-        #expect(waiting.message.hasPrefix("It hasn't reached Studio Mac. Your other Macs stay paired."))
+        #expect(waiting.message == "It hasn't reached Studio Mac. " + rest)
     }
 }

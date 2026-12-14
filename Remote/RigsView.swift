@@ -165,9 +165,14 @@ struct RigsView: View {
             root
                 .navigationTitle("Rigs")
                 .toolbar { ToolbarItem(placement: .largeSubtitle) { MacLine() } }
+                // Each Mac on its own, so a silent one doesn't hold up the others.
                 .refreshable {
-                    for session in macs.macs {
-                        await stores.store(for: session.slot).loadRigs(macName: session.macName)
+                    await withDiscardingTaskGroup { group in
+                        for session in macs.macs {
+                            let store = stores.store(for: session.slot)
+                            let name = session.macName
+                            group.addTask { await store.loadRigs(macName: name) }
+                        }
                     }
                 }
                 .navigationDestination(for: MacRoute<RigsLink>.self) { route in
@@ -197,6 +202,9 @@ struct RigsView: View {
     @ViewBuilder var root: some View {
         if macs.macs.count == 1, let only = macs.macs.first {
             MacRigs().environment(only).environment(stores.store(for: only.slot))
+        } else if let blocked = macs.macs.first(where: { $0.status == .localNetworkDenied }) {
+            // Local Network access stops every Mac at once, as on Needs you.
+            MacRigs().environment(blocked).environment(stores.store(for: blocked.slot))
         } else {
             List {
                 ForEach(macs.macs, id: \.slot) { session in
@@ -236,6 +244,10 @@ struct MacRigsSection: View {
         Section {
             if model.status == .unpaired {
                 note("This Mac unpaired this phone. Needs you says what to do.")
+            } else if model.status == .unsupportedDaemon {
+                note("This phone can't use the OpenRig on \(model.macName). Needs you says what to do.")
+            } else if model.status == .noSafeAddress {
+                note("This pairing needs a new code from \(model.macName). Needs you says what to do.")
             } else if model.pairing?.code.reaches.contains(where: { $0.kind == .lan }) != true {
                 note("Paired without this Mac's Wi-Fi link, which the Rigs tab uses. Pair again with a new code.")
             } else if let rigs = store.rigs {

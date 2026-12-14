@@ -27,8 +27,9 @@ public final class PairedMacs {
         let slots = try? vault.slots()
         macs = (slots ?? []).map { session($0, vault.store(slot: $0)) }.filter { $0.pairing != nil }
             .sorted { $0.pairing!.pairedAt < $1.pairing!.pairedAt }
-        // Answers for a Mac no longer held, left by a remove the app didn't finish. Only after a full read of slots.
-        if slots != nil {
+        // Answers for a Mac no longer held, left by a remove the app didn't finish. Only when every slot read back:
+        // an unreadable one still owns its answers.
+        if let slots, macs.count == slots.count {
             try? outbox.removeAll(except: Set(macs.compactMap { $0.pairing?.code.credentialID }))
         }
     }
@@ -38,14 +39,14 @@ public final class PairedMacs {
     /// What every Mac's Needs you lists.
     public var needsCount: Int { macs.reduce(0) { $0 + ($1.needsYouList?.count ?? 0) } }
 
-    /// The paired Mac a code comes from, which pairing it replaces. Matched on the Mac's id; a code without one (an
-    /// older Mac) matches a pairing without one by name and first address.
+    /// The paired Mac a code comes from, which pairing it replaces. Matched on the Mac's id when both have one;
+    /// otherwise (an older Mac, or a pairing made before the id) by name and first address. The port can change.
     public func replaced(by code: PairingCode) -> RemoteSession? {
         macs.first { session in
             guard let held = session.pairing?.code else { return false }
-            if let id = code.macID { return held.macID == id }
-            return held.macID == nil && held.name != nil && held.name == code.name
-                && RemoteEndpoint.all(in: held).first == RemoteEndpoint.all(in: code).first
+            if let id = code.macID, let heldID = held.macID { return heldID == id }
+            return held.name != nil && held.name == code.name
+                && RemoteEndpoint.all(in: held).first?.host == RemoteEndpoint.all(in: code).first?.host
         }
     }
 
