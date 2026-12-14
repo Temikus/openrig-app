@@ -10,10 +10,10 @@ struct SeatSettings: View {
         Form {
             Section {
                 ThresholdRow(
-                    title: "Orange mark from", caption: "Below this, a seat has no mark.",
+                    title: "Warning threshold", caption: "Below this, a seat has no mark.",
                     value: $settings.compactionsWarn, range: thresholds.warnRange, thresholds: thresholds)
                 ThresholdRow(
-                    title: "Red mark from", caption: "The seat may need a fresh start.",
+                    title: "Overcompacted threshold", caption: "The seat may need a fresh start.",
                     value: $settings.compactionsHigh, range: thresholds.highRange, thresholds: thresholds)
             } header: {
                 Text("Compaction mark")

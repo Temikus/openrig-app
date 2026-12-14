@@ -34,12 +34,12 @@ struct CompactionMark: View {
         }
     }
 
-    /// "6 compactions, high"; nil below orange, where there's no mark.
+    /// "6 compactions, overcompacted", in the words of Settings › Seats; nil where there's no mark.
     static func spoken(_ tally: CompactionTally, warn: Int, high: Int) -> String? {
         switch CompactionLevel.of(tally.total, warn: warn, high: high) {
         case .fine: nil
-        case .warn: "\(count(tally.total)), rising"
-        case .high: "\(count(tally.total)), high"
+        case .warn: "\(count(tally.total)), warning"
+        case .high: "\(count(tally.total)), overcompacted"
         }
     }
 
