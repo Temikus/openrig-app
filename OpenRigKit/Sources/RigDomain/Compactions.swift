@@ -86,10 +86,12 @@ public enum ClaudeTranscript {
 
     /// The session's transcript: in the launch folder's project, else in any other, the newest first. Claude Code's
     /// EnterWorktree moves the file to the worktree's project folder while `cwd` stays the launch folder.
-    static func find(home: String, cwd: String, session: String) -> URL? {
+    /// `searchProjects: false` checks the launch folder only.
+    static func find(home: String, cwd: String, session: String, searchProjects: Bool = true) -> URL? {
         guard let launch = path(home: home, cwd: cwd, session: session) else { return nil }
         let files = FileManager.default
         if files.fileExists(atPath: launch.path) { return launch }
+        guard searchProjects else { return nil }
         let projects = launch.deletingLastPathComponent().deletingLastPathComponent()
         let folders = (try? files.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
         return folders.compactMap { folder -> (url: URL, modified: Date)? in
@@ -159,44 +161,58 @@ public struct CompactionScan: Sendable, Equatable {
 
 /// Reads each seat's transcript incrementally, off the main thread: only the bytes added since the last read.
 public actor CompactionReader {
-    /// By session, not by file, so a transcript that moves folder is read on from where it was.
-    private var read: [String: (file: URL, scan: CompactionScan)] = [:]
+    /// By session, not by file, so a transcript that moves folder is read on from where it was. `identity` is the
+    /// file's number, which a move keeps and a replacement changes.
+    private var read: [String: (file: URL, identity: Int?, scan: CompactionScan)] = [:]
+    /// When each session's search of every project folder last found nothing.
+    private var missed: [String: Date] = [:]
+    private let searchAgainAfter: TimeInterval
 
-    public init() {}
+    public init(searchAgainAfter: TimeInterval = 30) {
+        self.searchAgainAfter = searchAgainAfter
+    }
 
     var held: Int { read.count }
 
-    /// The tally for `session`'s transcript, nil when there is none. A file shorter than what was read (replaced or
-    /// rewritten) is read again from the start.
+    /// The tally for `session`'s transcript, nil when there is none. A replaced file, or one shorter than what was
+    /// read, is read again from the start.
     public func tally(home: String, cwd: String, session: String) -> CompactionTally? {
         let known = read[session]
         // Look through the project folders only when the file isn't where it was.
-        let place = known.flatMap { size(of: $0.file) == nil ? nil : $0.file }
-        guard let file = place ?? ClaudeTranscript.find(home: home, cwd: cwd, session: session),
-            let size = size(of: file)
+        let place = known.flatMap { facts(of: $0.file) == nil ? nil : $0.file }
+        let search = missed[session].map { Date.now.timeIntervalSince($0) >= searchAgainAfter } ?? true
+        guard
+            let file = place ?? ClaudeTranscript.find(home: home, cwd: cwd, session: session, searchProjects: search),
+            let (size, identity) = facts(of: file)
         else {
             read[session] = nil
+            if search { missed[session] = .now }
             return nil
         }
+        missed[session] = nil
         var scan = known?.scan ?? CompactionScan()
-        if size < scan.offset { scan = CompactionScan() }
+        if size < scan.offset || identity != known?.identity { scan = CompactionScan() }
         if size > scan.offset, let handle = try? FileHandle(forReadingFrom: file) {
             defer { try? handle.close() }
             try? handle.seek(toOffset: scan.offset)
             // In pieces, so a first read of a long transcript doesn't hold it all in memory.
             while let chunk = try? handle.read(upToCount: 4 << 20), !chunk.isEmpty { scan.read(chunk) }
         }
-        read[session] = (file, scan)
+        read[session] = (file, identity, scan)
         return scan.tally
     }
 
     /// Forget sessions no seat names any more (a handover's predecessor, a deleted rig).
     public func keep(only sessions: Set<String>) {
         read = read.filter { sessions.contains($0.key) }
+        missed = missed.filter { sessions.contains($0.key) }
     }
 
-    private func size(of file: URL) -> UInt64? {
-        (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? UInt64
+    private func facts(of file: URL) -> (size: UInt64, identity: Int?)? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
+            let size = attributes[.size] as? UInt64
+        else { return nil }
+        return (size, attributes[.systemFileNumber] as? Int)
     }
 }
 

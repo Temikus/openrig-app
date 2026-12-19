@@ -147,7 +147,6 @@ final class RigStore {
             return result
         }
         let fresh = reports.mapValues { $0?.permissionStop ?? .unavailable }
-        await refreshCompactions(graph, reports: reports)
         var shown = fresh
         // A declined prompt sends no hook, so the daemon can report one that is already gone.
         // Trust the pane: list a prompt only while the seat's screen still shows one.
@@ -174,6 +173,8 @@ final class RigStore {
             }
         #endif
         if shown != stops { stops = shown }
+        // After the prompts are shown: a first read of a long transcript can take a second.
+        await refreshCompactions(graph, reports: reports)
     }
 
     /// Reads each Claude seat's transcript for new compactions: only the bytes added since the last read, off the main
@@ -195,7 +196,9 @@ final class RigStore {
                 fresh[seat.id] = .unknown(.noTranscript)
                 continue
             }
-            if let report = reports[seat.id] ?? nil, let home = report.runtimeHome, let cwd = report.launchCwd {
+            if let report = reports[seat.id] ?? nil, let home = report.runtimeHome, !home.isEmpty,
+                let cwd = report.launchCwd, !cwd.isEmpty
+            {
                 places[seat.id] = (token, home, cwd)
             } else if let last = transcriptPlaces[seat.id], last.session == token {
                 places[seat.id] = last

@@ -97,6 +97,30 @@ import Testing
         #expect(await home.tally(reader)?.total == 0)
     }
 
+    /// Same size or larger, a different file can't be read on from the old offset.
+    @Test func aFileReplacedByALongerOneIsReadAgain() async throws {
+        let home = Home()
+        let file = try home.write(lines(Self.start, Self.auto, Self.auto), cwd: "/repo")
+        let reader = CompactionReader()
+        #expect(await home.tally(reader)?.total == 2)
+        try lines(Self.start, Self.manual, Self.mention, Self.mention, Self.mention).write(to: file, options: .atomic)
+        let replaced = try #require(await home.tally(reader))
+        #expect(replaced.auto == 0 && replaced.manual == 1)
+    }
+
+    /// Searching every project folder is the costly part, so a miss isn't searched again at once. The launch folder
+    /// is still checked each time.
+    @Test func aMissWaitsBeforeTheProjectFoldersAreSearchedAgain() async throws {
+        let home = Home()
+        let reader = CompactionReader(searchAgainAfter: 3600)
+        #expect(await home.tally(reader) == nil)
+        try home.write(lines(Self.start, Self.auto), cwd: "/repo/.claude/worktrees/x")
+        #expect(await home.tally(reader) == nil, "not searched again yet")
+        #expect(await home.tally(CompactionReader(searchAgainAfter: 0))?.total == 1)
+        try home.write(lines(Self.start, Self.auto, Self.auto), cwd: "/repo")
+        #expect(await home.tally(reader)?.total == 2, "the launch folder is always checked")
+    }
+
     /// Claude Code's EnterWorktree moves the transcript to the worktree's project folder, and ExitWorktree back.
     @Test func aTranscriptIsFollowedIntoAWorktreeAndBack() async throws {
         let home = Home()

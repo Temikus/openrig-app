@@ -48,12 +48,6 @@ final class AppSettings {
     /// `MenuBarExtra(isInserted:)` writes its value back at launch. Saving only changes keeps "never set" unset.
     var menuBarItem: Bool { didSet { if menuBarItem != oldValue { save(menuBarItem, "menuBarItem") } } }
     var appearance: Appearance { didSet { save(appearance.rawValue, "appearance") } }
-    /// A seat's compactions turn its mark orange at this many, red at `compactionsHigh` (the person's 4 and 6).
-    var compactionsWarn: Int { didSet { save(compactionsWarn, "compactionsWarn") } }
-    var compactionsHigh: Int { didSet { save(compactionsHigh, "compactionsHigh") } }
-    var compactionThresholds: CompactionThresholds {
-        CompactionThresholds(warn: compactionsWarn, high: compactionsHigh)
-    }
     /// Written as the person moves around; read by "Open to" and "Reopen the last rig".
     var lastRigName: String? { didSet { save(lastRigName, "lastRigName") } }
     var lastView: ViewMode { didSet { save(lastView.rawValue, "lastView") } }
@@ -75,6 +69,14 @@ final class AppSettings {
     var bannerScope: BannerScope { didSet { save(bannerScope.rawValue, "bannerScope") } }
     /// A system sound name, or "" for none.
     var promptSound: String { didSet { save(promptSound, "promptSound") } }
+
+    // Seats
+    /// A seat's compaction mark shows from this many (warning), and at `compactionsHigh` (overcompacted).
+    var compactionsWarn: Int { didSet { save(compactionsWarn, "compactionsWarn") } }
+    var compactionsHigh: Int { didSet { save(compactionsHigh, "compactionsHigh") } }
+    var compactionThresholds: CompactionThresholds {
+        CompactionThresholds(warn: compactionsWarn, high: compactionsHigh)
+    }
 
     // Terminals
     var typeOnFocus: Bool { didSet { save(typeOnFocus, "typeOnFocus") } }
