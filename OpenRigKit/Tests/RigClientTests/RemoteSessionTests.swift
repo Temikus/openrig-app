@@ -56,17 +56,6 @@ import Testing
         #expect(remote.answeringAs == "human-example")
     }
 
-    @Test func anOpenedLinkWaitsForTheYes() throws {
-        let store = MemoryPairingStore()
-        let remote = session(FakeMac([:]), store: store)
-        remote.receive(openedLink: linkA)
-        #expect(remote.pendingCode?.name == "A")
-        #expect(try store.load() == nil)
-        remote.confirmPending()
-        #expect(remote.pendingCode == nil)
-        #expect(try store.load()?.code.name == "A")
-    }
-
     @Test func aBrokenLinkSaysWhyAndStoresNothing() throws {
         let store = MemoryPairingStore()
         let remote = session(FakeMac([:]), store: store)

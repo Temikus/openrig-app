@@ -3,25 +3,33 @@ import RigClient
 import SwiftUI
 import VisionKit
 
-/// First launch: the explainer, then the scanner (visual decision 3, B).
+/// First launch, or a sheet that adds or re-pairs a Mac: the explainer, then the scanner (visual decision 3, B).
 struct PairingFlow: View {
+    /// Set in a sheet, which also gets Cancel.
+    var title: String?
     @State private var path = PairingStep.launchPath
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack(path: $path) {
-            ExplainerView()
+            ExplainerView(title: title ?? "Pair with your Mac")
                 .navigationDestination(for: PairingStep.self) { _ in ScannerView() }
+                .toolbar {
+                    if title != nil {
+                        ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                    }
+                }
         }
     }
 }
 
 struct ExplainerView: View {
-    @Environment(RemoteSession.self) private var model
+    var title: String
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text("Pair with your Mac").font(.largeTitle.bold())
+                Text(title).font(.largeTitle.bold())
                 Text("This phone shows the questions your seats ask you, and lets you answer them.")
                     .font(.title3)
                 VStack(alignment: .leading, spacing: 0) {
@@ -67,7 +75,8 @@ struct ExplainerView: View {
 }
 
 struct ScannerView: View {
-    @Environment(RemoteSession.self) private var model
+    @Environment(PairedMacs.self) private var macs
+    @Environment(\.pairTarget) private var target
     @State private var camera = AVCaptureDevice.authorizationStatus(for: .video)
 
     var body: some View {
@@ -121,7 +130,7 @@ struct ScannerView: View {
 
     @ViewBuilder var viewfinder: some View {
         if camera == .authorized, canScan {
-            QRScanner { model.pair(link: $0) }
+            QRScanner { macs.pair(link: $0, target) }
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: 24))
                 .accessibilityLabel("Camera viewfinder")
@@ -137,12 +146,13 @@ struct ScannerView: View {
 
 /// Paste without the system's paste prompt: the person's tap on PasteButton is the permission.
 struct PasteLinkButton: View {
-    @Environment(RemoteSession.self) private var model
+    @Environment(PairedMacs.self) private var macs
+    @Environment(\.pairTarget) private var target
 
     var body: some View {
         PasteButton(payloadType: String.self) { strings in
             guard let link = strings.first else { return }
-            Task { @MainActor in model.pair(link: link) }
+            Task { @MainActor in macs.pair(link: link, target) }
         }
         .buttonBorderShape(.capsule)
         .labelStyle(.titleAndIcon)
@@ -150,10 +160,10 @@ struct PasteLinkButton: View {
 }
 
 struct PairingErrorText: View {
-    @Environment(RemoteSession.self) private var model
+    @Environment(PairedMacs.self) private var macs
 
     var body: some View {
-        if let error = model.pairingError {
+        if let error = macs.pairingError {
             Label(error, systemImage: "exclamationmark.circle")
                 .font(.footnote)
                 .foregroundStyle(Color.statusBad)

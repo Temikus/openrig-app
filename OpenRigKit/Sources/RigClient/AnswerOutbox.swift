@@ -27,6 +27,18 @@ public protocol AnswerOutbox: Sendable {
     func removeAll() throws
 }
 
+extension AnswerOutbox {
+    /// One pairing's entries. Other paired Macs keep theirs.
+    public func removeAll(credentialID: String) throws {
+        for answer in try load() where answer.credentialID == credentialID { try remove(id: answer.id) }
+    }
+
+    /// Entries from pairings the phone no longer holds, left by an interrupted remove.
+    public func removeAll(except credentials: Set<String>) throws {
+        for answer in try load() where !credentials.contains(answer.credentialID) { try remove(id: answer.id) }
+    }
+}
+
 /// One JSON file. It holds the person's answers, so on the phone it's readable only while the phone is unlocked.
 public struct FileAnswerOutbox: AnswerOutbox {
     public var url: URL

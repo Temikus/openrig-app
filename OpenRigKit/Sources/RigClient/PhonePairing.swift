@@ -20,7 +20,8 @@ extension PairingCode {
     /// With the relay listening, a `lan` reach to it follows, with this phone's secret; without it, a real phone has
     /// no way in.
     public static func forThisMac(
-        credential: AppCredential, actor: String, daemon: URL, relay: RelayReach? = nil, name: String? = nil
+        credential: AppCredential, actor: String, daemon: URL, relay: RelayReach? = nil, name: String? = nil,
+        macID: String? = nil
     ) throws(PairingCodeError) -> PairingCode {
         let host = daemon.host()?.lowercased() ?? ""
         guard Reach.Kind.loopback.accepts(host) else { throw .unsupportedHost(host) }
@@ -30,7 +31,7 @@ extension PairingCode {
         }
         return try PairingCode(
             reaches: reaches, actor: actor, credentialID: credential.id, token: credential.token,
-            pairingSecret: relay.map { RelayLink.encode($0.secret) }, name: name)
+            pairingSecret: relay.map { RelayLink.encode($0.secret) }, name: name, macID: macID)
     }
 
     /// Every reach is loopback, as from a debug Mac held to loopback: only the simulator on that Mac can use it.

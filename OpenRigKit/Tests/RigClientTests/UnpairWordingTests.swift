@@ -30,4 +30,17 @@ import Testing
         #expect(waiting.message == "They haven't reached Studio Mac. " + tail)
         #expect(waiting.confirm == "Unpair")
     }
+
+    /// One of several Macs: the title names it, and the message says the others stay.
+    @Test func removeNamesTheMacAndKeepsTheOthers() {
+        let words = UnpairWording(.remove, mac: "Studio Mac", unsent: 0)
+        #expect(words.title == "Remove Studio Mac?")
+        let rest =
+            "Your other Macs stay paired. Studio Mac still lists this phone until you unpair it there, under Settings › Phone."
+        #expect(words.message == rest)
+        #expect(words.confirm == "Remove")
+        let waiting = UnpairWording(.remove, mac: "Studio Mac", unsent: 1)
+        #expect(waiting.title == "Drop 1 unsent answer and remove Studio Mac?")
+        #expect(waiting.message == "It hasn't reached Studio Mac. " + rest)
+    }
 }
