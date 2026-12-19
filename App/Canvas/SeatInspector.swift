@@ -82,31 +82,35 @@ struct SeatInspector: View {
     }
 
     /// Both counts, whichever the mark uses, or why there's no count; "—" until the first read.
-    private var compactionsText: String {
+    private func compactionsText(now: Date) -> String {
         let tally: CompactionTally
         switch rig.compactions[seat.id] {
         case .known(let known): tally = known
         case .unknown(let reason): return reason.words
         case nil: return "—"
         }
-        return CompactionMark.overview(tally, now: .now)
+        return CompactionMark.overview(tally, now: now)
     }
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
-                row("Activity", activityText)
-                row("Status", seat.status.rawValue)
-                row("Runtime", seat.runtime ?? "—")
-                row("Context used", seat.contextUsedPercent.map { "\($0)%" } ?? "—")
-                row("Compactions", compactionsText)
-                row(
-                    "Work",
-                    "\(seat.work.inProgress) in progress · \(seat.work.pending) pending · \(seat.work.blocked) blocked")
-                row("tmux", [seat.sessionName, seat.tmuxPane].compactMap(\.self).joined(separator: " "))
-                if let held = seat.heldReason { row("Held", held) }
+            // Once a minute, for the row's 24-hour count.
+            TimelineView(.periodic(from: .now, by: 60)) { clock in
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+                    row("Activity", activityText)
+                    row("Status", seat.status.rawValue)
+                    row("Runtime", seat.runtime ?? "—")
+                    row("Context used", seat.contextUsedPercent.map { "\($0)%" } ?? "—")
+                    row("Compactions", compactionsText(now: clock.date))
+                    row(
+                        "Work",
+                        "\(seat.work.inProgress) in progress · \(seat.work.pending) pending · \(seat.work.blocked) blocked"
+                    )
+                    row("tmux", [seat.sessionName, seat.tmuxPane].compactMap(\.self).joined(separator: " "))
+                    if let held = seat.heldReason { row("Held", held) }
+                }
+                .font(.callout)
             }
-            .font(.callout)
 
             if !seat.currentQItems.isEmpty {
                 Text("In progress").font(.headline)

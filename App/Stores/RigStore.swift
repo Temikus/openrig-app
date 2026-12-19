@@ -220,9 +220,9 @@ final class RigStore {
                 guard parts.count == 2, let seat = graph.seats.first(where: { $0.sessionName == parts[0] }) else {
                     continue
                 }
-                let spec = parts[1].split(separator: "@", maxSplits: 1)
-                let counts = (spec.first ?? "").split(separator: "+").compactMap { Int($0) }
-                let ages = spec.dropFirst().first?.split(separator: ",").compactMap { Double($0) } ?? []
+                let payload = parts[1].split(separator: "@", maxSplits: 1)
+                let counts = (payload.first ?? "").split(separator: "+").compactMap { Int($0) }
+                let ages = payload.dropFirst().first?.split(separator: ",").compactMap { Double($0) } ?? []
                 fresh[seat.id] = .known(
                     CompactionTally(
                         auto: counts.first ?? 0, manual: counts.dropFirst().first ?? 0,

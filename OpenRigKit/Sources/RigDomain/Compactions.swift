@@ -22,6 +22,9 @@ public struct CompactionTally: Sendable, Equatable {
 
     public var total: Int { auto + manual }
 
+    /// Compactions in the 24 hours before `now`: what the mark counts in its 24-hour window.
+    public func lastDay(now: Date) -> Int { count(within: 86_400, now: now) }
+
     /// Compactions less than `seconds` before `now`.
     public func count(within seconds: TimeInterval, now: Date) -> Int {
         times.count { now.timeIntervalSince($0) < seconds }
@@ -48,7 +51,7 @@ public struct CompactionRule: Sendable, Equatable {
     public func count(_ tally: CompactionTally, now: Date) -> Int {
         switch window {
         case .total: tally.total
-        case .day: tally.count(within: 86_400, now: now)
+        case .day: tally.lastDay(now: now)
         }
     }
 

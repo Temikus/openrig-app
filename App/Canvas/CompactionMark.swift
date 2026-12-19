@@ -11,12 +11,7 @@ struct CompactionMark: View {
     let rule: CompactionRule
 
     var body: some View {
-        if rule.window == .total {
-            mark(now: .now)
-        } else {
-            // A 24-hour count drops as time passes, with no new transcript line to redraw it.
-            TimelineView(.periodic(from: .now, by: 60)) { mark(now: $0.date) }
-        }
+        CompactionClock(active: rule.window == .day) { mark(now: $0) }
     }
 
     @ViewBuilder private func mark(now: Date) -> some View {
@@ -77,7 +72,7 @@ struct CompactionMark: View {
     static func overview(_ tally: CompactionTally, now: Date) -> String {
         var text = "\(tally.total) (\(tally.auto) auto, \(tally.manual) manual)"
         if let since = tally.since { text += " since \(day(since))" }
-        return text + " · \(tally.count(within: 86_400, now: now)) in the last 24 hours"
+        return text + " · \(tally.lastDay(now: now)) in the last 24 hours"
     }
 
     /// "1 compaction", "4 compactions".
@@ -91,5 +86,19 @@ struct CompactionMark: View {
     /// "24 Nov 14:06" in the person's format.
     static func day(_ date: Date) -> String {
         date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+    }
+}
+
+/// Redraws `content` once a minute while `active`: a 24-hour count drops with no new transcript line to redraw it.
+struct CompactionClock<Content: View>: View {
+    let active: Bool
+    @ViewBuilder let content: (Date) -> Content
+
+    var body: some View {
+        if active {
+            TimelineView(.periodic(from: .now, by: 60)) { content($0.date) }
+        } else {
+            content(.now)
+        }
     }
 }

@@ -132,22 +132,24 @@ struct SeatNode: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button(action: select) {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    Divider()
-                    workLine
+            CompactionClock(active: compactions?.rule.window == .day) { now in
+                Button(action: select) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        header
+                        Divider()
+                        workLine
+                    }
+                    .contentShape(Rectangle())
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                // On the button, not the node: a label on the node is inherited by the prompt's buttons inside it.
+                .accessibilityLabel("\(seat.displayName), \(phase.label)")
+                // The label replaces the mark's own words.
+                .accessibilityValue(
+                    compactions.flatMap { CompactionMark.spoken($0.tally, rule: $0.rule, now: now) } ?? ""
+                )
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-            .buttonStyle(.plain)
-            // On the button, not the node: a label on the node is inherited by the prompt's buttons inside it.
-            .accessibilityLabel("\(seat.displayName), \(phase.label)")
-            // The label replaces the mark's own words.
-            .accessibilityValue(
-                compactions.flatMap { CompactionMark.spoken($0.tally, rule: $0.rule, now: .now) } ?? ""
-            )
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
             if let prompt {
                 Divider()
                 // Inline permission card, so the prompt can be answered from the canvas.
