@@ -48,7 +48,7 @@ private struct ThresholdRow: View {
     let rule: CompactionRule
 
     private var valueText: String {
-        rule.window == .total ? CompactionMark.count(value) : "\(value) in 24 hours"
+        rule.window == .total ? CompactionMark.count(value) : "\(CompactionMark.count(value)) in 24 hours"
     }
 
     var body: some View {
@@ -57,7 +57,7 @@ private struct ThresholdRow: View {
                 Text(valueText).monospacedDigit()
                 Stepper(title, value: $value, in: range)
                     .labelsHidden()
-                    .accessibilityValue(valueText)
+                    .accessibilityValue(CompactionMark.counted(value, rule.window))
             }
         } label: {
             Label {
