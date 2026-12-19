@@ -533,9 +533,7 @@ struct TerminalTile: View {
             .layoutPriority(-1)
             Spacer(minLength: 6)
             if let tally = rig.compactions[seat.id]?.tally {
-                CompactionMark(
-                    tally: tally, contextUsed: seat.contextUsedPercent, warn: app.settings.compactionsWarn,
-                    high: app.settings.compactionsHigh)
+                CompactionMark(tally: tally, contextUsed: seat.contextUsedPercent, rule: app.settings.compactionRule)
             }
             if focused && (terminals.typing || terminals.history != nil) {
                 Label(

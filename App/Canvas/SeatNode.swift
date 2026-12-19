@@ -112,8 +112,8 @@ struct SeatNode: View {
     var linked: QItem?
     var rigStarting = false
     var rigStopped = false
-    /// The seat's compactions and the thresholds that color them; nil for a seat whose count isn't known.
-    var compactions: (tally: CompactionTally, warn: Int, high: Int)?
+    /// The seat's compactions and the person's rule for marking them; nil for a seat whose count isn't known.
+    var compactions: (tally: CompactionTally, rule: CompactionRule)?
     var select: () -> Void = {}
     @Environment(\.appearsActive) private var appearsActive
 
@@ -145,7 +145,7 @@ struct SeatNode: View {
             .accessibilityLabel("\(seat.displayName), \(phase.label)")
             // The label replaces the mark's own words.
             .accessibilityValue(
-                compactions.flatMap { CompactionMark.spoken($0.tally, warn: $0.warn, high: $0.high) } ?? ""
+                compactions.flatMap { CompactionMark.spoken($0.tally, rule: $0.rule, now: .now) } ?? ""
             )
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             if let prompt {
@@ -206,8 +206,7 @@ struct SeatNode: View {
                 // the card keeps its height.
                 if let compactions {
                     CompactionMark(
-                        tally: compactions.tally, contextUsed: seat.contextUsedPercent, warn: compactions.warn,
-                        high: compactions.high
+                        tally: compactions.tally, contextUsed: seat.contextUsedPercent, rule: compactions.rule
                     )
                     .frame(height: 12)
                 }

@@ -23,8 +23,7 @@ struct SeatInspector: View {
                     Text(seat.displayName).font(.title2.weight(.semibold))
                     if let tally = rig.compactions[seat.id]?.tally {
                         CompactionMark(
-                            tally: tally, contextUsed: seat.contextUsedPercent, warn: app.settings.compactionsWarn,
-                            high: app.settings.compactionsHigh)
+                            tally: tally, contextUsed: seat.contextUsedPercent, rule: app.settings.compactionRule)
                     }
                 }
                 Text([seat.sessionName, seat.model.map(shortModelName)].compactMap(\.self).joined(separator: " · "))
@@ -82,7 +81,7 @@ struct SeatInspector: View {
         }
     }
 
-    /// "4 (3 auto, 1 manual) since 24 Nov 14:06", or why there's no count; "—" until the first read.
+    /// Both counts, whichever the mark uses, or why there's no count; "—" until the first read.
     private var compactionsText: String {
         let tally: CompactionTally
         switch rig.compactions[seat.id] {
@@ -90,11 +89,7 @@ struct SeatInspector: View {
         case .unknown(let reason): return reason.words
         case nil: return "—"
         }
-        var text = "\(tally.total) (\(tally.auto) auto, \(tally.manual) manual)"
-        if let since = tally.since {
-            text += " since " + since.formatted(.dateTime.day().month(.abbreviated).hour().minute())
-        }
-        return text
+        return CompactionMark.overview(tally, now: .now)
     }
 
     private var overview: some View {

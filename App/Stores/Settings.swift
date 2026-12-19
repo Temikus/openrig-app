@@ -71,11 +71,19 @@ final class AppSettings {
     var promptSound: String { didSet { save(promptSound, "promptSound") } }
 
     // Seats
+    /// What the compaction mark counts. Each window has its own pair of thresholds.
+    var compactionWindow: CompactionWindow { didSet { save(compactionWindow.rawValue, "compactionWindow") } }
     /// A seat's compaction mark shows from this many (warning), and at `compactionsHigh` (overcompacted).
     var compactionsWarn: Int { didSet { save(compactionsWarn, "compactionsWarn") } }
     var compactionsHigh: Int { didSet { save(compactionsHigh, "compactionsHigh") } }
-    var compactionThresholds: CompactionThresholds {
-        CompactionThresholds(warn: compactionsWarn, high: compactionsHigh)
+    /// The same, counted over the last 24 hours.
+    var compactionsDayWarn: Int { didSet { save(compactionsDayWarn, "compactionsDayWarn") } }
+    var compactionsDayHigh: Int { didSet { save(compactionsDayHigh, "compactionsDayHigh") } }
+    var compactionRule: CompactionRule {
+        switch compactionWindow {
+        case .total: CompactionRule(window: .total, thresholds: .init(warn: compactionsWarn, high: compactionsHigh))
+        case .day: CompactionRule(window: .day, thresholds: .init(warn: compactionsDayWarn, high: compactionsDayHigh))
+        }
     }
 
     // Terminals
@@ -95,12 +103,17 @@ final class AppSettings {
         // Absent means on. `bool(forKey:)` also reads a `-menuBarItem NO` launch argument, which is a string.
         menuBarItem = defaults.object(forKey: "menuBarItem") == nil || defaults.bool(forKey: "menuBarItem")
         appearance = defaults.string(forKey: "appearance").flatMap(Appearance.init) ?? .system
+        compactionWindow = defaults.string(forKey: "compactionWindow").flatMap(CompactionWindow.init) ?? .total
         // integer(forKey:) also reads a launch argument (`-compactionsWarn 1`), which arrives as a string.
-        let thresholds = CompactionThresholds(
-            warn: defaults.object(forKey: "compactionsWarn") == nil ? 4 : defaults.integer(forKey: "compactionsWarn"),
-            high: defaults.object(forKey: "compactionsHigh") == nil ? 6 : defaults.integer(forKey: "compactionsHigh"))
-        compactionsWarn = thresholds.warn
-        compactionsHigh = thresholds.high
+        func thresholds(_ warn: String, _ high: String) -> CompactionThresholds {
+            CompactionThresholds(
+                warn: defaults.object(forKey: warn) == nil ? 4 : defaults.integer(forKey: warn),
+                high: defaults.object(forKey: high) == nil ? 6 : defaults.integer(forKey: high))
+        }
+        let total = thresholds("compactionsWarn", "compactionsHigh")
+        let day = thresholds("compactionsDayWarn", "compactionsDayHigh")
+        (compactionsWarn, compactionsHigh) = (total.warn, total.high)
+        (compactionsDayWarn, compactionsDayHigh) = (day.warn, day.high)
         lastRigName = defaults.string(forKey: "lastRigName")
         lastView = defaults.string(forKey: "lastView").flatMap(ViewMode.init) ?? .canvas
         actAs = defaults.string(forKey: "actAs")
