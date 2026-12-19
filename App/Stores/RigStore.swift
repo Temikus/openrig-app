@@ -213,18 +213,21 @@ final class RigStore {
         }
         await compactionReader.keep(only: Set(places.values.map(\.session)))
         #if DEBUG
-            // OPENRIG_DEBUG_COMPACTIONS="<session>=<auto>[+<manual>][;…]" shows made-up counts, for the orange and red
-            // marks without compacting a real seat.
+            // OPENRIG_DEBUG_COMPACTIONS="<session>=<auto>[+<manual>][@<hours ago>,…][;…]" shows made-up counts, for
+            // the marks without compacting a real seat. The hours give compactions their times, for the 24-hour count.
             for spec in (ProcessInfo.processInfo.environment["OPENRIG_DEBUG_COMPACTIONS"] ?? "").split(separator: ";") {
                 let parts = spec.split(separator: "=", maxSplits: 1).map(String.init)
                 guard parts.count == 2, let seat = graph.seats.first(where: { $0.sessionName == parts[0] }) else {
                     continue
                 }
-                let counts = parts[1].split(separator: "+").compactMap { Int($0) }
+                let payload = parts[1].split(separator: "@", maxSplits: 1)
+                let counts = (payload.first ?? "").split(separator: "+").compactMap { Int($0) }
+                let ages = payload.dropFirst().first?.split(separator: ",").compactMap { Double($0) } ?? []
                 fresh[seat.id] = .known(
                     CompactionTally(
                         auto: counts.first ?? 0, manual: counts.dropFirst().first ?? 0,
-                        since: fresh[seat.id]?.tally?.since ?? launched))
+                        since: fresh[seat.id]?.tally?.since ?? launched,
+                        times: ages.sorted(by: >).map { launched - $0 * 3600 }))
             }
         #endif
         if fresh != compactions { compactions = fresh }

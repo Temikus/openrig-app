@@ -194,6 +194,55 @@ import Testing
         #expect(CompactionLevel.of(6, warn: 6, high: 4) == .high)
     }
 
+    /// The boundary lines' own times, in order; a line without one counts in the total only.
+    @Test func eachCompactionKeepsItsTime() {
+        var scan = CompactionScan()
+        scan.read(lines(Self.start, Self.auto, Self.manual, Self.auto2))
+        #expect(scan.tally.total == 3)
+        #expect(scan.tally.times == [CompactionScan.date("2026-11-25T02:55:43.930Z")!, Self.auto2Time])
+    }
+
+    static let auto2Time = CompactionScan.date("2026-11-25T23:40:00.000Z")!
+    static let auto2 =
+        #"{"type":"system","subtype":"compact_boundary","timestamp":"2026-11-25T23:40:00.000Z","compactMetadata":{"trigger":"auto"}}"#
+
+    /// Compactions at these hours before `now`.
+    func tally(hoursAgo: [Double], now: Date) -> CompactionTally {
+        CompactionTally(auto: hoursAgo.count, times: hoursAgo.sorted(by: >).map { now - $0 * 3600 })
+    }
+
+    @Test(arguments: [
+        // Late evening, just after midnight, and midday: the window is the last 24 hours, not a calendar day.
+        "2026-11-25T22:30:00Z", "2026-11-26T00:20:00Z", "2026-11-26T12:00:00Z",
+    ])
+    func theLastDayCountsTheLast24Hours(nowText: String) throws {
+        let now = try #require(CompactionScan.date(nowText) ?? ISO8601DateFormatter().date(from: nowText))
+        let tally = tally(hoursAgo: [0.1, 1, 23.9, 24, 30, 100], now: now)
+        #expect(tally.count(within: 86_400, now: now) == 3, "exactly 24 hours old no longer counts")
+        let rule = CompactionRule(window: .day, thresholds: CompactionThresholds(warn: 3, high: 5))
+        #expect(rule.count(tally, now: now) == 3)
+        #expect(rule.level(tally, now: now) == .warn)
+        #expect(rule.level(tally, now: now + 3600) == .fine, "drops as the window moves on")
+        let total = CompactionRule(window: .total, thresholds: CompactionThresholds(warn: 3, high: 5))
+        #expect(total.count(tally, now: now) == 6)
+        #expect(total.level(tally, now: now + 30 * 86_400) == .high, "the total doesn't fade")
+    }
+
+    /// A conversation younger than the window counts what it has: two in its first hour are two, not 48 a day.
+    @Test func aYoungConversationIsNotExtrapolated() {
+        let now = Date.now
+        let tally = tally(hoursAgo: [0.2, 0.9], now: now)
+        #expect(
+            CompactionRule(window: .day, thresholds: CompactionThresholds(warn: 4, high: 6)).count(tally, now: now) == 2
+        )
+    }
+
+    @Test func eachWindowKeepsItsOwnDefaults() {
+        #expect(CompactionRule().window == .total)
+        #expect(CompactionRule().thresholds == CompactionThresholds(warn: 4, high: 6))
+        #expect(CompactionWindow(rawValue: "day") == .day)
+    }
+
     /// Orange stays below red, whatever was saved or passed at launch.
     @Test(arguments: [
         (4, 6, 4, 6), (1, 2, 1, 2), (49, 50, 49, 50), (8, 1, 8, 9), (6, 6, 6, 7), (50, 50, 49, 50), (0, 0, 1, 2),

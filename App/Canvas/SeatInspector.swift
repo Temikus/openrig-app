@@ -23,8 +23,7 @@ struct SeatInspector: View {
                     Text(seat.displayName).font(.title2.weight(.semibold))
                     if let tally = rig.compactions[seat.id]?.tally {
                         CompactionMark(
-                            tally: tally, contextUsed: seat.contextUsedPercent, warn: app.settings.compactionsWarn,
-                            high: app.settings.compactionsHigh)
+                            tally: tally, contextUsed: seat.contextUsedPercent, rule: app.settings.compactionRule)
                     }
                 }
                 Text([seat.sessionName, seat.model.map(shortModelName)].compactMap(\.self).joined(separator: " · "))
@@ -82,36 +81,36 @@ struct SeatInspector: View {
         }
     }
 
-    /// "4 (3 auto, 1 manual) since 24 Nov 14:06", or why there's no count; "—" until the first read.
-    private var compactionsText: String {
+    /// Both counts, whichever the mark uses, or why there's no count; "—" until the first read.
+    private func compactionsText(now: Date) -> String {
         let tally: CompactionTally
         switch rig.compactions[seat.id] {
         case .known(let known): tally = known
         case .unknown(let reason): return reason.words
         case nil: return "—"
         }
-        var text = "\(tally.total) (\(tally.auto) auto, \(tally.manual) manual)"
-        if let since = tally.since {
-            text += " since " + since.formatted(.dateTime.day().month(.abbreviated).hour().minute())
-        }
-        return text
+        return CompactionMark.overview(tally, now: now)
     }
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
-                row("Activity", activityText)
-                row("Status", seat.status.rawValue)
-                row("Runtime", seat.runtime ?? "—")
-                row("Context used", seat.contextUsedPercent.map { "\($0)%" } ?? "—")
-                row("Compactions", compactionsText)
-                row(
-                    "Work",
-                    "\(seat.work.inProgress) in progress · \(seat.work.pending) pending · \(seat.work.blocked) blocked")
-                row("tmux", [seat.sessionName, seat.tmuxPane].compactMap(\.self).joined(separator: " "))
-                if let held = seat.heldReason { row("Held", held) }
+            // Once a minute, for the row's 24-hour count.
+            TimelineView(.periodic(from: .now, by: 60)) { clock in
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+                    row("Activity", activityText)
+                    row("Status", seat.status.rawValue)
+                    row("Runtime", seat.runtime ?? "—")
+                    row("Context used", seat.contextUsedPercent.map { "\($0)%" } ?? "—")
+                    row("Compactions", compactionsText(now: clock.date))
+                    row(
+                        "Work",
+                        "\(seat.work.inProgress) in progress · \(seat.work.pending) pending · \(seat.work.blocked) blocked"
+                    )
+                    row("tmux", [seat.sessionName, seat.tmuxPane].compactMap(\.self).joined(separator: " "))
+                    if let held = seat.heldReason { row("Held", held) }
+                }
+                .font(.callout)
             }
-            .font(.callout)
 
             if !seat.currentQItems.isEmpty {
                 Text("In progress").font(.headline)

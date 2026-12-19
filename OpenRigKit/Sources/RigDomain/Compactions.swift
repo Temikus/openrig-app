@@ -10,14 +10,54 @@ public struct CompactionTally: Sendable, Equatable {
     public var manual = 0
     /// The first entry's time: when this occupant's conversation started.
     public var since: Date?
+    /// When each compaction happened, oldest first. A boundary line without a time counts in the total only.
+    public var times: [Date]
 
-    public init(auto: Int = 0, manual: Int = 0, since: Date? = nil) {
+    public init(auto: Int = 0, manual: Int = 0, since: Date? = nil, times: [Date] = []) {
         self.auto = auto
         self.manual = manual
         self.since = since
+        self.times = times
     }
 
     public var total: Int { auto + manual }
+
+    /// Compactions in the 24 hours before `now`: what the mark counts in its 24-hour window.
+    public func lastDay(now: Date) -> Int { count(within: 86_400, now: now) }
+
+    /// Compactions less than `seconds` before `now`.
+    public func count(within seconds: TimeInterval, now: Date) -> Int {
+        times.count { now.timeIntervalSince($0) < seconds }
+    }
+}
+
+/// What the mark counts: every compaction since the conversation started, or those in the last 24 hours.
+public enum CompactionWindow: String, Sendable, CaseIterable, Identifiable {
+    case total, day
+
+    public var id: Self { self }
+}
+
+/// The window the person picked and its pair of thresholds.
+public struct CompactionRule: Sendable, Equatable {
+    public var window: CompactionWindow
+    public var thresholds: CompactionThresholds
+
+    public init(window: CompactionWindow = .total, thresholds: CompactionThresholds = .init(warn: 4, high: 6)) {
+        self.window = window
+        self.thresholds = thresholds
+    }
+
+    public func count(_ tally: CompactionTally, now: Date) -> Int {
+        switch window {
+        case .total: tally.total
+        case .day: tally.lastDay(now: now)
+        }
+    }
+
+    public func level(_ tally: CompactionTally, now: Date) -> CompactionLevel {
+        .of(count(tally, now: now), warn: thresholds.warn, high: thresholds.high)
+    }
 }
 
 /// A seat's compactions, or why the app can't count them.
@@ -145,11 +185,13 @@ public struct CompactionScan: Sendable, Equatable {
         struct Entry: Decodable {
             struct Meta: Decodable { var trigger: String? }
             var subtype: String?
+            var timestamp: String?
             var compactMetadata: Meta?
         }
         guard let entry = try? JSONDecoder().decode(Entry.self, from: line), entry.subtype == "compact_boundary"
         else { return }
         if entry.compactMetadata?.trigger == "manual" { tally.manual += 1 } else { tally.auto += 1 }
+        if let time = entry.timestamp.flatMap(Self.date) { tally.times.append(time) }
     }
 
     static func date(_ text: String) -> Date? {
