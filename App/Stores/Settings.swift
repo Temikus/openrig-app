@@ -70,6 +70,14 @@ final class AppSettings {
     /// A system sound name, or "" for none.
     var promptSound: String { didSet { save(promptSound, "promptSound") } }
 
+    // Seats
+    /// A seat's compaction mark shows from this many (warning), and at `compactionsHigh` (overcompacted).
+    var compactionsWarn: Int { didSet { save(compactionsWarn, "compactionsWarn") } }
+    var compactionsHigh: Int { didSet { save(compactionsHigh, "compactionsHigh") } }
+    var compactionThresholds: CompactionThresholds {
+        CompactionThresholds(warn: compactionsWarn, high: compactionsHigh)
+    }
+
     // Terminals
     var typeOnFocus: Bool { didSet { save(typeOnFocus, "typeOnFocus") } }
     var escGoesToPane: Bool { didSet { save(escGoesToPane, "escGoesToPane") } }
@@ -87,6 +95,12 @@ final class AppSettings {
         // Absent means on. `bool(forKey:)` also reads a `-menuBarItem NO` launch argument, which is a string.
         menuBarItem = defaults.object(forKey: "menuBarItem") == nil || defaults.bool(forKey: "menuBarItem")
         appearance = defaults.string(forKey: "appearance").flatMap(Appearance.init) ?? .system
+        // integer(forKey:) also reads a launch argument (`-compactionsWarn 1`), which arrives as a string.
+        let thresholds = CompactionThresholds(
+            warn: defaults.object(forKey: "compactionsWarn") == nil ? 4 : defaults.integer(forKey: "compactionsWarn"),
+            high: defaults.object(forKey: "compactionsHigh") == nil ? 6 : defaults.integer(forKey: "compactionsHigh"))
+        compactionsWarn = thresholds.warn
+        compactionsHigh = thresholds.high
         lastRigName = defaults.string(forKey: "lastRigName")
         lastView = defaults.string(forKey: "lastView").flatMap(ViewMode.init) ?? .canvas
         actAs = defaults.string(forKey: "actAs")

@@ -1,4 +1,5 @@
 import AppKit
+import RigDomain
 import SwiftUI
 
 extension Color {
@@ -52,6 +53,33 @@ extension Color {
     static let lookText = adaptive(
         "lookText", dark: .systemOrange, light: NSColor(srgbRed: 0.66, green: 0.29, blue: 0.0, alpha: 1),
         lightHighContrast: NSColor(srgbRed: 0.52, green: 0.22, blue: 0.0, alpha: 1))
+
+    /// The compaction mark at `level`, nil below orange. The values and their contrast test are in `CompactionColors`.
+    static func compaction(_ level: CompactionLevel) -> (text: Color, fill: Color, edge: Color)? {
+        switch level {
+        case .fine: nil
+        case .warn: compactionWarn
+        case .high: compactionHigh
+        }
+    }
+
+    private static let compactionWarn = compactionPaint(.warn, "compactionWarn")
+    private static let compactionHigh = compactionPaint(.high, "compactionHigh")
+
+    private static func compactionPaint(
+        _ level: CompactionLevel, _ name: String
+    ) -> (text: Color, fill: Color, edge: Color) {
+        func color(_ part: String, _ pick: KeyPath<CompactionColors.Paint, CompactionColors.RGB>) -> Color {
+            func shade(_ appearance: CompactionColors.Appearance) -> NSColor {
+                guard let rgb = CompactionColors.paint(level, appearance)?[keyPath: pick] else { return .clear }
+                return NSColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+            }
+            return adaptive(
+                name + part, dark: shade(.dark), light: shade(.light), darkHighContrast: shade(.darkHighContrast),
+                lightHighContrast: shade(.lightHighContrast))
+        }
+        return (color("Text", \.text), color("Fill", \.fill), color("Edge", \.edge))
+    }
 
     /// Work that is moving (in-flight and next-hop wires, an active item's dot): the green of a working seat. Orange
     /// is kept for things that need a look (overdue, down, changed).

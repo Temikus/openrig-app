@@ -8,6 +8,7 @@ struct SeatInspector: View {
     @Environment(SelectionStore.self) private var selection
     @State private var tab: Tab = .queue
     @Environment(RigStore.self) private var rig
+    @Environment(AppStore.self) private var app
 
     enum Tab: String, CaseIterable, Identifiable {
         case queue = "Queue", overview = "Overview", spec = "Spec"
@@ -20,6 +21,11 @@ struct SeatInspector: View {
                 HStack(spacing: 8) {
                     StatusDot(phase: SeatPhase(seat))
                     Text(seat.displayName).font(.title2.weight(.semibold))
+                    if let tally = rig.compactions[seat.id]?.tally {
+                        CompactionMark(
+                            tally: tally, contextUsed: seat.contextUsedPercent, warn: app.settings.compactionsWarn,
+                            high: app.settings.compactionsHigh)
+                    }
                 }
                 Text([seat.sessionName, seat.model.map(shortModelName)].compactMap(\.self).joined(separator: " · "))
                     .font(.caption.monospaced())
@@ -76,6 +82,21 @@ struct SeatInspector: View {
         }
     }
 
+    /// "4 (3 auto, 1 manual) since 24 Nov 14:06", or why there's no count; "—" until the first read.
+    private var compactionsText: String {
+        let tally: CompactionTally
+        switch rig.compactions[seat.id] {
+        case .known(let known): tally = known
+        case .unknown(let reason): return reason.words
+        case nil: return "—"
+        }
+        var text = "\(tally.total) (\(tally.auto) auto, \(tally.manual) manual)"
+        if let since = tally.since {
+            text += " since " + since.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+        }
+        return text
+    }
+
     private var overview: some View {
         VStack(alignment: .leading, spacing: 14) {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
@@ -83,6 +104,7 @@ struct SeatInspector: View {
                 row("Status", seat.status.rawValue)
                 row("Runtime", seat.runtime ?? "—")
                 row("Context used", seat.contextUsedPercent.map { "\($0)%" } ?? "—")
+                row("Compactions", compactionsText)
                 row(
                     "Work",
                     "\(seat.work.inProgress) in progress · \(seat.work.pending) pending · \(seat.work.blocked) blocked")

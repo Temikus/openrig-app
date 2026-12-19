@@ -31,6 +31,11 @@ final class RigStore {
     private(set) var layout: CanvasLayout?
     /// Each Claude seat's permission stop, refreshed with the graph.
     private(set) var stops: [Seat.ID: PermissionStop] = [:]
+    /// Each Claude seat's compactions since its occupant started, from its transcript (seat health).
+    private(set) var compactions: [Seat.ID: CompactionCount] = [:]
+    /// Where each seat's status last put its session, so one failed status read doesn't drop the count.
+    @ObservationIgnored private var transcriptPlaces: [Seat.ID: (session: String, home: String, cwd: String)] = [:]
+    @ObservationIgnored private let compactionReader = CompactionReader()
     /// Active workflow instances bound to this rig; they give a packet's planned next hop.
     private(set) var workflows: [WorkflowInstance] = []
     let terminals: TerminalStore
@@ -133,16 +138,15 @@ final class RigStore {
     private func refreshStops(_ graph: RigGraph) async {
         let client = self.client
         let seats = graph.seats.filter { $0.runtime == "claude-code" && $0.sessionName != nil }
-        let fresh = await withTaskGroup(of: (Seat.ID, PermissionStop).self) { group in
+        let reports = await withTaskGroup(of: (Seat.ID, SeatStatusReport?).self) { group in
             for seat in seats {
-                group.addTask {
-                    (seat.id, (try? await client.seatStatus(session: seat.sessionName!).permissionStop) ?? .unavailable)
-                }
+                group.addTask { (seat.id, try? await client.seatStatus(session: seat.sessionName!)) }
             }
-            var result: [Seat.ID: PermissionStop] = [:]
-            for await (id, stop) in group { result[id] = stop }
+            var result: [Seat.ID: SeatStatusReport?] = [:]
+            for await (id, report) in group { result[id] = report }
             return result
         }
+        let fresh = reports.mapValues { $0?.permissionStop ?? .unavailable }
         var shown = fresh
         // A declined prompt sends no hook, so the daemon can report one that is already gone.
         // Trust the pane: list a prompt only while the seat's screen still shows one.
@@ -169,6 +173,61 @@ final class RigStore {
             }
         #endif
         if shown != stops { stops = shown }
+        // After the prompts are shown: a first read of a long transcript can take a second.
+        await refreshCompactions(graph, reports: reports)
+    }
+
+    /// Reads each Claude seat's transcript for new compactions: only the bytes added since the last read, off the main
+    /// thread. Transcripts are files under the seat's runtime home, so they are read only when the daemon is on this
+    /// Mac. A new occupant has a new token, so its count starts again.
+    private func refreshCompactions(_ graph: RigGraph, reports: [Seat.ID: SeatStatusReport?]) async {
+        var fresh: [Seat.ID: CompactionCount] = [:]
+        var places: [Seat.ID: (session: String, home: String, cwd: String)] = [:]
+        for seat in graph.seats {
+            guard seat.runtime == "claude-code" else {
+                fresh[seat.id] = .unknown(.notClaudeCode)
+                continue
+            }
+            guard daemonIsLocal else {
+                fresh[seat.id] = .unknown(.daemonElsewhere)
+                continue
+            }
+            guard let token = seat.resumeToken else {
+                fresh[seat.id] = .unknown(.noTranscript)
+                continue
+            }
+            if let report = reports[seat.id] ?? nil, let home = report.runtimeHome, !home.isEmpty,
+                let cwd = report.launchCwd, !cwd.isEmpty
+            {
+                places[seat.id] = (token, home, cwd)
+            } else if let last = transcriptPlaces[seat.id], last.session == token {
+                places[seat.id] = last
+            } else {
+                fresh[seat.id] = .unknown(.statusUnread)
+            }
+        }
+        transcriptPlaces = places
+        for (id, place) in places {
+            let tally = await compactionReader.tally(home: place.home, cwd: place.cwd, session: place.session)
+            fresh[id] = tally.map { .known($0) } ?? .unknown(.noTranscript)
+        }
+        await compactionReader.keep(only: Set(places.values.map(\.session)))
+        #if DEBUG
+            // OPENRIG_DEBUG_COMPACTIONS="<session>=<auto>[+<manual>][;…]" shows made-up counts, for the orange and red
+            // marks without compacting a real seat.
+            for spec in (ProcessInfo.processInfo.environment["OPENRIG_DEBUG_COMPACTIONS"] ?? "").split(separator: ";") {
+                let parts = spec.split(separator: "=", maxSplits: 1).map(String.init)
+                guard parts.count == 2, let seat = graph.seats.first(where: { $0.sessionName == parts[0] }) else {
+                    continue
+                }
+                let counts = parts[1].split(separator: "+").compactMap { Int($0) }
+                fresh[seat.id] = .known(
+                    CompactionTally(
+                        auto: counts.first ?? 0, manual: counts.dropFirst().first ?? 0,
+                        since: fresh[seat.id]?.tally?.since ?? launched))
+            }
+        #endif
+        if fresh != compactions { compactions = fresh }
     }
 
     // MARK: Refresh

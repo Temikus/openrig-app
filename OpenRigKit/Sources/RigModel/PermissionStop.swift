@@ -49,20 +49,27 @@ public struct SeatStatusReport: Decodable, Sendable, Equatable {
     public var permissionStop: PermissionStop
     /// The folder the seat was launched in: a row's relative paths resolve against its source seat's.
     public var launchCwd: String?
+    /// Where the seat's runtime keeps its conversations (`runtime_home.home`, e.g. `~/.claude`).
+    public var runtimeHome: String?
 
-    public init(permissionStop: PermissionStop, launchCwd: String? = nil) {
+    public init(permissionStop: PermissionStop, launchCwd: String? = nil, runtimeHome: String? = nil) {
         self.permissionStop = permissionStop
         self.launchCwd = launchCwd
+        self.runtimeHome = runtimeHome
     }
 
     private enum CodingKeys: String, CodingKey {
         case permissionStop = "permission_stop"
         case launchCwd = "launch_cwd"
+        case runtimeHome = "runtime_home"
     }
+
+    private struct RuntimeHome: Decodable { var home: String? }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         permissionStop = c.lenient(PermissionStop.self, .permissionStop) ?? .unavailable
         launchCwd = c.lenient(String.self, .launchCwd)
+        runtimeHome = c.lenient(RuntimeHome.self, .runtimeHome)?.home
     }
 }

@@ -16,6 +16,7 @@
         "needsAttention": true,
         "heldReason": "waiting on human",
         "contextUsedPercentage": 41.6,
+        "resumeToken": "cddcfa24-bdad-4af9-b15c-3927fa65c8d5",
         "currentQitems": [
           { "qitemId": "qitem-20261111110308-f963e5f7", "bodyExcerpt": "Fix the login form", "tier": "routine" },
           { "bodyExcerpt": "row without an id is dropped" }
