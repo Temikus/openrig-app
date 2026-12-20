@@ -103,6 +103,31 @@ import Testing
             ])
     }
 
+    #if os(macOS)
+        /// Recorded from rig 0.8.0, after a declined prompt on a live seat.
+        @Test func clearingASeatNotInAttentionIsNothingToClear() {
+            let stdout = """
+                {"ok":false,"code":"not_in_attention","detail":"Session startup_status is 'ready', restoreOutcome is not attention/failed, pane identity is not mismatched/missing, and its latest hook doesn't say it waits on a person — not in attention"}
+                """
+            #expect(CLIResult(status: 1, stdout: stdout, stderr: "").hadNothingToClear)
+        }
+
+        /// The first is the daemon's other refusal (`dist/domain/seat-attention-reconciler.js`), naming the code in
+        /// its text to show that only the `code` field counts.
+        @Test(arguments: [
+            #"{"ok":false,"code":"not_demonstrably_responsive","detail":"Not cleared; this isn't not_in_attention."}"#,
+            #"{"error":"Seat attention reconciler not configured on this daemon."}"#,
+            "not_in_attention", "",
+        ])
+        func aRealClearAttentionFailureIsNot(stdout: String) {
+            #expect(!CLIResult(status: 1, stdout: stdout, stderr: "").hadNothingToClear)
+        }
+
+        @Test func aClearedSeatHadSomethingToClear() {
+            #expect(!CLIResult(status: 0, stdout: #"{"ok":true,"code":"cleared"}"#, stderr: "").hadNothingToClear)
+        }
+    #endif
+
     @Test func rigLifecycle() {
         #expect(RigAction.rigUp(rig: "kernel").arguments == ["up", "kernel", "--existing", "--yes", "--json"])
         #expect(RigAction.rigDown(rig: "kernel").arguments == ["down", "kernel", "--snapshot", "--yes", "--json"])

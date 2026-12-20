@@ -146,6 +146,9 @@ final class ActionStore {
                     status[key] = .succeeded("\(success), not confirmed")
                     return result
                 }
+            case .clearAttention where result.hadNothingToClear:
+                status[key] = .succeeded(success)
+                return result
             case .startDaemon:
                 // Left running: `AppStore.startDaemon` records the outcome once it has read health again.
                 if case .studioNotReady = DaemonStart(result) { return result }
