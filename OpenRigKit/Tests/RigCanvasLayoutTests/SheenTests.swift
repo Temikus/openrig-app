@@ -100,8 +100,9 @@ import Testing
     /// Two covering wires on one run must not cancel out.
     @Test func maskHidesTheBandUnderOverlappingWires() throws {
         let path = roundedPath(down)
-        let mask = try #require(sheen.mask(for: [across], under: [path, path, roundedPath(across.reversed())]))
-        for x: CGFloat in [20, 100, 180] { #expect(!mask.contains(CGPoint(x: x, y: 50)), "x \(x)") }
+        let mask = try #require(sheen.mask(for: [across], under: [path, path]))
+        #expect(!mask.contains(CGPoint(x: 100, y: 50)))
+        #expect(mask.contains(CGPoint(x: 20, y: 50)) && mask.contains(CGPoint(x: 180, y: 50)))
     }
 
     @Test func noMaskWhenNothingCoversTheBands() {
