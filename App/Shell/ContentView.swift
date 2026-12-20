@@ -847,14 +847,18 @@ struct StatusBanners: View {
             }
             if case .unreachable(let reason, _) = store.daemon {
                 banner(tint: .attention, symbol: "bolt.horizontal.circle") {
-                    Text("Daemon stopped. Showing data from \(stale), read-only.")
-                        .help(reason)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Daemon stopped. Showing data from \(stale), read-only.")
+                            .help(reason)
+                        ActionStatusLine(key: "daemon")
+                    }
                     Spacer()
-                    ActionStatusLine(key: "daemon")
                     Button("Start daemon") { Task { await store.startDaemon() } }
                         .disabled(store.actions.isRunning("daemon"))
                         .help("rig daemon start")
+                        .fixedSize()
                     Button("Retry") { Task { await store.refreshNow() } }
+                        .fixedSize()
                 }
             }
             if store.isUp, let notice = store.studioNotice {
