@@ -920,7 +920,11 @@ Design: the seat-health assessment (`~/.openrig/workspace/missions/seat-health/A
   - With the proxy stopped, at 900×600 with the inspector open, both buttons of the "Daemon stopped" banner were whole.
   - With the version changed to 0.9.0, the banner named "0.7.28 to 0.8.x".
 - **Seen in an offscreen render, not a window:** Settings › Connection read "Connected" and "rig 0.8.0", and a failed start's text in the 380 pt banner.
+- **Run on a throwaway rig with the person's yes** (`rig08-check`, one Claude haiku seat in Auto mode, since deleted):
+  - `just test-rig` passed, 3 of 3: the queue writes and a send, Approve on a decision, and picks on one with questions. The seat's role file told it to ignore them, and it did.
+  - `just test-lifecycle` passed: stop, start, and resume of the killed seat, which came back with its conversation. With one seat, it had no siblings to check.
+  - `test-rig` raises no permission prompt, so a temporary test ran `PermissionControl`'s steps through the same package code; the control itself wasn't pressed. Allow once: the command ran and the daemon's stop went to `completed`. Decline with a redirect: the command didn't run and the seat got the redirect.
+  - To get a prompt in Auto mode, the spec gave the seat `claude_permissions: ask: ["Bash(touch *)"]`. Without a `permission_policy`, preflight said such a seat launches at the floor, so the spec also set `builtin:auto`. The menu had only Yes and No, with no "don't ask again" option.
+- **After a decline, 0.8.0 differs from M5's notes:** `permission_stop` still reads `request_observed`, but `rig send` goes through, and `rig seat clear-attention` exits 1 with `not_in_attention`. The redirect still lands, because the app ignores that failure, but from the code `ActionStore` records it and VoiceOver says "Failed: …" before "Declined and redirected". Not fixed.
 - **Not run:**
-  - `just test-rig`: answering a decision, and a real permission prompt reaching Allow and Decline. 0.8.0 changed how it classifies prompts.
-  - `just test-lifecycle`: stop, start and resume of a rig.
   - Start Daemon itself: it needs the daemon stopped. It is tested from the CLI's output, taken from its source.
