@@ -29,7 +29,7 @@
             #expect(
                 read(1, stderr: stderr)
                     == .studioNotReady(
-                        "Daemon started, but Studio is still starting. See the daemon log for its result."))
+                        "Daemon started, but Studio is still starting.\nRun: rig daemon logs"))
         }
 
         @Test func studioNotReadyWithAReasonAndACommand() {
@@ -63,7 +63,7 @@
                 "Core is running, but Studio \(what). See the daemon log for its result; Core remains available."
             #expect(
                 read(1, stderr: stderr)
-                    == .studioNotReady("Daemon started, but Studio \(what). See the daemon log for its result."))
+                    == .studioNotReady("Daemon started, but Studio \(what).\nRun: rig daemon logs"))
         }
 
         /// A rollback notice, a kept reservation or a Node warning can come first on stderr.
@@ -90,6 +90,22 @@
             }
             #expect(message.count < 500)
             #expect(message.hasSuffix("…\nRun: rig daemon logs"))
+        }
+
+        /// The CLI prints the same Studio line for a daemon that died while it waited, so the health read decides.
+        @Test func aDaemonGoneAfterTheStudioWaitStoppedAnswering() {
+            let stderr =
+                "Core is running, but Studio readiness could not be confirmed. See the daemon log for its result; Core remains available."
+            let start = read(1, stderr: stderr)
+            #expect(start.confirmed(daemonUp: false) == .stoppedAnswering)
+            #expect(start.confirmed(daemonUp: true) == start)
+        }
+
+        @Test func theHealthReadChangesNoOtherOutcome() {
+            for start in [DaemonStart.started, .failed] {
+                #expect(start.confirmed(daemonUp: false) == start)
+                #expect(start.confirmed(daemonUp: true) == start)
+            }
         }
 
         @Test func aFailedPreflightIsFailed() {

@@ -604,8 +604,15 @@ final class AppStore {
             let result = await actions.result(
                 of: .startDaemon, key: "daemon", success: "Daemon started", allowOffline: true)
         else { return }
-        if case .studioNotReady(let message) = DaemonStart(result) { studioNotice = message }
         await refreshNow()
+        switch DaemonStart(result).confirmed(daemonUp: isUp) {
+        case .studioNotReady(let message):
+            studioNotice = message
+            actions.succeed(message, key: "daemon")
+        case .stoppedAnswering:
+            actions.fail("The daemon started, then stopped answering.\nRun: rig daemon logs", key: "daemon")
+        case .started, .failed: break
+        }
     }
 
     /// Reads everything now, skipping the refresh gates: health, the rig list, the person's rows and the selected rig.
@@ -670,8 +677,9 @@ final class AppStore {
         } catch {
             actions.offline = true
             if case .unreachable = daemon { return }
-            // It described the daemon that just went away.
+            // These described the daemon that just went away.
             studioNotice = nil
+            if !actions.isRunning("daemon") { actions.clear("daemon") }
             if case .running = daemon { announce("Daemon stopped. Showing the last data, read-only.", urgent: true) }
             daemon = .unreachable(reason: error.userMessage, since: .now)
         }
