@@ -591,10 +591,29 @@ final class AppStore {
         if rig?.rigID == id { rig?.op = op }
     }
 
+    /// Why Studio wasn't ready when Start Daemon finished. The action's own status line goes once the daemon
+    /// answers, well before the CLI stops waiting for Studio, so a banner shows this until Studio is ready.
+    private(set) var studioNotice: String?
+
+    func dismissStudioNotice() { studioNotice = nil }
+
     /// `rig daemon start`, then a fresh look once it answers.
     func startDaemon() async {
-        if await actions.perform(.startDaemon, key: "daemon", success: "Daemon started", allowOffline: true) {
-            await refreshNow()
+        studioNotice = nil
+        guard
+            let result = await actions.result(
+                of: .startDaemon, key: "daemon", success: "Daemon started", allowOffline: true)
+        else { return }
+        await refreshNow()
+        let studioReady = if case .running(let health) = daemon { health.isStudioReady } else { false }
+        switch DaemonStart(result).confirmed(daemonUp: isUp, studioReady: studioReady) {
+        case .studioNotReady(let message):
+            studioNotice = message
+            actions.succeed(message, key: "daemon")
+        case .stoppedAnswering:
+            actions.fail("The daemon started, then stopped answering.\nRun: rig daemon logs", key: "daemon")
+        case .started: actions.succeed("Daemon started", key: "daemon")
+        case .failed: break
         }
     }
 
@@ -657,9 +676,13 @@ final class AppStore {
             daemon = .running(health)
             actions.health = health
             actions.offline = false
+            if health.isStudioReady { studioNotice = nil }
         } catch {
             actions.offline = true
             if case .unreachable = daemon { return }
+            // These described the daemon that just went away.
+            studioNotice = nil
+            if !actions.isRunning("daemon") { actions.clear("daemon") }
             if case .running = daemon { announce("Daemon stopped. Showing the last data, read-only.", urgent: true) }
             daemon = .unreachable(reason: error.userMessage, since: .now)
         }
@@ -824,6 +847,13 @@ final class AppStore {
             // OPENRIG_DEBUG_NEWRIG=<folder> opens New Rig with that project folder.
             if let folder = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_NEWRIG"] {
                 showNewRig(folder: URL(filePath: folder))
+            }
+            // OPENRIG_DEBUG_STUDIO=<file> shows the banner for a `rig daemon start` that exited 1 with that stderr.
+            if let file = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_STUDIO"],
+                let stderr = try? String(contentsOfFile: file, encoding: .utf8),
+                case .studioNotReady(let message) = DaemonStart(CLIResult(status: 1, stdout: "", stderr: stderr))
+            {
+                studioNotice = message
             }
             guard let spec = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_OPEN"] else { return }
             let parts = spec.split(separator: "/").map(String.init)

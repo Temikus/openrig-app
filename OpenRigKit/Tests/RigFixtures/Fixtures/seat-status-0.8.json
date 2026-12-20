@@ -1,0 +1,65 @@
+{
+  "permission_stop": {
+    "state": "unavailable",
+    "command": "unavailable",
+    "origin": "unknown"
+  },
+  "observed_compactions": {
+    "status": "known",
+    "reader": "claude_session_start_compact",
+    "occupants": [
+      {
+        "occupantGeneration": "gen-0",
+        "current": true,
+        "count": 0,
+        "unresolvedCount": 0,
+        "foreignCount": 0,
+        "observations": []
+      }
+    ]
+  },
+  "refocus": {
+    "lastRecordedAt": "2026-12-20T01:46:49.296Z",
+    "currentConversation": true,
+    "detail": "OpenRig's refocus hook has a record for this seat's current conversation."
+  },
+  "seat_ref": "dev-b1@openrig-app",
+  "inputRoute": "typed",
+  "rig_id": "01M8XS62ZASSMBZA6ZKQ3W7Q4X",
+  "rig_name": "openrig-app",
+  "logical_id": "dev.b1",
+  "pod_id": "01M8XS62ZCHH3ZCP8SHF90D64A",
+  "pod_namespace": "dev",
+  "runtime": "claude-code",
+  "launch_cwd": "/Users/me/Code/openrig-app",
+  "permissions_to": null,
+  "runner": false,
+  "origin": "launched",
+  "current_occupant": "dev-b1@openrig-app",
+  "session_status": "running",
+  "lifecycle_state": "running",
+  "activityState": {
+    "activity": "working",
+    "display": "working",
+    "needsInput": {
+      "count": 0,
+      "reason": null
+    },
+    "decidedBy": "self-report",
+    "seq": 6,
+    "lastSwap": null
+  },
+  "session_reason": null,
+  "startup_status": "ready",
+  "occupant_lifecycle": "active",
+  "continuity_outcome": "fresh",
+  "handover_result": null,
+  "previous_occupant": null,
+  "handover_at": "2026-12-20T01:46:49.460Z",
+  "restore_outcome": "n-a",
+  "runtime_home": {
+    "variable": "CLAUDE_CONFIG_DIR",
+    "home": "/Users/me/.claude",
+    "source": "native_default"
+  }
+}

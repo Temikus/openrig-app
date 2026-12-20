@@ -112,6 +112,8 @@ final class ActionStore {
     }
 
     /// `perform`, returning what the CLI printed when it succeeded: nil when it failed or was refused.
+    /// A `.startDaemon` whose Studio isn't ready returns its result with the status left running: the caller records
+    /// the outcome, as `AppStore.startDaemon` does.
     func result(
         of action: RigAction, key: String, success: String = "Done", allowOffline: Bool = false
     ) async -> CLIResult? {
@@ -144,6 +146,12 @@ final class ActionStore {
                     status[key] = .succeeded("\(success), not confirmed")
                     return result
                 }
+            case .clearAttention where result.hadNothingToClear:
+                status[key] = .succeeded(success)
+                return result
+            case .startDaemon:
+                // Left running: `AppStore.startDaemon` records the outcome once it has read health again.
+                if case .studioNotReady = DaemonStart(result) { return result }
             default: break
             }
             status[key] = .failed(Self.message(from: result))
@@ -154,6 +162,9 @@ final class ActionStore {
     }
 
     func clear(_ key: String) { status[key] = nil }
+
+    /// Records a success the caller had to confirm after the command finished.
+    func succeed(_ message: String, key: String) { status[key] = .succeeded(message) }
 
     /// Records a refusal the app made itself, before running anything, as a failed result under `key`. Cleared
     /// first, so the same refusal twice is announced twice. Earlier successes go, as in `perform`.

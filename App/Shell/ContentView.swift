@@ -105,6 +105,7 @@ struct ContentView: View {
         .onChange(of: selectedRow, initial: true) { store.rig?.selectedQItemID = selectedRow.qitem }
         .onChange(of: store.inspectorRequests) { requestInspector() }
         .onChange(of: wantsInspector) { updateInspector() }
+        .onChange(of: store.rig == nil) { updateInspector() }
         .onChange(of: showsInspector) { updateWidthLimits() }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.willStartLiveResizeNotification)) { _ in
             measured.liveResize = true
@@ -204,6 +205,8 @@ struct ContentView: View {
     private var inspectorToggle: some View {
         Button("Inspector", systemImage: "sidebar.right") { inspectorBinding.wrappedValue.toggle() }
             .help(showsInspector ? "Hide Inspector (⌃⌘I)" : "Show Inspector (⌃⌘I)")
+            // With no rig it can't open, but one already open can still be closed.
+            .disabled(store.rig == nil && !showsInspector)
     }
 
     /// The toggle, ⌃⌘I and the system's own close all come through here.
@@ -213,6 +216,8 @@ struct ContentView: View {
 
     private func requestInspector() {
         wantsInspector = true
+        // Remembered: `updateInspector` opens it once a rig is selected. Widening the window now would show nothing.
+        guard store.rig != nil else { return }
         guard !showsInspector, let detailWidth, !InspectorRoom.canOpen(detailWidth: detailWidth) else { return }
         // Asked for in a narrow window: widen it, as Xcode does, and show the inspector once there is room.
         guard let window = NSApp.keyWindow ?? NSApp.mainWindow, let screen = window.screen?.visibleFrame else { return }
@@ -283,7 +288,10 @@ struct ContentView: View {
 
     private func updateInspector() {
         // Only opening waits for room. Hiding it as the window narrows leaves the split view stuck wider than the window.
-        let shows = wantsInspector && (showsInspector || detailWidth.map(InspectorRoom.canOpen) == true)
+        // Hazard: opening waits for a rig too. "Daemon not running" needs about 440 pt; beside the inspector in a
+        // 900 pt window it has 380, and AppKit aborted the layout loop.
+        let canOpen = store.rig != nil && detailWidth.map(InspectorRoom.canOpen) == true
+        let shows = wantsInspector && (showsInspector || canOpen)
         if showsInspector != shows { showsInspector = shows }
     }
 }
@@ -637,12 +645,7 @@ struct RigDetail: View {
                 // dimmed: dimming took its text below 3:1; its banner and stopped seats say it isn't live.
                 .opacity(store.isUp ? 1 : 0.55)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    BannerSlot { StatusBanners(rig: rig, summary: summary) }
-                        .onGeometryChange(for: CGSize.self) {
-                            $0.size
-                        } action: {
-                            AppLog.layout.info("banners \(Int($0.width))x\(Int($0.height))")
-                        }
+                    BannerStrip { StatusBanners(rig: rig, summary: summary) }
                 }
                 // Above the banners, under the toolbar. A bar, so content scrolls under it with the toolbar's edge effect.
                 .safeAreaBar(edge: .top, spacing: 0) {
@@ -677,7 +680,16 @@ struct RigDetail: View {
                     ActionStatusLine(key: "daemon")
                 }
             } else {
-                ContentUnavailableView("Select a rig", systemImage: "circle.hexagongrid")
+                // The sidebar's "No rigs" has the same condition, and the button to add one.
+                ContentUnavailableView(
+                    store.rigs.isEmpty && store.isUp ? "No rigs yet" : "Select a rig",
+                    systemImage: "circle.hexagongrid"
+                )
+                // Or the banner sits just above the text, not at the top of the column.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    BannerStrip { StudioBanner() }
+                }
             }
         }
     }
@@ -818,6 +830,54 @@ private struct OfferedWidthLayout: Layout {
     }
 }
 
+/// The banners above the detail column's content. Logs their size, which can feed a layout loop.
+private struct BannerStrip<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        BannerSlot { content }
+            .onGeometryChange(for: CGSize.self) {
+                $0.size
+            } action: {
+                AppLog.layout.info("banners \(Int($0.width))x\(Int($0.height))")
+            }
+    }
+}
+
+/// One notice: a symbol, its text and any buttons, on a tint.
+private struct StatusBanner<Content: View>: View {
+    let tint: Color
+    let symbol: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).foregroundStyle(tint)
+            content
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(tint.opacity(0.12))
+        .overlay(alignment: .bottom) { Divider() }
+    }
+}
+
+/// Why Studio isn't ready after Start Daemon. Needs no rig, so it also shows with none selected.
+private struct StudioBanner: View {
+    @Environment(AppStore.self) private var store
+
+    var body: some View {
+        if store.isUp, let notice = store.studioNotice {
+            StatusBanner(tint: .orange, symbol: "exclamationmark.triangle") {
+                Text(notice).textSelection(.enabled)
+                Spacer()
+                Button("Dismiss") { store.dismissStudioNotice() }
+            }
+        }
+    }
+}
+
 /// Daemon-down and untested-version notices above the current view.
 struct StatusBanners: View {
     let rig: RigStore
@@ -832,7 +892,7 @@ struct StatusBanners: View {
                 case .failed? = store.actions.status[AppStore.rigKey(summary.id)]
             {
                 // A rig op that failed on a rig still up: which one, the reason, and a retry for a start or stop.
-                banner(tint: .orange, symbol: "power") {
+                StatusBanner(tint: .orange, symbol: "power") {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Couldn't \(failed.verb) \(summary.name).").font(.headline)
                         ActionStatusLine(key: AppStore.rigKey(summary.id))
@@ -846,19 +906,24 @@ struct StatusBanners: View {
                 }
             }
             if case .unreachable(let reason, _) = store.daemon {
-                banner(tint: .attention, symbol: "bolt.horizontal.circle") {
-                    Text("Daemon stopped. Showing data from \(stale), read-only.")
-                        .help(reason)
+                StatusBanner(tint: .attention, symbol: "bolt.horizontal.circle") {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Daemon stopped. Showing data from \(stale), read-only.")
+                            .help(reason)
+                        ActionStatusLine(key: "daemon")
+                    }
                     Spacer()
-                    ActionStatusLine(key: "daemon")
                     Button("Start daemon") { Task { await store.startDaemon() } }
                         .disabled(store.actions.isRunning("daemon"))
                         .help("rig daemon start")
+                        .fixedSize()
                     Button("Retry") { Task { await store.refreshNow() } }
+                        .fixedSize()
                 }
             }
+            StudioBanner()
             if case .running(let health) = store.daemon, case .tooOld(let version) = health.compatibility {
-                banner(tint: .orange, symbol: "exclamationmark.triangle") {
+                StatusBanner(tint: .orange, symbol: "exclamationmark.triangle") {
                     Text(
                         "Daemon \(version) is too old. Update OpenRig to \(DaemonHealth.minimum) or later; until then, some actions may fail."
                     )
@@ -866,9 +931,9 @@ struct StatusBanners: View {
                 }
             }
             if case .running(let health) = store.daemon, case .untested(let version) = health.compatibility {
-                banner(tint: .orange, symbol: "exclamationmark.triangle") {
+                StatusBanner(tint: .orange, symbol: "exclamationmark.triangle") {
                     Text(
-                        "Daemon \(version) is untested. This app was built against rig \(DaemonHealth.testedMinor.major).\(DaemonHealth.testedMinor.minor).x; some views may be wrong."
+                        "Daemon \(version) is untested. This app was tested with rig \(DaemonHealth.testedRange); some views may be wrong."
                     )
                     Spacer()
                 }
@@ -879,18 +944,6 @@ struct StatusBanners: View {
     private var stale: String {
         guard let at = rig.lastUpdated else { return "before the outage" }
         return at.formatted(date: .omitted, time: .shortened)
-    }
-
-    private func banner(tint: Color, symbol: String, @ViewBuilder content: () -> some View) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).foregroundStyle(tint)
-            content()
-        }
-        .font(.callout)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 8)
-        .background(tint.opacity(0.12))
-        .overlay(alignment: .bottom) { Divider() }
     }
 }
 

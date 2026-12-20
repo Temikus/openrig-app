@@ -1,0 +1,87 @@
+[
+  {
+    "id": "0a25241dadbcaf2d",
+    "kind": "rig",
+    "name": "code-review",
+    "version": "0.2",
+    "sourceType": "builtin",
+    "sourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/focused/code-review/rig.yaml",
+    "relativePath": "rigs/focused/code-review/rig.yaml",
+    "updatedAt": "2026-12-19T06:32:56.566Z",
+    "summary": "Dual independent reviewers with an orchestrator. Each reviewer analyzes the code independently, then the orchestrator synthesizes their findings. Disagreements surface real issues.\n",
+    "resolvedSourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/focused/code-review/rig.yaml"
+  },
+  {
+    "id": "ab29f76e4772fd4b",
+    "kind": "rig",
+    "name": "pm",
+    "version": "0.2",
+    "sourceType": "builtin",
+    "sourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/focused/pm/rig.yaml",
+    "relativePath": "rigs/focused/pm/rig.yaml",
+    "updatedAt": "2026-12-19T06:32:56.566Z",
+    "summary": "Product management rig with a PM lead running the 8-step feature flow (validate, context, requirements, mockups, review, exec summary, handoff). Includes a researcher for competitive/regulatory/customer intelligence and a coder for UI mockups and prototypes.\n",
+    "resolvedSourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/focused/pm/rig.yaml"
+  },
+  {
+    "id": "11ecfde840122068",
+    "kind": "rig",
+    "name": "research",
+    "version": "0.2",
+    "sourceType": "builtin",
+    "sourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/focused/research/rig.yaml",
+    "relativePath": "rigs/focused/research/rig.yaml",
+    "updatedAt": "2026-12-19T06:32:56.566Z",
+    "summary": "Research topology with an orchestrator coordinating an analyst and a synthesizer. The analyst does deep-dive investigation, the synthesizer consolidates findings into actionable summaries.\n",
+    "resolvedSourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/focused/research/rig.yaml"
+  },
+  {
+    "id": "2823a3d2b2e35892",
+    "kind": "rig",
+    "name": "factory",
+    "version": "0.2",
+    "sourceType": "builtin",
+    "sourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/launch/factory/rig.yaml",
+    "relativePath": "rigs/launch/factory/rig.yaml",
+    "updatedAt": "2026-12-19T06:32:56.566Z",
+    "summary": "A product factory with a lead, a PM advisor, build, QA, design, and two independent reviewers. Bring ideas to the advisor; the lead runs the team.\n",
+    "resolvedSourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/launch/factory/rig.yaml"
+  },
+  {
+    "id": "7f2210418a1d10c5",
+    "kind": "rig",
+    "name": "kernel",
+    "version": "0.2",
+    "sourceType": "builtin",
+    "sourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/launch/kernel/rig.yaml",
+    "relativePath": "rigs/launch/kernel/rig.yaml",
+    "updatedAt": "2026-12-19T06:32:56.566Z",
+    "summary": "Library preview of the default dual-runtime template, not the running kernel. Automatic first boot selects the Claude-only, Codex-only or dual-runtime variant from available authenticated runtimes. Check the current seats with `rig ps --nodes --rig kernel`; the managed rig's spec shows its selected topology. Class-of-one always-on rig: advisor pilots user intent, operator runs OpenRig itself, queue worker classifies stream-to-queue substrate. Auto-boots on first rig daemon start (V0.3.1 slice 05). On subsequent daemon-restarts the rig record persists in SQLite and the daemon's kernel-boot path short-circuits already-managed without re-creating the rig. Member tmux sessions survive daemon-restart-only; a HOST reboot drops tmux. The next daemon start attempts to restore the kernel when startup reconciliation newly marks at least one seat detached and every kernel seat is detached and still bound; a deliberately stopped kernel, or one whose seats were all already recorded as detached, stays down until rig up kernel --existing. Dual-runtime variant; Claude Code + Codex both authenticated.\n",
+    "resolvedSourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/launch/kernel/rig.yaml"
+  },
+  {
+    "id": "1ea39648cac2fd42",
+    "kind": "rig",
+    "name": "secrets-manager",
+    "version": "0.2",
+    "sourceType": "builtin",
+    "sourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/launch/secrets-manager/rig.yaml",
+    "relativePath": "rigs/launch/secrets-manager/rig.yaml",
+    "updatedAt": "2026-12-19T06:32:56.567Z",
+    "summary": "HashiCorp Vault in dev mode with a dedicated Vault specialist agent. Vault boots before the specialist launches, health is gated, and the env receipt is captured. The specialist can read, write, list, and delete secrets via the Vault HTTP API.\n",
+    "hasServices": true,
+    "resolvedSourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/launch/secrets-manager/rig.yaml"
+  },
+  {
+    "id": "c3455e2e2ca4a1d3",
+    "kind": "rig",
+    "name": "starter",
+    "version": "0.2",
+    "sourceType": "builtin",
+    "sourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/launch/starter/rig.yaml",
+    "relativePath": "rigs/launch/starter/rig.yaml",
+    "updatedAt": "2026-12-19T06:32:56.567Z",
+    "summary": "A Claude Code builder and a Codex reviewer in your repository. Give the builder one bounded change; follow the durable result and continue at the same address. See docs/reference/getting-started.md.\n",
+    "resolvedSourcePath": "/opt/homebrew/Cellar/openrig/0.8.0/libexec/lib/node_modules/@openrig/cli/daemon/specs/rigs/launch/starter/rig.yaml"
+  }
+]

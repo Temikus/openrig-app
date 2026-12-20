@@ -140,6 +140,23 @@ func shellQuote(_ s: String) -> String {
         public var stdout: String
         public var stderr: String
         public var succeeded: Bool { status == 0 }
+
+        /// `rig seat clear-attention` refused because the daemon holds no attention for the seat. 0.8.0 answers so
+        /// after a declined prompt (`daemon/dist/domain/seat-attention-reconciler.js`); it also does for a seat it
+        /// can't find, where the `rig send` that follows fails and says so.
+        public var hadNothingToClear: Bool {
+            struct Refusal: Decodable { var code: String? }
+            guard !succeeded, let refusal = try? JSONDecoder().decode(Refusal.self, from: Data(stdout.utf8)) else {
+                return false
+            }
+            return refusal.code == "not_in_attention"
+        }
+
+        public init(status: Int32, stdout: String, stderr: String) {
+            self.status = status
+            self.stdout = stdout
+            self.stderr = stderr
+        }
     }
 
     /// Runs the `rig` CLI as the app's seat.

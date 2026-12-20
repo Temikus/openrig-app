@@ -91,8 +91,7 @@ struct ConnectionSettings: View {
 
     private func connectedCaption(_ health: DaemonHealth) -> String {
         if case .untested = health.compatibility {
-            let tested = DaemonHealth.testedMinor
-            return "Untested. Built against \(tested.major).\(tested.minor).x, so some views may be wrong."
+            return "Untested. This app was tested with rig \(DaemonHealth.testedRange), so some views may be wrong."
         }
         if case .tooOld = health.compatibility {
             return "Too old. Update OpenRig to \(DaemonHealth.minimum) or later."

@@ -1,0 +1,119 @@
+{
+  "status": "ok",
+  "pid": 1,
+  "euid": 501,
+  "semver": "0.8.0",
+  "commit": "08516bc754890bf2eb87d6ea7f3de7384303d5ed",
+  "dirty": false,
+  "builtAt": "2026-12-18T00:41:53Z",
+  "selfHostId": "host-00000000",
+  "selfHostIdSource": "generated",
+  "eventLoop": {
+    "lagMeanMs": 11.771315637837137,
+    "lagP99Ms": 16.441343,
+    "utilization": 0.05844765845071311,
+    "lastTickAgeMs": 180,
+    "healthy": true,
+    "recent": {
+      "windowMs": 600000,
+      "ageMs": 600000,
+      "observedMs": 599713.2489169985,
+      "warmingUp": false,
+      "maxGapMs": 451.9046249985695,
+      "utilization": 0.09843363630142678
+    }
+  },
+  "routeTimings": {
+    "GET /api/ps": {
+      "lastMs": 18.83679200708866,
+      "maxMs": 734.5546669997275,
+      "count": 10914
+    },
+    "GET /api/rigs/:id/graph": {
+      "lastMs": 7.604125007987022,
+      "maxMs": 1235.9554999992251,
+      "count": 4389
+    },
+    "GET /api/rigs/:id/nodes": {
+      "lastMs": 13.238250002264977,
+      "maxMs": 1481.5843749996275,
+      "count": 26456
+    },
+    "GET /api/rigs": {
+      "lastMs": 0.20112499594688416,
+      "maxMs": 2.2952079996466637,
+      "count": 97
+    },
+    "GET /api/rigs/summary": {
+      "lastMs": 11.707499995827675,
+      "maxMs": 29.298084005713463,
+      "count": 6
+    }
+  },
+  "slowOperations": {
+    "healthy": true
+  },
+  "bind": {
+    "mode": "default",
+    "hosts": [
+      "127.0.0.1"
+    ],
+    "tailscaleDetected": false
+  },
+  "listeners": [
+    {
+      "address": "127.0.0.1",
+      "port": 1
+    }
+  ],
+  "stuckSweep": {
+    "lastSweepAt": "2026-12-20T01:43:11.409Z",
+    "lastOutcome": "findings",
+    "lastError": null,
+    "consecutiveFailures": 0,
+    "findingsRouted": 1,
+    "findingsOpen": 6,
+    "findingsUndelivered": 0,
+    "candidatesDeferred": 0,
+    "runningSince": null,
+    "skippedTicks": 0
+  },
+  "wakeLadder": {
+    "lastTickAt": "2026-12-20T01:43:26.377Z",
+    "lastOutcome": "clean",
+    "lastError": null,
+    "consecutiveFailures": 0,
+    "activeLadders": 3,
+    "escalationsOpen": 2,
+    "exhaustedTotal": 0
+  },
+  "backgroundWork": [],
+  "terminals": {
+    "state": "ok",
+    "servers": [
+      {
+        "socket": "/private/tmp/tmux-501/default",
+        "state": "reachable",
+        "since": "2026-12-19T06:37:54.692Z",
+        "lastCheckedAt": "2026-12-20T01:47:24.640Z",
+        "transitions": 0
+      }
+    ]
+  },
+  "studio": {
+    "state": "ready",
+    "url": "http://127.0.0.1:1",
+    "upstream": "http://127.0.0.1:1",
+    "mode": "local",
+    "apps": {
+      "version": "0.3.0-pre.3"
+    },
+    "serveConfig": {
+      "state": "read"
+    },
+    "served": {
+      "origins": [],
+      "publicOrigins": []
+    }
+  }
+}
