@@ -6,6 +6,11 @@ import Foundation
 /// `seq` and `createdAt` added as the stream adds them and summaries replaced. It has no `queue.unclaimed`: none was logged.
 /// transitions-canceled.json is one row's `/api/queue/<id>/transitions` from rig 0.7.22, with notes replaced.
 ///
+/// The *-0.8.json files were captured by hand from rig 0.8.0's GET routes, beside the 0.7 ones: the app supports both.
+/// Scrubbed as `just record-fixtures` does, and also home folders, names, addresses, ports and host ids. queue-0.8 is
+/// seven chosen rows with question and option ids renamed; seat-status-0.8 leaves out the long blocks the app doesn't
+/// read (`guidance`, `permissions`, `terminalPolicy`, `nativeInput`, `typingGuard`).
+///
 /// App contract: app-capabilities, app-credential (token replaced), app-needs-me-empty, app-request-answered,
 /// app-result and app-error-404-request-not-found were recorded from rig 0.7.21 with a temporary credential, decision
 /// text replaced. The other app-*.json files are written from its core-app.md and daemon source: an open decision,
