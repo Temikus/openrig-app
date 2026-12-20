@@ -22,7 +22,7 @@ struct NeedsYouWindow: View {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 List(rows, selection: $selected) { item in
                     // The date is an input, so the list redraws each row as it ticks.
-                    AskRow(item: item, me: app.me, now: context.date)
+                    AskRow(item: item, me: app.me, now: context.date, rigStopped: app.stoppedRig(of: item) != nil)
                 }
             }
             .overlay {
@@ -59,6 +59,8 @@ private struct AskRow: View {
     let item: QItem
     let me: String
     let now: Date
+    /// The asker's rig has no seat running: grey, and the subtitle says why.
+    let rigStopped: Bool
 
     var body: some View {
         let asker = askedBy(item, me: me)
@@ -79,7 +81,8 @@ private struct AskRow: View {
                 }
             }
         } icon: {
-            Image(systemName: icon).foregroundStyle(forYou(item, me: me) == .update ? Color.secondary : .attention)
+            Image(systemName: icon)
+                .foregroundStyle(forYou(item, me: me) == .update || rigStopped ? Color.secondary : .attention)
         }
         .padding(.vertical, 2)
         // The icon alone tells the kinds apart; VoiceOver hears the kind first.
@@ -110,7 +113,8 @@ private struct AskRow: View {
 
     private func subtitle(asker: String) -> String {
         let seat = asker.split(separator: "@").first.map(String.init) ?? asker
-        var parts = [rigName(ofSession: asker) ?? "", seat].filter { !$0.isEmpty }
+        let rig = rigName(ofSession: asker).map { rigStopped ? "\($0) (stopped)" : $0 }
+        var parts = [rig ?? "", seat].filter { !$0.isEmpty }
         if let asked = item.created ?? item.updated { parts.append(relative(asked, to: now)) }
         return parts.joined(separator: " · ")
     }

@@ -742,10 +742,20 @@ final class AppStore {
     /// counts its rows waiting on the person plus the daemon's count of seats needing attention (prompts, which the
     /// app only polls for the selected rig).
     func waiting(in summary: RigSummary) -> Waiting {
-        if summary.id == selectedRigID, let rig { return RigDomain.waiting(rig.needsYou, me: me, rig: summary.name) }
+        if summary.id == selectedRigID, let rig {
+            return RigDomain.waiting(rig.needsYou, me: me, rig: summary.name, stopped: stoppedRigs)
+        }
         return RigDomain.waiting(
             inRig: summary.name, rowsForMe: rowsForMe, me: me, selected: rig?.rigName,
-            attention: summary.attentionCount)
+            attention: summary.attentionCount, stopped: stoppedRigs)
+    }
+
+    /// Rigs with no seat running, by name. What waits on the person there shows in grey.
+    var stoppedRigs: Set<String> { stoppedRigNames(rigs) }
+
+    /// The stopped rig whose seat waits on the person's answer to `item`; nil when that rig is running.
+    func stoppedRig(of item: QItem) -> String? {
+        asksFromStoppedRig(item, me: me, stopped: stoppedRigs) ? rigName(ofSession: askedBy(item, me: me)) : nil
     }
 
     /// Everything waiting on the person, every rig: the toolbar's Needs-you count, equal to the sidebar's sum.

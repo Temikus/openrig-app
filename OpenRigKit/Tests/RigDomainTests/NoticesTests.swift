@@ -97,4 +97,38 @@ import Testing
         #expect(notice?.kind == .daemonDown)
         #expect(notice?.key == daemonDownNotice(since: since, now: since.addingTimeInterval(90))?.key, "one per outage")
     }
+
+    @Test func aRowFromAStoppedRigNeverPosts() {
+        var tracker = NoticeTracker()
+        _ = tracker.update([], enabled: all)
+        var reply = item("q2", .pending, from: "orch@off", to: me)
+        reply.humanIntent = "update"
+        let entries: [NeedsYouEntry] = [.qitem(item("q1", .pending, from: "orch@off", to: me)), .qitem(reply)]
+        let whileStopped = notices(entries: entries, rig: "off", me: me, stopped: ["off"])
+        #expect(whileStopped.count == 2, "still tracked, so it counts as seen")
+        #expect(tracker.update(whileStopped, enabled: all).isEmpty)
+        let afterStart = notices(entries: entries, rig: "off", me: me)
+        #expect(tracker.update(afterStart, enabled: all).isEmpty, "starting the rig replays nothing")
+
+        let new = notices(
+            entries: entries + [.qitem(item("q3", .pending, from: "orch@off", to: me))], rig: "off", me: me)
+        #expect(tracker.update(new, enabled: all).map(\.key) == ["qitem:q3"], "a running rig posts as before")
+    }
+
+    @Test func anotherRigsRowPostsOnlyWhileItRuns() {
+        var tracker = NoticeTracker()
+        _ = tracker.update([], enabled: all)
+        let current = ["orch@off", "orch@on"].compactMap {
+            notice(for: item("from-\($0)", .pending, from: $0, to: me), me: me, stopped: ["off"])
+        }
+        #expect(tracker.update(current, enabled: all).map(\.key) == ["qitem:from-orch@on"])
+    }
+
+    @Test func aSeatGoingDownInAStoppedRigStillPosts() {
+        var tracker = NoticeTracker()
+        _ = tracker.update([], enabled: all)
+        let seat = Seat(id: "s1", logicalId: "dev.one", sessionName: "dev@off", status: .detached)
+        let current = notices(entries: [.seat(seat, .lost)], rig: "off", me: me, stopped: ["off"])
+        #expect(tracker.update(current, enabled: all).map(\.kind) == [.seatDown], "an unexpected stop is announced")
+    }
 }

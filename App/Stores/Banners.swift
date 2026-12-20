@@ -23,13 +23,14 @@ final class Banners: NSObject, UNUserNotificationCenterDelegate {
     func check() async {
         guard let store else { return }
         let settings = store.settings
+        let stopped = store.stoppedRigs
         var current: [Notice] = []
         if let rig = store.rig {
             let real = rig.needsYou.filter { if case .qitem(let row) = $0 { !rig.isMadeUp(row.id) } else { true } }
-            current += notices(entries: real, rig: rig.rigName, me: store.me)
+            current += notices(entries: real, rig: rig.rigName, me: store.me, stopped: stopped)
         }
         if settings.bannerScope == .allRigs {
-            current += store.elsewhere.compactMap { notice(for: $0, me: store.me) }
+            current += store.elsewhere.compactMap { notice(for: $0, me: store.me, stopped: stopped) }
             current += attentionNotices(
                 Dictionary(store.attentionElsewhere.map { ($0.rig, $0.count) }, uniquingKeysWith: +))
         }

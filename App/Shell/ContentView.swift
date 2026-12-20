@@ -179,7 +179,7 @@ struct ContentView: View {
         ToolbarItem(placement: .primaryAction) {
             // Re-identified when the badge comes or goes: the toolbar keeps an item's first width, which cut
             // the button short once a count appeared.
-            let badged = store.waitingEverywhere.urgent + store.waitingEverywhere.fyis > 0
+            let badged = !store.waitingEverywhere.isEmpty
             NeedsYouButton(requests: needsYouRequests).id(badged)
         }
         .keptVisible()
@@ -487,12 +487,13 @@ struct RigRow: View {
                         .monospacedDigit()
                 }
                 Spacer()
-                // Coral for what waits on an answer, as on the toolbar's Needs you; grey when only FYIs wait.
+                // Coral for what waits on an answer, as on the toolbar's Needs you; grey when only FYIs wait or
+                // the rig is stopped.
                 let selected = store.selectedRigID == rig.id
                 if waiting.urgent > 0 {
                     CountBadge(count: waiting.urgent, onSelection: selected)
-                } else if waiting.fyis > 0 {
-                    CountBadge(count: waiting.fyis, quiet: true, onSelection: selected)
+                } else if waiting.quiet > 0 {
+                    CountBadge(count: waiting.quiet, quiet: true, onSelection: selected)
                 }
             }
         } icon: {

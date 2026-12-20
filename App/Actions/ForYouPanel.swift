@@ -13,6 +13,7 @@ struct ForYouPanel: View {
     var pills = false
     @Environment(RigStore.self) private var rig
     @Environment(ActionStore.self) private var actions
+    @Environment(AppStore.self) private var app
     @State private var note = ""
     @State private var replying = false
     /// Approve and Send answers hold ⌘↩ only while a control here has focus, like CommitButton (#65). The reply
@@ -50,15 +51,33 @@ struct ForYouPanel: View {
         return kind == .decision ? "\(asker) asks you to decide" : "\(asker) sent you an update"
     }
 
+    /// What answering does while the asker's rig is stopped. A send to a stopped seat fails and leaves the row open,
+    /// so with Tell on the line says that first.
+    private func stoppedNote(_ stopped: String) -> String {
+        if !item.asksHuman, canTell, draft.tell {
+            return "\(stopped) is stopped, so Tell can't reach \(asker). Start the rig first, or turn off Tell to only "
+                + "record your answer on the row."
+        }
+        return "\(stopped) is stopped. Your answer is recorded on the row, for \(asker) to read once the rig starts."
+    }
+
     var body: some View {
+        let stopped = kind == .decision ? app.stoppedRig(of: item) : nil
+        let tint = kind == .decision && stopped == nil ? Color.attention : .secondary
         VStack(alignment: .leading, spacing: 10) {
             Label {
                 Text(title)
             } icon: {
                 Image(systemName: kind == .decision ? "person.fill.questionmark" : "envelope")
-                    .foregroundStyle(kind == .decision ? Color.attention : .secondary)
+                    .foregroundStyle(tint)
             }
             .font(.callout.weight(.semibold))
+            if let stopped {
+                Text(stoppedNote(stopped))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             RowEvidence(item: item)
             switch kind {
             case .decision where item.asksHuman: questions
@@ -74,7 +93,7 @@ struct ForYouPanel: View {
             }
         }
         .padding(12)
-        .background((kind == .decision ? Color.attention : .secondary).opacity(0.06), in: .rect(cornerRadius: 10))
+        .background(tint.opacity(0.06), in: .rect(cornerRadius: 10))
     }
 
     private var decision: some View {

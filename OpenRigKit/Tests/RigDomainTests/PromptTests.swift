@@ -76,4 +76,74 @@ import Testing
         #expect(entries.count == 1)
         if case .prompt(_, let linked) = entries[0] { #expect(linked?.id == "q-held") }
     }
+
+    // MARK: Stopped rigs
+
+    let me = "sam@external"
+
+    @Test func aStoppedRigsItemsLeaveTheUrgentCount() {
+        var fyi = item("fyi", .pending, from: "lead@off", to: me)
+        fyi.humanIntent = "update"
+        let entries: [NeedsYouEntry] = [
+            .seat(Seat(id: "s1", logicalId: "dev.one", sessionName: "dev@off", status: .detached), .lost),
+            .qitem(item("decision", .pending, from: "lead@off", to: me)),
+            .qitem(item("held", .blocked, from: "lead@off", to: "dev@off", blockedOn: "external:pr")),
+            .qitem(fyi),
+        ]
+        let stopped = waiting(entries, me: me, rig: "off", stopped: ["off"])
+        #expect(stopped.urgent == 0)
+        #expect(stopped.inStoppedRigs == 3)
+        #expect(stopped.quiet == 4, "everything that waited, FYIs included")
+        #expect(!stopped.isEmpty)
+        #expect(stopped.summary == "2 decisions · 1 prompt · 1 FYI · rig stopped")
+        #expect(stopped.menuBarLabel(appName: "OpenRig") == "OpenRig")
+
+        let running = waiting(entries, me: me, rig: "off", stopped: ["another"])
+        #expect(running == waiting(entries, me: me, rig: "off"), "a running rig counts as before")
+        #expect(running == Waiting(decisions: 2, prompts: 1, fyis: 1))
+        #expect(running.summary == "2 decisions · 1 prompt · 1 FYI")
+        #expect(running.menuBarLabel(appName: "OpenRig") == "OpenRig, 3 need you")
+    }
+
+    @Test func aRunningRigStaysUrgentBesideAStoppedOne() {
+        let rows = [
+            item("a", .pending, from: "lead@off", to: me), item("b", .pending, from: "dev@off", to: me),
+            item("c", .pending, from: "lead@on", to: me),
+        ]
+        let total = ["off", "on"].map {
+            waiting(inRig: $0, rowsForMe: rows, me: me, selected: nil, attention: 1, stopped: ["off"])
+        }.reduce(Waiting(), +)
+        #expect(total.urgent == 2, "the running rig's decision and its seat needing attention")
+        #expect(total.inStoppedRigs == 3)
+        #expect(total.quiet == 3)
+        #expect(total.summary == "1 decision · 1 prompt · 3 in a stopped rig")
+        #expect(total.menuBarLabel(appName: "OpenRig") == "OpenRig, 2 need you")
+    }
+
+    /// Selecting a rig lists rows sent to the person at that rig's address, whoever sent them. What counts is
+    /// whether the seat waiting for the answer is in a stopped rig.
+    @Test func theAskersRigDecidesNotTheOneListingTheRow() {
+        let fromRunning = item("live", .pending, from: "lead@on", to: "sam@off")
+        let fromStopped = item("idle", .pending, from: "lead@off", to: "sam@on")
+        #expect(!asksFromStoppedRig(fromRunning, me: me, stopped: ["off"]))
+        #expect(asksFromStoppedRig(fromStopped, me: me, stopped: ["off"]))
+        #expect(waiting([.qitem(fromRunning)], me: me, rig: "off", stopped: ["off"]).urgent == 1)
+        #expect(waiting([.qitem(fromStopped)], me: me, rig: "on", stopped: ["off"]).urgent == 0)
+        // A held row waits in its owner's rig.
+        let held = item("held", .blocked, from: "lead@on", to: "dev@off", blockedOn: "external:pr")
+        #expect(asksFromStoppedRig(held, me: me, stopped: ["off"]))
+        #expect(!asksFromStoppedRig(held, me: me, stopped: ["on"]))
+    }
+
+    @Test func stoppedRigNamesAreThoseWithNoSeatRunning() {
+        func rig(_ name: String, _ status: RigStatus, running: Int) -> RigSummary {
+            RigSummary(id: "\(name)-\(running)", name: name, status: status, nodeCount: 3, runningCount: running)
+        }
+        let rigs = [
+            rig("on", .running, running: 3), rig("partly", .partial, running: 1), rig("off", .stopped, running: 0),
+            // Sessions name a rig, not its id, so a running rig wins over a stopped one of the same name.
+            rig("twice", .stopped, running: 0), rig("twice", .running, running: 3),
+        ]
+        #expect(stoppedRigNames(rigs) == ["off"])
+    }
 }

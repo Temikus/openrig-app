@@ -308,8 +308,9 @@ struct NeedsYouRow: View {
                 } label: {
                     HStack(spacing: 6) {
                         let kind = forYou(item, me: rig.me)
+                        let stopped = app.stoppedRig(of: item) != nil
                         Image(systemName: kind == .update ? "envelope" : "person.fill.questionmark")
-                            .foregroundStyle(kind == .update ? Color.secondary : Color.attention)
+                            .foregroundStyle(kind == .update || stopped ? Color.secondary : Color.attention)
                         Text(shortQItemID(item.id)).font(.caption.monospaced())
                         if kind != nil {
                             Text(rig.displayName(session: item.source)).fontWeight(.semibold)
@@ -317,9 +318,12 @@ struct NeedsYouRow: View {
                         Text(item.summary).lineLimit(2)
                         Spacer()
                         switch kind {
+                        case .decision? where stopped: Text("Rig stopped").foregroundStyle(.secondary)
                         case .decision?: Text("Asks you").foregroundStyle(Color.attention)
                         case .update?: Text("FYI").foregroundStyle(.secondary)
-                        case nil: Text(rig.displayName(session: item.destination)).foregroundStyle(.secondary)
+                        case nil:
+                            Text(rig.displayName(session: item.destination) + (stopped ? " · rig stopped" : ""))
+                                .foregroundStyle(.secondary)
                         }
                     }
                     .font(.callout)
@@ -350,7 +354,7 @@ struct NeedsYouRow: View {
     private var tint: Color {
         switch entry {
         case .seat: .orange
-        case .qitem(let item) where forYou(item, me: rig.me) == .update: .secondary
+        case .qitem(let item) where forYou(item, me: rig.me) == .update || app.stoppedRig(of: item) != nil: .secondary
         default: .attention
         }
     }
@@ -378,12 +382,12 @@ struct NeedsYouButton: View {
     var body: some View {
         let entries = app.rig?.needsYou ?? []
         let elsewhere = app.elsewhere
-        // FYIs are listed but don't make the button urgent: the red count is what waits on an answer. The same sum as
-        // the sidebar's rig badges, other rigs' prompts included.
+        // FYIs and a stopped rig's rows are listed but don't make the button urgent: the red count is what waits on an
+        // answer. The same sum as the sidebar's rig badges, other rigs' prompts included.
         let total = app.waitingEverywhere
         let urgent = total.urgent
-        let fyi = total.fyis
-        let any = urgent + fyi > 0
+        let any = !total.isEmpty
+        let stopped = total.inStoppedRigs > 0 ? "\(total.inStoppedRigs) in stopped rigs" : nil
         Button {
             open.toggle()
         } label: {
@@ -391,13 +395,21 @@ struct NeedsYouButton: View {
                 bell(urgent: urgent, any: any)
                 if urgent > 0 {
                     CountBadge(count: urgent)
-                } else if fyi > 0 {
-                    CountBadge(count: fyi, quiet: true)
+                } else if any {
+                    CountBadge(count: total.quiet, quiet: true)
                 }
             }
         }
-        .accessibilityLabel(any ? "Needs you, \(urgent) waiting, \(fyi) FYI" : "Needs you")
-        .help(any ? "\(urgent) waiting on you · \(fyi) FYI (⌘J)" : "Nothing needs you (⌘J)")
+        .accessibilityLabel(
+            any
+                ? ["Needs you", "\(urgent) waiting", stopped, "\(total.fyis) FYI"].compactMap(\.self)
+                    .joined(separator: ", ") : "Needs you"
+        )
+        .help(
+            any
+                ? ["\(urgent) waiting on you", stopped, "\(total.fyis) FYI"].compactMap(\.self)
+                    .joined(separator: " · ") + " (⌘J)" : "Nothing needs you (⌘J)"
+        )
         .onChange(of: requests) { open = true }
         #if DEBUG
             // OPENRIG_DEBUG_NEEDS_YOU=1 opens the list once launch has settled, for screenshots without a click;
@@ -438,7 +450,7 @@ struct NeedsYouButton: View {
 /// A count in a coral capsule, as on the design's Needs you button.
 struct CountBadge: View {
     let count: Int
-    /// Grey: only FYIs are waiting.
+    /// Grey: only FYIs, or a stopped rig's items, are waiting.
     var quiet = false
     /// On a selected (accent) row: a white ring keeps the capsule apart from the blue.
     var onSelection = false
@@ -473,6 +485,7 @@ struct NeedsYouList: View {
     /// Called after the footer opens the Needs You window. The menu bar's `opened` also raises the main window.
     var queueOpened: (() -> Void)?
     @Environment(\.openWindow) private var openWindow
+    @Environment(AppStore.self) private var app
 
     var body: some View {
         VStack(spacing: 0) {
@@ -506,10 +519,13 @@ struct NeedsYouList: View {
                         let rigs = (elsewhere.compactMap { rigName(ofSession: $0.source) } + attention.map(\.rig))
                             .reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
                         ForEach(Array(rigs.enumerated()), id: \.element) { index, rig in
-                            Label(rig, systemImage: "circle.hexagongrid")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.top, entries.isEmpty && index == 0 ? 0 : 6)
+                            Label(
+                                app.stoppedRigs.contains(rig) ? "\(rig) · stopped" : rig,
+                                systemImage: "circle.hexagongrid"
+                            )
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.top, entries.isEmpty && index == 0 ? 0 : 6)
                             if let seats = attention.first(where: { $0.rig == rig })?.count {
                                 AttentionElsewhereRow(rig: rig, seats: seats, opened: opened)
                             }
@@ -535,21 +551,23 @@ struct AttentionElsewhereRow: View {
     @Environment(AppStore.self) private var app
 
     var body: some View {
+        let stopped = app.stoppedRigs.contains(rig)
+        let tint = stopped ? Color.secondary : .attention
         Button {
             app.open(rigNamed: rig)
             opened()
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(Color.attention)
+                Image(systemName: "exclamationmark.circle.fill").foregroundStyle(tint)
                 Text(seats == 1 ? "1 seat needs you" : "\(seats) seats need you").fontWeight(.semibold)
-                Text("permission prompt or stopped").foregroundStyle(.secondary)
+                Text(stopped ? "rig stopped" : "permission prompt or stopped").foregroundStyle(.secondary)
                 Spacer()
                 Image(systemName: "arrow.up.forward").font(.caption).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
             .font(.callout)
             .padding(10)
-            .background(Color.attention.opacity(0.06), in: .rect(cornerRadius: 10))
+            .background(tint.opacity(0.06), in: .rect(cornerRadius: 10))
             .contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
@@ -565,25 +583,27 @@ struct ElsewhereRow: View {
 
     var body: some View {
         let fyi = forYou(item, me: app.me) == .update
+        let stopped = app.stoppedRig(of: item) != nil
+        let tint = fyi || stopped ? Color.secondary : .attention
         Button {
             app.open(item)
             opened()
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: fyi ? "envelope" : "person.fill.questionmark")
-                    .foregroundStyle(fyi ? Color.secondary : Color.attention)
+                    .foregroundStyle(tint)
                 Text(shortQItemID(item.id)).font(.caption.monospaced())
                 Text(item.source.split(separator: "@").first.map(String.init) ?? item.source).fontWeight(.semibold)
                 Text(item.summary).lineLimit(2)
                 Spacer()
-                Text(fyi ? "FYI" : "Asks you").foregroundStyle(fyi ? Color.secondary : Color.attention)
+                Text(fyi ? "FYI" : stopped ? "Rig stopped" : "Asks you").foregroundStyle(tint)
                 // Opens elsewhere, unlike this rig's rows, which answer in place.
                 Image(systemName: "arrow.up.forward").font(.caption).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
             .font(.callout)
             .padding(10)
-            .background((fyi ? Color.secondary : Color.attention).opacity(0.06), in: .rect(cornerRadius: 10))
+            .background(tint.opacity(0.06), in: .rect(cornerRadius: 10))
             .contentShape(.rect(cornerRadius: 10))
         }
         .buttonStyle(.plain)
