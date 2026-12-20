@@ -879,7 +879,7 @@ struct StatusBanners: View {
             if case .running(let health) = store.daemon, case .untested(let version) = health.compatibility {
                 banner(tint: .orange, symbol: "exclamationmark.triangle") {
                     Text(
-                        "Daemon \(version) is untested. This app was built against rig \(DaemonHealth.testedMinor.major).\(DaemonHealth.testedMinor.minor).x; some views may be wrong."
+                        "Daemon \(version) is untested. This app was tested with rig \(DaemonHealth.testedRange); some views may be wrong."
                     )
                     Spacer()
                 }

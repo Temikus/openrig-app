@@ -13,6 +13,9 @@ import Testing
         #expect(health.eventLoopHealthy == true)
         #expect(health.isHealthy)
         #expect(health.bind == .init(mode: "default", hosts: ["127.0.0.1"], tailscaleDetected: false))
+        #expect(health.studioState == "ready")
+        #expect(health.isStudioReady)
+        #expect(health.compatibility == .tested)
     }
 
     @Test func rigList() throws {

@@ -592,7 +592,7 @@ final class AppStore {
     }
 
     /// Why Studio wasn't ready when Start Daemon finished. The action's own status line goes once the daemon
-    /// answers, well before the CLI stops waiting for Studio, so a banner shows this.
+    /// answers, well before the CLI stops waiting for Studio, so a banner shows this until Studio is ready.
     private(set) var studioNotice: String?
 
     func dismissStudioNotice() { studioNotice = nil }
@@ -605,13 +605,15 @@ final class AppStore {
                 of: .startDaemon, key: "daemon", success: "Daemon started", allowOffline: true)
         else { return }
         await refreshNow()
-        switch DaemonStart(result).confirmed(daemonUp: isUp) {
+        let studioReady = if case .running(let health) = daemon { health.isStudioReady } else { false }
+        switch DaemonStart(result).confirmed(daemonUp: isUp, studioReady: studioReady) {
         case .studioNotReady(let message):
             studioNotice = message
             actions.succeed(message, key: "daemon")
         case .stoppedAnswering:
             actions.fail("The daemon started, then stopped answering.\nRun: rig daemon logs", key: "daemon")
-        case .started, .failed: break
+        case .started: actions.succeed("Daemon started", key: "daemon")
+        case .failed: break
         }
     }
 
@@ -674,6 +676,7 @@ final class AppStore {
             daemon = .running(health)
             actions.health = health
             actions.offline = false
+            if health.isStudioReady { studioNotice = nil }
         } catch {
             actions.offline = true
             if case .unreachable = daemon { return }

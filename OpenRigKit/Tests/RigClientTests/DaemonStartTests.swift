@@ -97,14 +97,21 @@
             let stderr =
                 "Core is running, but Studio readiness could not be confirmed. See the daemon log for its result; Core remains available."
             let start = read(1, stderr: stderr)
-            #expect(start.confirmed(daemonUp: false) == .stoppedAnswering)
-            #expect(start.confirmed(daemonUp: true) == start)
+            #expect(start.confirmed(daemonUp: false, studioReady: false) == .stoppedAnswering)
+            #expect(start.confirmed(daemonUp: true, studioReady: false) == start)
+        }
+
+        @Test func aStudioReadyByTheHealthReadIsAPlainStart() {
+            let stderr =
+                "Core is running, but Studio is still starting. See the daemon log for its result; Core remains available."
+            #expect(read(1, stderr: stderr).confirmed(daemonUp: true, studioReady: true) == .started)
         }
 
         @Test func theHealthReadChangesNoOtherOutcome() {
             for start in [DaemonStart.started, .failed] {
-                #expect(start.confirmed(daemonUp: false) == start)
-                #expect(start.confirmed(daemonUp: true) == start)
+                #expect(start.confirmed(daemonUp: false, studioReady: false) == start)
+                #expect(start.confirmed(daemonUp: true, studioReady: false) == start)
+                #expect(start.confirmed(daemonUp: true, studioReady: true) == start)
             }
         }
 

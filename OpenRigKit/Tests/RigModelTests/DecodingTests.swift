@@ -13,12 +13,22 @@ func fixture<T: Decodable>(_ name: String, as type: T.Type = T.self) throws -> T
         let health: DaemonHealth = try fixture("healthz")
         #expect(health.semver == "0.7.11")
         #expect(health.isHealthy)
+        #expect(health.studioState == nil, "0.7 has no Studio")
+        #expect(!health.isStudioReady)
     }
 
     @Test func unhealthyEventLoopIsNotHealthy() throws {
         let json = #"{"status":"ok","eventLoop":{"healthy":false}}"#
         let health = try JSONDecoder().decode(DaemonHealth.self, from: Data(json.utf8))
         #expect(!health.isHealthy)
+    }
+
+    @Test(arguments: [#"{"state":"starting"}"#, #"{"state":"failed"}"#, #"{"state":1}"#, "{}", "null", #""ready""#])
+    func studioIsReadyOnlyWhenTheDaemonSaysSo(studio: String) throws {
+        let json = #"{"status":"ok","semver":"0.8.0","studio":\#(studio)}"#
+        let health = try JSONDecoder().decode(DaemonHealth.self, from: Data(json.utf8))
+        #expect(!health.isStudioReady)
+        #expect(health.semver == "0.8.0")
     }
 }
 
@@ -136,12 +146,12 @@ func fixture<T: Decodable>(_ name: String, as type: T.Type = T.self) throws -> T
 }
 
 @Suite struct VersionGateTests {
-    @Test(arguments: ["0.7.28", "0.7.28-beta.1", "0.7.31", "0.7.99-beta.1"])
+    @Test(arguments: ["0.7.28", "0.7.28-beta.1", "0.7.31", "0.7.99-beta.1", "0.8.0-beta.1", "0.8.0", "0.8.3"])
     func tested(semver: String) {
         #expect(DaemonHealth(status: "ok", semver: semver).compatibility == .tested)
     }
 
-    @Test(arguments: ["0.8.0", "1.0.0"])
+    @Test(arguments: ["0.9.0", "1.0.0"])
     func untested(semver: String) {
         #expect(DaemonHealth(status: "ok", semver: semver).compatibility == .untested(semver))
     }
@@ -149,6 +159,10 @@ func fixture<T: Decodable>(_ name: String, as type: T.Type = T.self) throws -> T
     @Test(arguments: ["0.7.27", "0.7.9", "0.7.0", "0.6.99"])
     func tooOld(semver: String) {
         #expect(DaemonHealth(status: "ok", semver: semver).compatibility == .tooOld(semver))
+    }
+
+    @Test func theTestedRangeAsTheAppNamesIt() {
+        #expect(DaemonHealth.testedRange == "0.7.28 to 0.8.x")
     }
 
     @Test func missingOrGarbledVersionIsUnknown() {

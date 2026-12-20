@@ -40,10 +40,11 @@ import Foundation
         }
 
         /// The outcome once health has been read again. The CLI prints the Studio line for a daemon that died during
-        /// the wait too, so only that read tells them apart.
-        public func confirmed(daemonUp: Bool) -> DaemonStart {
-            if case .studioNotReady = self, !daemonUp { return .stoppedAnswering }
-            return self
+        /// the wait too, so only that read tells them apart. Studio can also get ready just after the CLI gives up.
+        public func confirmed(daemonUp: Bool, studioReady: Bool) -> DaemonStart {
+            guard case .studioNotReady = self else { return self }
+            if !daemonUp { return .stoppedAnswering }
+            return studioReady ? .started : self
         }
     }
 #endif
