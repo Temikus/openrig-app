@@ -316,15 +316,17 @@ struct QItemCard: View {
     let now: Date
     @Environment(RigStore.self) private var rig
     @Environment(SelectionStore.self) private var selection
+    @Environment(AppStore.self) private var app
     @Environment(\.appearsActive) private var appearsActive
 
     private var status: WorkStatus { workStatus(item, me: rig.me) }
     private var forYou: ForYou? { RigDomain.forYou(item, me: rig.me) }
     private var isSelected: Bool { selection.qitemID == item.id }
+    private var needsYou: Bool { status.needsYou || forYou == .decision }
     private var border: Color {
         // Grey in an inactive window, as list selection is.
         if isSelected { return appearsActive ? .accentColor : .secondary }
-        return status.needsYou || forYou == .decision ? Color.attention : Color(nsColor: .separatorColor)
+        return needsYou ? app.needsYouColor : Color(nsColor: .separatorColor)
     }
 
     var body: some View {
@@ -373,7 +375,7 @@ struct QItemCard: View {
             }
         }
         .buttonStyle(.plain)
-        .help(item.id)
+        .help(needsYou && app.selectedRigStopped ? "\(item.id)\nThis rig is stopped." : item.id)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -386,7 +388,7 @@ struct QItemCard: View {
                 systemImage: "person.fill.questionmark"
             )
             .font(.caption)
-            .foregroundStyle(Color.attention)
+            .foregroundStyle(app.needsYouColor)
             .lineLimit(1)
         case .blocked(on: .qitem(let id)):
             Button("on \(shortQItemID(id))", systemImage: "link") { selection.select(qitem: id) }
@@ -418,7 +420,6 @@ struct QItemCard: View {
     }
 }
 
-/// State as a word with a colour. Amber is work in flight, red needs you.
 /// When a row finished: the time today, the date and time before that.
 func closedAt(_ date: Date) -> String {
     Calendar.current.isDateInToday(date)
@@ -426,6 +427,15 @@ func closedAt(_ date: Date) -> String {
         : date.formatted(date: .abbreviated, time: .shortened)
 }
 
+extension AppStore {
+    var selectedRigStopped: Bool { selectedRig.map(isStopped) ?? false }
+
+    /// "Needs you" in the selected rig's own views: grey while it is stopped, as no seat can act on an answer.
+    /// Wherever this turns grey, say "rig stopped" in words too.
+    var needsYouColor: Color { selectedRigStopped ? .secondary : .attention }
+}
+
+/// State as a word with a colour. Green is work in flight; coral needs you, or grey while the rig is stopped.
 struct StatusTag: View {
     let status: WorkStatus
     var overdue = false
@@ -433,6 +443,7 @@ struct StatusTag: View {
     var forYou: ForYou?
     /// A finished row's outcome, from the row (its resolution tells an approval from a plain close).
     var outcome: Outcome?
+    @Environment(AppStore.self) private var app
 
     var body: some View {
         HStack(spacing: 6) {
@@ -448,12 +459,15 @@ struct StatusTag: View {
                     .background(endedColor(ended).opacity(0.14), in: .capsule)
             } else {
                 Text(label).foregroundStyle(color)
+                    .accessibilityLabel(needsYou && app.selectedRigStopped ? "\(label), rig stopped" : label)
             }
         }
         .font(.caption.weight(.semibold))
     }
 
     private var ended: Outcome? { outcome }
+    /// As `label` and `color` read it: `forYou` wins over the status.
+    private var needsYou: Bool { forYou.map { $0 == .decision } ?? status.needsYou }
 
     private func endedColor(_ o: Outcome) -> Color {
         switch o {
@@ -482,10 +496,10 @@ struct StatusTag: View {
     }
 
     private var color: Color {
-        if let forYou { return forYou == .decision ? Color.attention : .secondary }
+        if needsYou { return app.needsYouColor }
+        if forYou != nil { return .secondary }
         return switch status {
         case .inProgress: .approved
-        case .blocked(on: .outside): .attention
         case .closed, .handedOff: .secondary
         default: .primary
         }

@@ -48,6 +48,14 @@ struct WireStyle {
         return style
     }
 
+    /// A stopped rig's needs-you wires in grey. Their width, dash and "· blocked" label still tell them apart.
+    func quieted(_ kind: WireKind, _ rigStopped: Bool) -> WireStyle {
+        guard rigStopped, kind == .needsYou else { return self }
+        var style = self
+        style.color = .secondary
+        return style
+    }
+
     #if DEBUG
         /// OPENRIG_DEBUG_DIFFERENTIATE=1 acts as if Differentiate Without Color were on.
         static let debugDifferentiate = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_DIFFERENTIATE"] == "1"
@@ -69,6 +77,7 @@ struct WireLayer: View {
     var arrowheads: Set<String> = []
     /// Every wire at `WireStyle.legible`, for New Rig's preview.
     var legible = false
+    var rigStopped = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -84,6 +93,7 @@ struct WireLayer: View {
                 for kind in order {
                     for wire in routes.wires where wire.kind == kind {
                         let style = style(wire)
+                        let covers = rigStopped && kind == .needsYou
                         let arrow = arrowheads.contains(wire.id) ? arrowhead(wire.points) : nil
                         // Stops at the arrow's base, so the line's round cap doesn't blunt the tip.
                         let path = Path(roundedPath(arrow?.line ?? wire.points, sharp: sharp))
@@ -95,6 +105,11 @@ struct WireLayer: View {
                         }
                         // Under the sheen the wire steps back so the band stands out; not with Increase Contrast.
                         let dims = !shining.isEmpty && wire.kind == .inFlight && contrast != .increased
+                        // Grey is translucent: cover what's underneath first, or overlapping wires add up to white.
+                        if covers {
+                            context.stroke(
+                                path, with: .color(Color(nsColor: .windowBackgroundColor)), style: style.strokeStyle)
+                        }
                         context.stroke(
                             path, with: .color(dims ? style.color.opacity(0.6) : style.color),
                             style: style.strokeStyle)
@@ -133,7 +148,7 @@ struct WireLayer: View {
             ? .legible(wire.kind)
             : contrast == .increased || focus.contains(wire.source) || focus.contains(wire.target)
                 ? .focused(wire.kind) : .of(wire.kind)
-        return style.differentiated(wire.kind, differentiate)
+        return style.differentiated(wire.kind, differentiate).quieted(wire.kind, rigStopped)
     }
 
     /// A triangle with its tip on the wire's end, pointing along its last segment, and the wire up to its base.
@@ -399,7 +414,10 @@ struct WireChip: View {
     /// Replaces the default "q-0412" text, e.g. "next: review".
     var label: String?
     let isSelected: Bool
+    let rigStopped: Bool
     let select: () -> Void
+
+    private var quiet: Bool { rigStopped && kind == .needsYou }
 
     static func text(item: QItem, kind: WireKind, label: String?) -> String {
         label ?? (kind == .needsYou ? "\(shortQItemID(item.id)) · blocked" : shortQItemID(item.id))
@@ -424,15 +442,17 @@ struct WireChip: View {
         let text = Self.text(item: item, kind: kind, label: label)
         let size = Self.size(of: text)
         let cut = Self.naturalSize(of: text).width > size.width
+        let summary = quiet ? "\(item.summary)\nThis rig is stopped." : item.summary
         Button(action: select) {
             Text(text)
                 .font(.caption2.monospaced().weight(.semibold))
-                .foregroundStyle(.black)
+                .foregroundStyle(quiet ? .white : .black)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.horizontal, 6)
                 .frame(width: size.width, height: size.height)
-                .background(WireStyle.of(kind).color, in: .rect(cornerRadius: 4))
+                // Opaque: `.secondary` would let the wire show through behind the text.
+                .background(quiet ? Color.quietFill : WireStyle.of(kind).color, in: .rect(cornerRadius: 4))
                 .overlay {
                     if isSelected {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary, lineWidth: 2).padding(-3)
@@ -440,8 +460,8 @@ struct WireChip: View {
                 }
         }
         .buttonStyle(.plain)
-        .help(cut ? "\(text)\n\(item.summary)" : item.summary)
-        .accessibilityLabel("\(text), \(item.summary)")
+        .help(cut ? "\(text)\n\(summary)" : summary)
+        .accessibilityLabel(quiet ? "\(text), rig stopped, \(item.summary)" : "\(text), \(item.summary)")
     }
 }
 

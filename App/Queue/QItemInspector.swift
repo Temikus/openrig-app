@@ -6,6 +6,7 @@ struct QItemInspector: View {
     let item: QItem
     @Environment(RigStore.self) private var rig
     @Environment(SelectionStore.self) private var selection
+    @Environment(AppStore.self) private var app
     /// Who finished a closed row, from its transitions: the row itself doesn't say.
     @State private var closedBy: String?
     /// Found off the main thread after the inspector shows; the view is rebuilt per row, so none carry over.
@@ -91,9 +92,9 @@ struct QItemInspector: View {
                             case .outside(let ref):
                                 // A person or event, not a row: shortQItemID would turn "artem@external" into "q-rnal".
                                 Text(Human.isYou(ref, me: rig.me) ? "You" : ref)
-                                    .foregroundStyle(Color.attention)
+                                    .foregroundStyle(app.selectedRigStopped ? Color.primary : .attention)
                                     .textSelection(.enabled)
-                                    .help(ref)
+                                    .help(app.selectedRigStopped ? "\(ref)\nThis rig is stopped." : ref)
                             }
                         }
                     }
