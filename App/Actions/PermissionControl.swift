@@ -318,7 +318,9 @@ struct NeedsYouRow: View {
                         Text(item.summary).lineLimit(2)
                         Spacer()
                         switch kind {
-                        case .decision? where stopped: Text("Rig stopped").foregroundStyle(.secondary)
+                        case .decision? where stopped:
+                            Text("Rig stopped").foregroundStyle(.secondary)
+                                .accessibilityLabel("Asks you, rig stopped")
                         case .decision?: Text("Asks you").foregroundStyle(Color.attention)
                         case .update?: Text("FYI").foregroundStyle(.secondary)
                         case nil:
@@ -596,7 +598,11 @@ struct ElsewhereRow: View {
                 Text(item.source.split(separator: "@").first.map(String.init) ?? item.source).fontWeight(.semibold)
                 Text(item.summary).lineLimit(2)
                 Spacer()
-                Text(fyi ? "FYI" : stopped ? "Rig stopped" : "Asks you").foregroundStyle(tint)
+                if stopped && !fyi {
+                    Text("Rig stopped").foregroundStyle(tint).accessibilityLabel("Asks you, rig stopped")
+                } else {
+                    Text(fyi ? "FYI" : "Asks you").foregroundStyle(tint)
+                }
                 // Opens elsewhere, unlike this rig's rows, which answer in place.
                 Image(systemName: "arrow.up.forward").font(.caption).foregroundStyle(.secondary)
                     .accessibilityHidden(true)

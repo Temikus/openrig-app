@@ -156,7 +156,14 @@ public struct Waiting: Equatable, Sendable {
 /// Whether the seat waiting on the person's answer is in one of the `stopped` rigs. Not `countedUnder`: a row to
 /// `<person>@<rig>` counts in that rig's sidebar while selected, but a running rig's seat may have sent it.
 public func asksFromStoppedRig(_ item: QItem, me: String, stopped: Set<String>) -> Bool {
-    rigName(ofSession: askedBy(item, me: me)).map(stopped.contains) ?? false
+    stoppedRig(of: item, me: me, stopped: stopped) != nil
+}
+
+/// That rig's name; nil when it is running. The sender of any row to the person waits, even one `askedBy` doesn't
+/// know as theirs (a parked question); else a held row's owner.
+public func stoppedRig(of item: QItem, me: String, stopped: Set<String>) -> String? {
+    let waits = Human.isYou(item.destination, me: me) ? item.source : item.destination
+    return rigName(ofSession: waits).flatMap { stopped.contains($0) ? $0 : nil }
 }
 
 /// The selected rig, from its Needs-you list: prompts and down seats are prompts, FYI rows are FYIs, the rest decisions.

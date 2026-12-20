@@ -22,7 +22,7 @@ struct NeedsYouWindow: View {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 List(rows, selection: $selected) { item in
                     // The date is an input, so the list redraws each row as it ticks.
-                    AskRow(item: item, me: app.me, now: context.date, rigStopped: app.stoppedRig(of: item) != nil)
+                    AskRow(item: item, me: app.me, now: context.date, stoppedRig: app.stoppedRig(of: item))
                 }
             }
             .overlay {
@@ -59,36 +59,48 @@ private struct AskRow: View {
     let item: QItem
     let me: String
     let now: Date
-    /// The asker's rig has no seat running: grey, and the subtitle says why.
-    let rigStopped: Bool
+    /// The rig waiting for the answer, when no seat of it runs: grey, and the subtitle says why.
+    let stoppedRig: String?
 
     var body: some View {
         let asker = askedBy(item, me: me)
         Label {
             VStack(alignment: .leading, spacing: 2) {
                 Text(summary(item)).lineLimit(2)
-                HStack(spacing: 6) {
-                    Text(subtitle(asker: asker)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    // Nothing to click: it needs a typed reply. One option is still a choice, though not the format.
-                    if noOptions {
-                        Text("No options")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 5)
-                            .overlay(Capsule().strokeBorder(.tertiary))
-                            .help("Asked without options to pick from: answer in your own words with Reply…")
+                let line = Text(subtitle(asker: asker)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                // Two lines when one would cut the seat or the age.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        line
+                        noOptionsMark
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        line
+                        noOptionsMark
                     }
                 }
             }
         } icon: {
             Image(systemName: icon)
-                .foregroundStyle(forYou(item, me: me) == .update || rigStopped ? Color.secondary : .attention)
+                .foregroundStyle(forYou(item, me: me) == .update || stoppedRig != nil ? Color.secondary : .attention)
         }
         .padding(.vertical, 2)
         // The icon alone tells the kinds apart; VoiceOver hears the kind first.
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
             "\(kind): \(summary(item)), \(subtitle(asker: asker))" + (noOptions ? ", no options" : ""))
+    }
+
+    /// Nothing to click: it needs a typed reply. One option is still a choice, though not the format.
+    @ViewBuilder private var noOptionsMark: some View {
+        if noOptions {
+            Text("No options")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 5)
+                .overlay(Capsule().strokeBorder(.tertiary))
+                .help("Asked without options to pick from: answer in your own words with Reply…")
+        }
     }
 
     private var noOptions: Bool {
@@ -113,8 +125,10 @@ private struct AskRow: View {
 
     private func subtitle(asker: String) -> String {
         let seat = asker.split(separator: "@").first.map(String.init) ?? asker
-        let rig = rigName(ofSession: asker).map { rigStopped ? "\($0) (stopped)" : $0 }
-        var parts = [rig ?? "", seat].filter { !$0.isEmpty }
+        let rig = rigName(ofSession: asker) ?? ""
+        var parts = [rig == stoppedRig ? "\(rig) (stopped)" : rig, seat].filter { !$0.isEmpty }
+        // A parked question's `asker` is the person, not the seat that waits.
+        if let stoppedRig, stoppedRig != rig { parts.append("\(stoppedRig) stopped") }
         if let asked = item.created ?? item.updated { parts.append(relative(asked, to: now)) }
         return parts.joined(separator: " · ")
     }

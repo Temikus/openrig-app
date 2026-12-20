@@ -23,9 +23,13 @@ struct NotificationSettings: View {
                 comingLater(
                     "Offer Allow once in the banner", "Needs a check that the prompt hasn't changed since the banner.")
                 Toggle(isOn: kind(.decision)) {
-                    RowLabel("An agent asks you something", "Clicking it opens the row in the inspector.")
+                    RowLabel(
+                        "An agent asks you something",
+                        "Clicking it opens the row in the inspector. Not while its rig is stopped.")
                 }
-                Toggle("An agent replies to you", isOn: kind(.reply))
+                Toggle(isOn: kind(.reply)) {
+                    RowLabel("An agent replies to you", "Not while its rig is stopped.")
+                }
                 Toggle("A seat goes down", isOn: kind(.seatDown))
                 Toggle(isOn: kind(.daemonDown)) {
                     RowLabel("The daemon stops answering", "After 30 s, so a restart doesn't ping you.")

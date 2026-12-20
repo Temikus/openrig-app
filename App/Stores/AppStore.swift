@@ -755,7 +755,7 @@ final class AppStore {
 
     /// The stopped rig whose seat waits on the person's answer to `item`; nil when that rig is running.
     func stoppedRig(of item: QItem) -> String? {
-        asksFromStoppedRig(item, me: me, stopped: stoppedRigs) ? rigName(ofSession: askedBy(item, me: me)) : nil
+        RigDomain.stoppedRig(of: item, me: me, stopped: stoppedRigs)
     }
 
     /// Everything waiting on the person, every rig: the toolbar's Needs-you count, equal to the sidebar's sum.

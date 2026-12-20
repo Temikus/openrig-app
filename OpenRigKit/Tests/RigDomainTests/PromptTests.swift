@@ -135,6 +135,23 @@ import Testing
         #expect(!asksFromStoppedRig(held, me: me, stopped: ["on"]))
     }
 
+    /// A parked question is blocked, so `forYou` is nil for it, but its sender still waits for the answer.
+    @Test func aParkedQuestionWaitsInItsSendersRig() {
+        func parked(from: String, to: String) -> QItem {
+            var row = item("parked", .blocked, from: from, to: to, blockedOn: from)
+            row.asksHuman = true
+            return row
+        }
+        let fromStopped = parked(from: "lead@off", to: me)
+        #expect(needsYou([fromStopped], me: me).count == 1)
+        #expect(asksFromStoppedRig(fromStopped, me: me, stopped: ["off"]))
+        #expect(stoppedRig(of: fromStopped, me: me, stopped: ["off"]) == "off")
+        let fromRunning = parked(from: "lead@on", to: "sam@off")
+        #expect(!asksFromStoppedRig(fromRunning, me: me, stopped: ["off"]))
+        #expect(stoppedRig(of: fromRunning, me: me, stopped: ["off"]) == nil)
+        #expect(waiting([.qitem(fromRunning)], me: me, rig: "off", stopped: ["off"]).urgent == 1)
+    }
+
     @Test func stoppedRigNamesAreThoseWithNoSeatRunning() {
         func rig(_ name: String, _ status: RigStatus, running: Int) -> RigSummary {
             RigSummary(id: "\(name)-\(running)", name: name, status: status, nodeCount: 3, runningCount: running)
