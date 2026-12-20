@@ -89,6 +89,8 @@ struct WireLayer: View {
         let shining = reduceMotion ? [] : routes.wires.filter { $0.kind == .inFlight }
         ZStack {
             Canvas { context, _ in
+                var eraser = context
+                eraser.blendMode = .clear
                 // Spec edges first so work wires (M2) draw on top.
                 let order: [WireKind] = [.related, .observes, .delegates, .past, .next, .inFlight, .needsYou]
                 for kind in order {
@@ -108,8 +110,6 @@ struct WireLayer: View {
                         let dims = !shining.isEmpty && wire.kind == .inFlight && contrast != .increased
                         // Grey is translucent: erase the wires underneath first, or they add up to white. Undashed, so
                         // none show in the gaps. Not painted over, as that would band a pod's translucent fill.
-                        var eraser = context
-                        eraser.blendMode = .clear
                         if covers {
                             eraser.stroke(
                                 path, with: .color(.black),
@@ -130,10 +130,10 @@ struct WireLayer: View {
                 }
                 // Smaller than the port dots, in the colour of the wire that branches there.
                 for j in routes.junctions {
-                    let color = branching(at: j).map { style($0).color } ?? .secondary
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: j.x - 2.25, y: j.y - 2.25, width: 4.5, height: 4.5)),
-                        with: .color(color))
+                    let wire = branching(at: j)
+                    let dot = Path(ellipseIn: CGRect(x: j.x - 2.25, y: j.y - 2.25, width: 4.5, height: 4.5))
+                    if wire.map(isQuiet) == true { eraser.fill(dot, with: .color(.black)) }
+                    context.fill(dot, with: .color(wire.map { style($0).color } ?? .secondary))
                 }
             }
             if !shining.isEmpty {
