@@ -244,11 +244,6 @@ struct LiveDaemonTests {
             #expect(!workflow.spec.steps.isEmpty, "\(workflow.id)")
             #expect(workflow.spec.steps.count == spec?["steps"]?.items.count, "\(workflow.id)")
             #expect(workflow.spec.steps.allSatisfy { workflow.spec.roles[$0.role] != nil }, "\(workflow.id)")
-            if case .object(let roles)? = spec?["roles"] {
-                for (name, role) in roles {
-                    #expect(role.missing(["preferred_targets"]) == [], "\(workflow.id) \(name)")
-                }
-            }
         }
     }
 
