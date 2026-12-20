@@ -46,7 +46,9 @@ extension JSONValue {
     fileprivate var string: String? {
         if case .string(let text) = self { text } else { nil }
     }
-    /// Which of `keys` this object doesn't have.
+    /// Nil for null, as for a key that isn't there.
+    fileprivate var nonNull: JSONValue? { self == .null ? nil : self }
+    /// Which of `keys` this object doesn't have. Looks at its own keys only, so check each nested object too.
     fileprivate func missing(_ keys: Set<String>) -> [String] {
         guard case .object(let fields) = self else { return keys.sorted() }
         return keys.subtracting(fields.keys).sorted()
@@ -61,6 +63,9 @@ struct LiveDaemonTests {
         let health = try await client.health()
         #expect(health.isHealthy)
         #expect(health.semver?.isEmpty == false)
+        let raw = try await LiveDaemon.raw("/healthz")
+        #expect(raw["bind"]?.missing(["hosts"]) == [])
+        #expect(raw["eventLoop"]?.missing(["healthy"]) == [])
     }
 
     /// New Rig offers these as runtimes. A daemon older than the route has none, as New Rig reads it.
@@ -132,7 +137,23 @@ struct LiveDaemonTests {
             let graph = try await LiveDaemon.raw("/api/rigs/\(id)/graph")
             for node in graph["nodes"]?.items ?? [] where node["type"] == .string("rigNode") {
                 let data = try #require(node["data"])
-                #expect(data.missing(LiveDaemon.seatKeys) == [], "\(data["canonicalSessionName"]?.string ?? id)")
+                let name = data["canonicalSessionName"]?.string ?? id
+                #expect(data.missing(LiveDaemon.seatKeys) == [], "\(name)")
+                if let activity = data["agentActivity"]?.nonNull {
+                    // Only hook evidence has `stale` and `eventAt`. Requiring `evidenceSource` keeps that condition honest.
+                    let hook = activity["evidenceSource"] == .string("runtime_hook")
+                    let keys: Set<String> = ["state", "reason", "evidenceSource"]
+                    #expect(activity.missing(hook ? keys.union(["stale", "eventAt"]) : keys) == [], "\(name)")
+                }
+                if let binding = data["binding"]?.nonNull {
+                    #expect(binding.missing(["tmuxSession", "tmuxPane"]) == [], "\(name)")
+                }
+                for item in data["currentQitems"]?.items ?? [] {
+                    #expect(item.missing(["qitemId", "bodyExcerpt"]) == [], "\(name)")
+                }
+            }
+            for edge in graph["edges"]?.items ?? [] {
+                #expect(edge.missing(["source", "target", "label"]) == [], "\(id)")
             }
         }
     }
@@ -150,9 +171,16 @@ struct LiveDaemonTests {
 
     @Test func rowsCarryEveryFieldTheAppReads() async throws {
         for state in ["blocked", "pending,in-progress", DaemonHTTP.closedStates] {
-            let rows = try await LiveDaemon.raw("/api/queue/list", query: ["state": state, "limit": "50"]).items
+            let rows = try await LiveDaemon.raw("/api/queue/list", query: ["state": state, "limit": "200"]).items
             for row in rows {
-                #expect(row.missing(LiveDaemon.rowKeys) == [], "\(row["qitemId"]?.string ?? "no id")")
+                let id = row["qitemId"]?.string ?? "no id"
+                #expect(row.missing(LiveDaemon.rowKeys) == [], "\(id)")
+                for question in row["humanQuestions"]?.items ?? [] {
+                    #expect(question.missing(["id", "question", "options"]) == [], "\(id)")
+                    for option in question["options"]?.items ?? [] {
+                        #expect(option.missing(["id", "label"]) == [], "\(id)")
+                    }
+                }
             }
         }
     }
@@ -195,7 +223,10 @@ struct LiveDaemonTests {
                 }
                 // A missing block decodes as unavailable, so look at the answer itself.
                 let raw = try await LiveDaemon.raw("/api/seat/status/\(session)")
-                #expect(raw["permission_stop"]?.missing(["state", "command"]) == [], "\(session)")
+                let stop = try #require(raw["permission_stop"], "\(session)")
+                let keys: Set<String> = ["state", "command"]
+                let seen = stop["state"] != .string("unavailable")
+                #expect(stop.missing(seen ? keys.union(["observed_at", "actor"]) : keys) == [], "\(session)")
             }
         }
     }
@@ -213,18 +244,25 @@ struct LiveDaemonTests {
             #expect(!workflow.spec.steps.isEmpty, "\(workflow.id)")
             #expect(workflow.spec.steps.count == spec?["steps"]?.items.count, "\(workflow.id)")
             #expect(workflow.spec.steps.allSatisfy { workflow.spec.roles[$0.role] != nil }, "\(workflow.id)")
+            if case .object(let roles)? = spec?["roles"] {
+                for (name, role) in roles {
+                    #expect(role.missing(["preferred_targets"]) == [], "\(workflow.id) \(name)")
+                }
+            }
         }
     }
 
     @Test func participantsDecode() async throws {
         let raw = try await LiveDaemon.raw("/api/gateway/participants")
         #expect(raw.missing(["participants", "default"]) == [])
+        if let person = raw["default"]?.nonNull { #expect(person.missing(["id"]) == []) }
         let gateway = try await client.participants()
         #expect(gateway.participants.count == raw["participants"]?.items.count)
         #expect(gateway.defaultID == raw["default"]?["id"]?.string)
     }
 
     /// New Rig starts from these: it hides managed apps and reads each rig spec's text.
+    /// Needs the built-in specs: it fails when the daemon's `specs.builtins_visible` is false.
     @Test func everyRigSpecAndItsReviewDecode() async throws {
         let specs = try await client.rigSpecs()
         #expect(specs.contains { $0.isBuiltin && $0.hasServices == true }, "no managed app among the built-in rigs")
@@ -238,6 +276,7 @@ struct LiveDaemonTests {
     }
 
     /// New Rig offers these as roles, and finds OpenRig's shared resources by the built-in spec named "shared".
+    /// Needs the built-in specs: it fails when the daemon's `specs.builtins_visible` is false.
     @Test func agentSpecsDecode() async throws {
         let specs = try await client.agentSpecs()
         #expect(specs.contains { $0.isBuiltin && $0.name == "shared" })
