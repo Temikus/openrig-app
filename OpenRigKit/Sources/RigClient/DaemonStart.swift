@@ -6,7 +6,7 @@ import Foundation
         case started
         /// The daemon is up, but Studio isn't: what to tell the person.
         case studioNotReady(String)
-        /// The daemon died while the CLI waited for Studio.
+        /// The CLI said the daemon started, but it no longer answers.
         case stoppedAnswering
         case failed
 
@@ -42,7 +42,7 @@ import Foundation
         /// The outcome once health has been read again. The CLI prints the Studio line for a daemon that died during
         /// the wait too, so only that read tells them apart. Studio can also get ready just after the CLI gives up.
         public func confirmed(daemonUp: Bool, studioReady: Bool) -> DaemonStart {
-            guard case .studioNotReady = self else { return self }
+            if self == .failed { return self }
             if !daemonUp { return .stoppedAnswering }
             return studioReady ? .started : self
         }

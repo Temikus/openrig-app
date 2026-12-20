@@ -107,12 +107,16 @@
             #expect(read(1, stderr: stderr).confirmed(daemonUp: true, studioReady: true) == .started)
         }
 
+        @Test func aCleanStartWithTheDaemonGoneStoppedAnswering() {
+            #expect(DaemonStart.started.confirmed(daemonUp: false, studioReady: false) == .stoppedAnswering)
+        }
+
         @Test func theHealthReadChangesNoOtherOutcome() {
             for start in [DaemonStart.started, .failed] {
-                #expect(start.confirmed(daemonUp: false, studioReady: false) == start)
                 #expect(start.confirmed(daemonUp: true, studioReady: false) == start)
                 #expect(start.confirmed(daemonUp: true, studioReady: true) == start)
             }
+            #expect(DaemonStart.failed.confirmed(daemonUp: false, studioReady: false) == .failed)
         }
 
         @Test func aFailedPreflightIsFailed() {
