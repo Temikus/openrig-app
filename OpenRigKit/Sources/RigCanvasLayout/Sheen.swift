@@ -68,7 +68,7 @@ public struct Sheen: Sendable {
         }
     }
 
-    /// Length of an orthogonal polyline.The drawn path rounds its corners, so it is a few points shorter per bend.
+    /// Length of an orthogonal polyline. The drawn path rounds its corners, so it is a few points shorter per bend.
     public static func length(_ points: [CGPoint]) -> CGFloat {
         zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
     }

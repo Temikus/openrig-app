@@ -224,6 +224,10 @@ struct SheenBands: NSViewRepresentable {
                 return
             }
             shown = (wires, covers, sharp, color)
+            // `bands` isn't a view's own layer, so each rebuild would fade in.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
             bands.sublayers?.forEach { $0.removeFromSuperlayer() }
             bands.mask = sheen.mask(
                 for: wires.map(\.points), under: covers.map { roundedPath($0.points, sharp: sharp) }
