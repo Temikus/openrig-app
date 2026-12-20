@@ -857,6 +857,13 @@ struct StatusBanners: View {
                     Button("Retry") { Task { await store.refreshNow() } }
                 }
             }
+            if store.isUp, let notice = store.studioNotice {
+                banner(tint: .orange, symbol: "exclamationmark.triangle") {
+                    Text(notice).textSelection(.enabled)
+                    Spacer()
+                    Button("Dismiss") { store.dismissStudioNotice() }
+                }
+            }
             if case .running(let health) = store.daemon, case .tooOld(let version) = health.compatibility {
                 banner(tint: .orange, symbol: "exclamationmark.triangle") {
                     Text(

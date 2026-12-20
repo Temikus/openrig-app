@@ -591,11 +591,21 @@ final class AppStore {
         if rig?.rigID == id { rig?.op = op }
     }
 
+    /// Why Studio wasn't ready when Start Daemon finished. The action's own status line goes once the daemon
+    /// answers, well before the CLI stops waiting for Studio, so a banner shows this.
+    private(set) var studioNotice: String?
+
+    func dismissStudioNotice() { studioNotice = nil }
+
     /// `rig daemon start`, then a fresh look once it answers.
     func startDaemon() async {
-        if await actions.perform(.startDaemon, key: "daemon", success: "Daemon started", allowOffline: true) {
-            await refreshNow()
-        }
+        studioNotice = nil
+        guard
+            let result = await actions.result(
+                of: .startDaemon, key: "daemon", success: "Daemon started", allowOffline: true)
+        else { return }
+        if case .studioNotReady(let message) = DaemonStart(result) { studioNotice = message }
+        await refreshNow()
     }
 
     /// Reads everything now, skipping the refresh gates: health, the rig list, the person's rows and the selected rig.
@@ -660,6 +670,8 @@ final class AppStore {
         } catch {
             actions.offline = true
             if case .unreachable = daemon { return }
+            // It described the daemon that just went away.
+            studioNotice = nil
             if case .running = daemon { announce("Daemon stopped. Showing the last data, read-only.", urgent: true) }
             daemon = .unreachable(reason: error.userMessage, since: .now)
         }

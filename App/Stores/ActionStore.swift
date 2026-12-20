@@ -144,6 +144,11 @@ final class ActionStore {
                     status[key] = .succeeded("\(success), not confirmed")
                     return result
                 }
+            case .startDaemon:
+                if case .studioNotReady(let message) = DaemonStart(result) {
+                    status[key] = .succeeded(message)
+                    return result
+                }
             default: break
             }
             status[key] = .failed(Self.message(from: result))

@@ -1,0 +1,37 @@
+import Foundation
+
+#if os(macOS)
+    /// How a finished `rig daemon start` went.
+    public enum DaemonStart: Equatable, Sendable {
+        case started
+        /// The daemon is up, but Studio isn't: what to tell the person.
+        case studioNotReady(String)
+        case failed
+
+        /// From 0.8.0 the CLI waits up to two minutes for Studio, then exits 1 with the daemon running. It prints
+        /// the Studio line only after the daemon has started (`dist/commands/daemon.js`).
+        public init(_ result: CLIResult) {
+            if result.succeeded {
+                self = .started
+                return
+            }
+            guard let line = result.stderr.range(of: "Core is running, but Studio ") else {
+                self = .failed
+                return
+            }
+            var said = String(result.stderr[line.upperBound...])
+            if let end = said.range(of: "Core remains available.", options: .backwards) {
+                said = String(said[..<end.lowerBound])
+            }
+            var command = ""
+            if let run = said.range(of: "\nRun: ", options: .backwards) {
+                command = said[run.lowerBound...].trimmingCharacters(in: .whitespacesAndNewlines)
+                said = String(said[..<run.lowerBound])
+            }
+            said = said.trimmingCharacters(in: CharacterSet(charactersIn: ";").union(.whitespacesAndNewlines))
+            if said.hasSuffix("See the daemon log for its result") { said += "." }
+            if said.count > 400 { said = said.prefix(400) + "…" }
+            self = .studioNotReady("Daemon started, but Studio \(said)" + (command.isEmpty ? "" : "\n\(command)"))
+        }
+    }
+#endif
