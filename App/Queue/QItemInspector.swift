@@ -30,6 +30,11 @@ struct QItemInspector: View {
         return answers
     }
 
+    /// As the card and `StatusTag` read it: a closed row keeps its blocker but waits on nobody.
+    private var needsYou: Bool {
+        workStatus(item, me: rig.me).needsYou || forYou(item, me: rig.me) == .decision
+    }
+
     var body: some View {
         // Redraws every 30 s so "Created 3 minutes ago" stays true.
         TimelineView(.periodic(from: .now, by: 30)) { _ in content }
@@ -92,10 +97,11 @@ struct QItemInspector: View {
                                 Text(rig.displayName(session: session)).textSelection(.enabled).help(session)
                             case .outside(let ref):
                                 // A person or event, not a row: shortQItemID would turn "artem@external" into "q-rnal".
+                                let stopped = app.stoppedRig(of: item) != nil
                                 Text(Human.isYou(ref, me: rig.me) ? "You" : ref)
-                                    .foregroundStyle(app.stoppedRig(of: item) != nil ? Color.primary : .attention)
+                                    .foregroundStyle(needsYou && !stopped ? Color.attention : .primary)
                                     .textSelection(.enabled)
-                                    .help(app.stoppedRig(of: item) != nil ? "\(ref)\nIts rig is stopped." : ref)
+                                    .help(needsYou && stopped ? "\(ref)\nIts rig is stopped." : ref)
                             }
                         }
                     }

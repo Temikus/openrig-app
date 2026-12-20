@@ -462,7 +462,7 @@ struct StatusTag: View {
                     .padding(.vertical, 1)
                     .background(endedColor(ended).opacity(0.14), in: .capsule)
             } else {
-                Text(label).foregroundStyle(color)
+                Text(needsYou && rigStopped ? "Rig stopped" : label).foregroundStyle(color)
                     .accessibilityLabel(needsYou && rigStopped ? "\(label), rig stopped" : label)
             }
         }
