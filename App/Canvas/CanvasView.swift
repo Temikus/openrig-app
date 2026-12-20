@@ -164,6 +164,11 @@ struct CanvasContent: View {
         return counts.max { $0.value < $1.value }?.key
     }
 
+    /// Needs-you wires whose row waits on a stopped rig's seat.
+    private var quietWires: Set<String> {
+        Set(rig.items.filter { app.stoppedRig(of: $0) != nil }.map { "q:\($0.id)" })
+    }
+
     var body: some View {
         let order = readingOrder
         ZStack(alignment: .topLeading) {
@@ -175,7 +180,7 @@ struct CanvasContent: View {
             }
             WireLayer(
                 routes: routes, selectedQItem: selection.qitemID,
-                focus: Set([selection.seatID, hoveredSeat].compactMap(\.self)), rigStopped: app.selectedRigStopped)
+                focus: Set([selection.seatID, hoveredSeat].compactMap(\.self)), quietWires: quietWires)
             ForEach(graph.seats) { seat in
                 if let frame = layout.seats[seat.id] {
                     // Not wrapped in a Button: the node holds its own buttons (the permission control).
@@ -212,7 +217,7 @@ struct CanvasContent: View {
                 WireChip(
                     item: chip.item, kind: chip.wire.kind, label: chip.label,
                     isSelected: chip.wire.kind != .next && chip.item.id == selection.qitemID,
-                    rigStopped: app.selectedRigStopped
+                    rigStopped: app.stoppedRig(of: chip.item) != nil
                 ) { selection.select(qitem: chip.item.id) }
                 .position(x: chip.frame.midX, y: chip.frame.midY)
                 .zIndex(0.5)

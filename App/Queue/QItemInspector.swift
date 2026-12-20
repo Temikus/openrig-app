@@ -52,7 +52,8 @@ struct QItemInspector: View {
                         Spacer()
                         StatusTag(
                             status: workStatus(item, me: rig.me), overdue: isOverdue(item, now: .now),
-                            forYou: forYou(item, me: rig.me), outcome: outcome(item))
+                            forYou: forYou(item, me: rig.me), outcome: outcome(item),
+                            rigStopped: app.stoppedRig(of: item) != nil)
                     }
                     Text(item.summary.isEmpty ? "No summary" : item.summary)
                         .font(.title3.weight(.semibold))
@@ -92,9 +93,9 @@ struct QItemInspector: View {
                             case .outside(let ref):
                                 // A person or event, not a row: shortQItemID would turn "artem@external" into "q-rnal".
                                 Text(Human.isYou(ref, me: rig.me) ? "You" : ref)
-                                    .foregroundStyle(app.selectedRigStopped ? Color.primary : .attention)
+                                    .foregroundStyle(app.stoppedRig(of: item) != nil ? Color.primary : .attention)
                                     .textSelection(.enabled)
-                                    .help(app.selectedRigStopped ? "\(ref)\nThis rig is stopped." : ref)
+                                    .help(app.stoppedRig(of: item) != nil ? "\(ref)\nIts rig is stopped." : ref)
                             }
                         }
                     }
@@ -175,6 +176,7 @@ struct ChainOfRecordView: View {
     let chain: Chain
     @Environment(RigStore.self) private var rig
     @Environment(SelectionStore.self) private var selection
+    @Environment(AppStore.self) private var app
 
     var body: some View {
         if chain.links.count > 1 {
@@ -200,7 +202,9 @@ struct ChainOfRecordView: View {
                             case .loaded(let item):
                                 Text(rig.displayName(session: item.destination)).font(.callout)
                                 Spacer()
-                                StatusTag(status: workStatus(item, me: rig.me), outcome: outcome(item))
+                                StatusTag(
+                                    status: workStatus(item, me: rig.me), outcome: outcome(item),
+                                    rigStopped: app.stoppedRig(of: item) != nil)
                             case .missing:
                                 Text("not loaded").font(.callout).foregroundStyle(.secondary)
                                 Spacer()

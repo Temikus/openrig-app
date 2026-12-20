@@ -77,7 +77,8 @@ struct WireLayer: View {
     var arrowheads: Set<String> = []
     /// Every wire at `WireStyle.legible`, for New Rig's preview.
     var legible = false
-    var rigStopped = false
+    /// Ids of wires whose row's rig is stopped: the needs-you ones among them draw in grey.
+    var quietWires: Set<String> = []
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -93,7 +94,7 @@ struct WireLayer: View {
                 for kind in order {
                     for wire in routes.wires where wire.kind == kind {
                         let style = style(wire)
-                        let covers = rigStopped && kind == .needsYou
+                        let covers = isQuiet(wire)
                         let arrow = arrowheads.contains(wire.id) ? arrowhead(wire.points) : nil
                         // Stops at the arrow's base, so the line's round cap doesn't blunt the tip.
                         let path = Path(roundedPath(arrow?.line ?? wire.points, sharp: sharp))
@@ -115,9 +116,9 @@ struct WireLayer: View {
                             style: style.strokeStyle)
                         if let start = wire.points.first, let end = wire.points.last {
                             for p in arrow == nil ? [start, end] : [start] {
-                                context.fill(
-                                    Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)),
-                                    with: .color(style.color))
+                                let dot = Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6))
+                                if covers { context.fill(dot, with: .color(Color(nsColor: .windowBackgroundColor))) }
+                                context.fill(dot, with: .color(style.color))
                             }
                             if let arrow { context.fill(arrow.head, with: .color(style.color)) }
                         }
@@ -142,13 +143,15 @@ struct WireLayer: View {
         .accessibilityHidden(true)
     }
 
+    private func isQuiet(_ wire: Wire) -> Bool { wire.kind == .needsYou && quietWires.contains(wire.id) }
+
     private func style(_ wire: Wire) -> WireStyle {
         let style: WireStyle =
             legible
             ? .legible(wire.kind)
             : contrast == .increased || focus.contains(wire.source) || focus.contains(wire.target)
                 ? .focused(wire.kind) : .of(wire.kind)
-        return style.differentiated(wire.kind, differentiate).quieted(wire.kind, rigStopped)
+        return style.differentiated(wire.kind, differentiate).quieted(wire.kind, isQuiet(wire))
     }
 
     /// A triangle with its tip on the wire's end, pointing along its last segment, and the wire up to its base.
