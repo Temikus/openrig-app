@@ -431,11 +431,9 @@ func closedAt(_ date: Date) -> String {
 }
 
 extension AppStore {
+    /// For a seat of the selected rig: its "needs you" is grey then, as no seat can act on an answer. Say "rig stopped"
+    /// in words too. For one row use `stoppedRig(of:)`: another rig's seat may be the one waiting.
     var selectedRigStopped: Bool { selectedRig.map(isStopped) ?? false }
-
-    /// "Needs you" for a seat of the selected rig: grey while the rig is stopped, as no seat can act on an answer.
-    /// Say "rig stopped" in words too. For one row use `stoppedRig(of:)`: another rig's seat may be the one waiting.
-    var needsYouColor: Color { selectedRigStopped ? .secondary : .attention }
 }
 
 /// State as a word with a colour. Green is work in flight; coral needs you, or grey while the rig is stopped.

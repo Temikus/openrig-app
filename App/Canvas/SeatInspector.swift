@@ -61,12 +61,13 @@ struct SeatInspector: View {
                         in: .rect(cornerRadius: 10))
             }
             if let prompt = rig.prompts.first(where: { $0.seatID == seat.id }) {
-                needsYouHeading
+                // A prompt means its seat is running, even if the rig list still says stopped.
+                needsYouHeading(rigStopped: false)
                 NeedsYouRow(entry: .prompt(prompt, linked: prompt.linkedQItem(in: rig.items)))
             }
             if let q, !(q.needsYou.isEmpty && q.owned.isEmpty && q.delegated.isEmpty) {
                 if !q.needsYou.isEmpty {
-                    needsYouHeading
+                    needsYouHeading(rigStopped: app.selectedRigStopped)
                     cards(q.needsYou)
                 }
                 group("Owned", q.owned)
@@ -89,10 +90,10 @@ struct SeatInspector: View {
         ForEach(items) { QItemCard(item: $0, now: .now) }
     }
 
-    private var needsYouHeading: some View {
-        Text(app.selectedRigStopped ? "Needs you · rig stopped" : "Needs you")
+    private func needsYouHeading(rigStopped: Bool) -> some View {
+        Text(rigStopped ? "Needs you · rig stopped" : "Needs you")
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(app.needsYouColor)
+            .foregroundStyle(rigStopped ? Color.secondary : .attention)
     }
 
     /// Both counts, whichever the mark uses, or why there's no count; "—" until the first read.
