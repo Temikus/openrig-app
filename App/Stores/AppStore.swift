@@ -837,6 +837,13 @@ final class AppStore {
             if let folder = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_NEWRIG"] {
                 showNewRig(folder: URL(filePath: folder))
             }
+            // OPENRIG_DEBUG_STUDIO=<file> shows the banner for a `rig daemon start` that exited 1 with that stderr.
+            if let file = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_STUDIO"],
+                let stderr = try? String(contentsOfFile: file, encoding: .utf8),
+                case .studioNotReady(let message) = DaemonStart(CLIResult(status: 1, stdout: "", stderr: stderr))
+            {
+                studioNotice = message
+            }
             guard let spec = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_OPEN"] else { return }
             let parts = spec.split(separator: "/").map(String.init)
             guard let rig = rigs.first(where: { $0.name == parts.first }) else { return }
