@@ -13,6 +13,7 @@ struct ForYouPanel: View {
     var pills = false
     @Environment(RigStore.self) private var rig
     @Environment(ActionStore.self) private var actions
+    @Environment(AppStore.self) private var app
     @State private var note = ""
     @State private var replying = false
     /// Approve and Send answers hold ⌘↩ only while a control here has focus, like CommitButton (#65). The reply
@@ -44,21 +45,44 @@ struct ForYouPanel: View {
     private var busy: Bool { actions.isRunning(key) || actions.offline }
     /// Tell only reaches a seat in this rig; anywhere else the answer is only recorded on the row.
     private var canTell: Bool { askerSeat != nil }
+    /// The asker's rig while no seat of it runs. `rig send` to its seats fails, so Tell and Reply… are off.
+    private var stoppedRig: String? { app.stoppedRig(of: item) }
+    /// Whether Approve and Deny message the asker. The pick itself is kept, for when the rig starts.
+    private var tells: Bool { draft.tell && canTell && stoppedRig == nil }
 
     private var title: String {
         if isSweepFinding(item) { return "A row has waited too long. Nothing to decide here" }
         return kind == .decision ? "\(asker) asks you to decide" : "\(asker) sent you an update"
     }
 
+    /// What answering does while the asker's rig is stopped.
+    private var stoppedNote: String? {
+        guard let stoppedRig else { return nil }
+        // An update, or questions whose options didn't decode: only a reply says anything to the asker.
+        if kind == .update || (item.asksHuman && item.humanQuestions.isEmpty) { return cantReply }
+        return "\(stoppedRig) is stopped. Your answer is recorded on the row, for \(asker) to read once the rig starts."
+    }
+    private var cantReply: String? {
+        guard let stoppedRig, askerSeat != nil else { return nil }
+        return "\(stoppedRig) is stopped, so a reply can't reach \(asker). Start the rig to reply."
+    }
+
     var body: some View {
+        let tint = kind == .decision && stoppedRig == nil ? Color.attention : .secondary
         VStack(alignment: .leading, spacing: 10) {
             Label {
                 Text(title)
             } icon: {
                 Image(systemName: kind == .decision ? "person.fill.questionmark" : "envelope")
-                    .foregroundStyle(kind == .decision ? Color.attention : .secondary)
+                    .foregroundStyle(tint)
             }
             .font(.callout.weight(.semibold))
+            if let stoppedNote {
+                Text(stoppedNote)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             RowEvidence(item: item)
             switch kind {
             case .decision where item.asksHuman: questions
@@ -74,26 +98,33 @@ struct ForYouPanel: View {
             }
         }
         .padding(12)
-        .background((kind == .decision ? Color.attention : .secondary).opacity(0.06), in: .rect(cornerRadius: 10))
+        .background(tint.opacity(0.06), in: .rect(cornerRadius: 10))
     }
 
     private var decision: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField(
-                canTell && draft.tell ? "Reason or next step (optional)" : "Note (recorded on the row)", text: $note,
+                tells ? "Reason or next step (optional)" : "Note (recorded on the row)", text: $note,
                 axis: .vertical
             )
             .lineLimit(1...4)
             .focused($focus, equals: .text)
             .keepsDraft($note, key, "note")
             .help(
-                canTell && draft.tell
+                tells
                     ? "Goes to \(asker) with your answer, and onto the row." : "Recorded on the row only.")
             if canTell {
-                Toggle("Tell \(asker)", isOn: kept(\.tell))
-                    .toggleStyle(.checkbox)
-                    .focused($focus, equals: .tell)
-                    .help("Also sends your answer to \(asker) with rig send. Closing alone only records it on the row.")
+                Toggle(
+                    "Tell \(asker)",
+                    isOn: Binding(get: { tells }, set: { value in update { $0.tell = value } })
+                )
+                .toggleStyle(.checkbox)
+                .focused($focus, equals: .tell)
+                .disabled(stoppedRig != nil)
+                .help(
+                    stoppedRig.map { "\($0) is stopped, so a message can't reach \(asker)." }
+                        ?? "Also sends your answer to \(asker) with rig send. Closing alone only records it on the row."
+                )
             } else {
                 Text(
                     madeUp
@@ -195,7 +226,8 @@ struct ForYouPanel: View {
     private var questionsWithoutShape: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(
-                "\(asker) asks questions with options. Answer them in the TUI's Feed, or reply here in your own words."
+                "\(asker) asks questions with options. Answer them in the TUI's Feed"
+                    + (stoppedRig == nil ? ", or reply here in your own words." : ".")
             )
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -227,15 +259,17 @@ struct ForYouPanel: View {
 
     @ViewBuilder private var replyButton: some View {
         if askerSeat != nil {
-            Button(replying ? "Cancel reply" : "Reply…") { replying.toggle() }.answerButton(
-                primary: false, pills: pills)
+            Button(replying ? "Cancel reply" : "Reply…") { replying.toggle() }
+                .answerButton(primary: false, pills: pills)
+                .disabled(stoppedRig != nil && !replying)
+                .help(cantReply ?? "")
         }
     }
 
     /// A failed message or close shows its error beside the buttons and leaves the row open.
     private func answer(_ verdict: Answer.Verdict) async {
         let draft = draft
-        let answer = Answer(verdict, note: note, tell: draft.tell && canTell, replied: draft.replied)
+        let answer = Answer(verdict, note: note, tell: tells, replied: draft.replied)
         let outcome = answer.outcome(asker: asker, told: answer.message(for: item) != nil || draft.sent != nil)
         let result = await answer.run(on: item, alreadySent: draft.sent) { action in
             // The outcome waits for the close, so a close that then fails never shows a success first.

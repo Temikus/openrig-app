@@ -316,15 +316,19 @@ struct QItemCard: View {
     let now: Date
     @Environment(RigStore.self) private var rig
     @Environment(SelectionStore.self) private var selection
+    @Environment(AppStore.self) private var app
     @Environment(\.appearsActive) private var appearsActive
 
     private var status: WorkStatus { workStatus(item, me: rig.me) }
     private var forYou: ForYou? { RigDomain.forYou(item, me: rig.me) }
     private var isSelected: Bool { selection.qitemID == item.id }
+    private var needsYou: Bool { status.needsYou || forYou == .decision }
+    private var rigStopped: Bool { app.stoppedRig(of: item) != nil }
     private var border: Color {
         // Grey in an inactive window, as list selection is.
         if isSelected { return appearsActive ? .accentColor : .secondary }
-        return status.needsYou || forYou == .decision ? Color.attention : Color(nsColor: .separatorColor)
+        // A stopped rig's card gets the ordinary border: grey would read as selected in an inactive window.
+        return needsYou && !rigStopped ? .attention : Color(nsColor: .separatorColor)
     }
 
     var body: some View {
@@ -340,7 +344,8 @@ struct QItemCard: View {
                         Spacer()
                     } else {
                         Spacer()
-                        StatusTag(status: status, overdue: isOverdue(item, now: now), forYou: forYou)
+                        StatusTag(
+                            status: status, overdue: isOverdue(item, now: now), forYou: forYou, rigStopped: rigStopped)
                     }
                 }
                 Text(item.summary.isEmpty ? "No summary" : item.summary)
@@ -373,7 +378,7 @@ struct QItemCard: View {
             }
         }
         .buttonStyle(.plain)
-        .help(item.id)
+        .help(needsYou && rigStopped ? "\(item.id)\nIts rig is stopped." : item.id)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -386,7 +391,7 @@ struct QItemCard: View {
                 systemImage: "person.fill.questionmark"
             )
             .font(.caption)
-            .foregroundStyle(Color.attention)
+            .foregroundStyle(rigStopped ? Color.secondary : .attention)
             .lineLimit(1)
         case .blocked(on: .qitem(let id)):
             Button("on \(shortQItemID(id))", systemImage: "link") { selection.select(qitem: id) }
@@ -418,7 +423,6 @@ struct QItemCard: View {
     }
 }
 
-/// State as a word with a colour. Amber is work in flight, red needs you.
 /// When a row finished: the time today, the date and time before that.
 func closedAt(_ date: Date) -> String {
     Calendar.current.isDateInToday(date)
@@ -426,6 +430,13 @@ func closedAt(_ date: Date) -> String {
         : date.formatted(date: .abbreviated, time: .shortened)
 }
 
+extension AppStore {
+    /// For a seat of the selected rig: its "needs you" is grey then, as no seat can act on an answer. Say "rig stopped"
+    /// in words too. For one row use `stoppedRig(of:)`: another rig's seat may be the one waiting.
+    var selectedRigStopped: Bool { selectedRig.map(isStopped) ?? false }
+}
+
+/// State as a word with a colour. Green is work in flight; coral needs you, or grey while the rig is stopped.
 struct StatusTag: View {
     let status: WorkStatus
     var overdue = false
@@ -433,6 +444,8 @@ struct StatusTag: View {
     var forYou: ForYou?
     /// A finished row's outcome, from the row (its resolution tells an approval from a plain close).
     var outcome: Outcome?
+    /// The rig of the seat waiting on the person has no seat running (`AppStore.stoppedRig(of:)`).
+    var rigStopped = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -447,13 +460,16 @@ struct StatusTag: View {
                     .padding(.vertical, 1)
                     .background(endedColor(ended).opacity(0.14), in: .capsule)
             } else {
-                Text(label).foregroundStyle(color)
+                Text(needsYou && rigStopped ? "Rig stopped" : label).foregroundStyle(color)
+                    .accessibilityLabel(needsYou && rigStopped ? "\(label), rig stopped" : label)
             }
         }
         .font(.caption.weight(.semibold))
     }
 
     private var ended: Outcome? { outcome }
+    /// As `label` and `color` read it: `forYou` wins over the status.
+    private var needsYou: Bool { forYou.map { $0 == .decision } ?? status.needsYou }
 
     private func endedColor(_ o: Outcome) -> Color {
         switch o {
@@ -482,10 +498,10 @@ struct StatusTag: View {
     }
 
     private var color: Color {
-        if let forYou { return forYou == .decision ? Color.attention : .secondary }
+        if needsYou { return rigStopped ? .secondary : .attention }
+        if forYou != nil { return .secondary }
         return switch status {
         case .inProgress: .approved
-        case .blocked(on: .outside): .attention
         case .closed, .handedOff: .secondary
         default: .primary
         }

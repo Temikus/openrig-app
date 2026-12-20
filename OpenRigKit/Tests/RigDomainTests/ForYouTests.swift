@@ -76,7 +76,7 @@ import Testing
             attention: 2)
         #expect(other == Waiting(decisions: 1, prompts: 2, fyis: 1))
         #expect(other.urgent == 3)
-        #expect(other.summary == "1 decision · 2 prompts · 1 FYI")
+        #expect(other.summary(rigStopped: false) == "1 decision · 2 prompts · 1 FYI")
         // Held rows count as Needs you counts them for the selected rig, so the window's count and the sidebar's agree.
         let held = item("held", .blocked, from: "lead@kernel", to: "dev@kernel", blockedOn: "external:pr")
         let onASeat = item("on-a-seat", .blocked, to: "dev@kernel", blockedOn: "dev-qa@kernel")
@@ -87,7 +87,7 @@ import Testing
         #expect(waiting([.qitem(sentHere), .qitem(mine)], me: me, rig: "denkeeper") == Waiting(decisions: 1))
         #expect(waiting([.qitem(sentHere), .qitem(mine)], me: me) == Waiting(decisions: 2), "without a rig, every row")
         #expect(waiting([.qitem(decision), .qitem(fyi)], me: me) == Waiting(decisions: 1, fyis: 1))
-        #expect(Waiting().isEmpty && Waiting().summary.isEmpty)
+        #expect(Waiting().isEmpty && Waiting().summary(rigStopped: false).isEmpty)
     }
 
     /// The menu bar item draws only the count; VoiceOver hears what it means. FYIs alone stay quiet.

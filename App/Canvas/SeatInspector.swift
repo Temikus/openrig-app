@@ -56,14 +56,20 @@ struct SeatInspector: View {
             if case .down(let presence) = SeatPhase(seat) {
                 DownSeatNotice(seat: seat, presence: presence)
                     .padding(10)
-                    .background(presence.needsYou ? Color.attention.opacity(0.08) : .clear, in: .rect(cornerRadius: 10))
+                    .background(
+                        presence.needsYou && !app.selectedRigStopped ? Color.attention.opacity(0.08) : .clear,
+                        in: .rect(cornerRadius: 10))
             }
             if let prompt = rig.prompts.first(where: { $0.seatID == seat.id }) {
-                Text("Needs you").font(.subheadline.weight(.semibold)).foregroundStyle(Color.attention)
+                // A prompt means its seat is running, even if the rig list still says stopped.
+                needsYouHeading(rigStopped: false)
                 NeedsYouRow(entry: .prompt(prompt, linked: prompt.linkedQItem(in: rig.items)))
             }
             if let q, !(q.needsYou.isEmpty && q.owned.isEmpty && q.delegated.isEmpty) {
-                group("Needs you", q.needsYou)
+                if !q.needsYou.isEmpty {
+                    needsYouHeading(rigStopped: app.selectedRigStopped)
+                    cards(q.needsYou)
+                }
                 group("Owned", q.owned)
                 group("Delegated", q.delegated)
             } else {
@@ -75,10 +81,19 @@ struct SeatInspector: View {
 
     @ViewBuilder private func group(_ title: String, _ items: [QItem]) -> some View {
         if !items.isEmpty {
-            Text(title).font(.subheadline.weight(.semibold))
-                .foregroundStyle(title == "Needs you" ? Color.attention : .secondary)
-            ForEach(items) { QItemCard(item: $0, now: .now) }
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            cards(items)
         }
+    }
+
+    private func cards(_ items: [QItem]) -> some View {
+        ForEach(items) { QItemCard(item: $0, now: .now) }
+    }
+
+    private func needsYouHeading(rigStopped: Bool) -> some View {
+        Text(rigStopped ? "Needs you · rig stopped" : "Needs you")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(rigStopped ? Color.secondary : .attention)
     }
 
     /// Both counts, whichever the mark uses, or why there's no count; "—" until the first read.

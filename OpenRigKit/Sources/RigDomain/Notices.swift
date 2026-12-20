@@ -22,6 +22,8 @@ public struct Notice: Equatable, Sendable {
     public var title: String
     public var body: String
     public var target: NoticeTarget
+    /// Counts as seen but never posts: a row from a stopped rig, which can't act on an answer yet.
+    public var isQuiet = false
 }
 
 /// Remembers what is already waiting, so only new things become banners.
@@ -31,19 +33,20 @@ public struct NoticeTracker: Sendable {
 
     public init() {}
 
-    /// The notices in `current` that weren't there last time and whose kind is enabled. Something that leaves and
-    /// comes back posts again.
+    /// The notices in `current` that weren't there last time and whose kind is enabled, quiet ones left out.
+    /// Something that leaves and comes back posts again.
     public mutating func update(_ current: [Notice], enabled: Set<NoticeKind>) -> [Notice] {
         let keys = Set(current.map(\.key))
         defer { seen = keys }
         guard let seen else { return [] }
-        return current.filter { !seen.contains($0.key) && enabled.contains($0.kind) }
+        return current.filter { !seen.contains($0.key) && enabled.contains($0.kind) && !$0.isQuiet }
     }
 }
 
 /// Banners for one rig's Needs-you list. Prompts name the command; the prompt's command and time are in its key, so
-/// a new prompt on the same seat posts again.
-public func notices(entries: [NeedsYouEntry], rig: String, me: String) -> [Notice] {
+/// a new prompt on the same seat posts again. A prompt or a down seat posts even if its rig is in `stopped`: a prompt
+/// means a seat is running, so the rig list is behind.
+public func notices(entries: [NeedsYouEntry], rig: String, me: String, stopped: Set<String> = []) -> [Notice] {
     entries.compactMap { entry in
         switch entry {
         case .prompt(let p, _):
@@ -58,22 +61,23 @@ public func notices(entries: [NeedsYouEntry], rig: String, me: String) -> [Notic
                 key: "seat:\(seat.id)", kind: .seatDown, title: "\(seatName(session)) went down",
                 body: "Open \(rig) to bring it back.", target: .seat(rig: rig, session: session))
         case .qitem(let item):
-            return notice(for: item, me: me)
+            return notice(for: item, me: me, stopped: stopped)
         }
     }
 }
 
-/// A row for the person: a decision, or a reply (an FYI).
-public func notice(for item: QItem, me: String) -> Notice? {
+/// A row for the person: a decision, or a reply (an FYI). Quiet when its sender's rig is in `stopped`.
+public func notice(for item: QItem, me: String, stopped: Set<String> = []) -> Notice? {
     guard let kind = forYou(item, me: me) else { return nil }
+    let quiet = asksFromStoppedRig(item, me: me, stopped: stopped)
     let from = seatName(item.source)
     return kind == .update
         ? Notice(
             key: "qitem:\(item.id)", kind: .reply, title: "\(from) replied", body: item.summary,
-            target: .qitem(item.id))
+            target: .qitem(item.id), isQuiet: quiet)
         : Notice(
             key: "qitem:\(item.id)", kind: .decision, title: "\(from) asks you", body: item.summary,
-            target: .qitem(item.id))
+            target: .qitem(item.id), isQuiet: quiet)
 }
 
 /// Other rigs, whose prompts the app doesn't read: the daemon's count of seats needing the person. The count is in the

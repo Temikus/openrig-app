@@ -47,6 +47,11 @@ public func isStopped(_ rig: RigSummary) -> Bool {
     rig.status == .stopped || (rig.runningCount == 0 && rig.nodeCount > 0)
 }
 
+/// The names of the stopped rigs, to match against a session's rig. A name a running rig also has is left out.
+public func stoppedRigNames(_ rigs: [RigSummary]) -> Set<String> {
+    Set(rigs.filter(isStopped).map(\.name)).subtracting(rigs.filter { !isStopped($0) }.map(\.name))
+}
+
 /// Seats up out of all seats, for "Starting · 3 of 7 up".
 public struct StartProgress: Equatable, Sendable {
     public var up: Int

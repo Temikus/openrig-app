@@ -73,6 +73,42 @@ import Testing
         #expect(Set(all).count == 4)
     }
 
+    let across = [CGPoint(x: 0, y: 50), CGPoint(x: 200, y: 50)]
+    let down = [CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 100)]
+
+    @Test func maskHidesTheBandWhereAWireCoversIt() throws {
+        let mask = try #require(sheen.mask(for: [across], under: [roundedPath(down)]))
+        #expect(!mask.contains(CGPoint(x: 100, y: 50)))
+        #expect(mask.contains(CGPoint(x: 90, y: 50)) && mask.contains(CGPoint(x: 110, y: 50)))
+        // The band's ends and edges stay whole, round caps included.
+        let reach = sheen.layers.map(\.width).max()! / 2 - 0.1
+        #expect(mask.contains(CGPoint(x: -reach, y: 50)) && mask.contains(CGPoint(x: 200 + reach, y: 50)))
+        #expect(mask.contains(CGPoint(x: 20, y: 50 - reach)) && mask.contains(CGPoint(x: 20, y: 50 + reach)))
+    }
+
+    /// The band is wider than the wire over it: on a shared run its edges must not show either side.
+    @Test func maskHidesTheWholeWidthOfTheBandOnASharedRun() throws {
+        let shared = [CGPoint(x: 50, y: 50), CGPoint(x: 150, y: 50)]
+        let mask = try #require(sheen.mask(for: [across], under: [roundedPath(shared)]))
+        let reach = sheen.layers.map(\.width).max()! / 2
+        for y in [50 - reach, 50, 50 + reach] {
+            #expect(!mask.contains(CGPoint(x: 100, y: y)), "y \(y)")
+            #expect(mask.contains(CGPoint(x: 20, y: y)), "y \(y)")
+        }
+    }
+
+    /// Two covering wires on one run must not cancel out.
+    @Test func maskHidesTheBandUnderOverlappingWires() throws {
+        let path = roundedPath(down)
+        let mask = try #require(sheen.mask(for: [across], under: [path, path]))
+        #expect(!mask.contains(CGPoint(x: 100, y: 50)))
+        #expect(mask.contains(CGPoint(x: 20, y: 50)) && mask.contains(CGPoint(x: 180, y: 50)))
+    }
+
+    @Test func noMaskWhenNothingCoversTheBands() {
+        #expect(sheen.mask(for: [across], under: []) == nil)
+    }
+
     @Test func lengthIsThePolylineLength() {
         let points = [CGPoint(x: 0, y: 0), CGPoint(x: 30, y: 0), CGPoint(x: 30, y: 40)]
         #expect(Sheen.length(points) == 70)

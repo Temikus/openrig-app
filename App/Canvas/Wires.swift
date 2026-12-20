@@ -48,6 +48,14 @@ struct WireStyle {
         return style
     }
 
+    /// A stopped rig's needs-you wires in grey. Their width, dash and "· blocked" label still tell them apart.
+    func quieted(_ kind: WireKind, _ rigStopped: Bool) -> WireStyle {
+        guard rigStopped, kind == .needsYou else { return self }
+        var style = self
+        style.color = .secondary
+        return style
+    }
+
     #if DEBUG
         /// OPENRIG_DEBUG_DIFFERENTIATE=1 acts as if Differentiate Without Color were on.
         static let debugDifferentiate = ProcessInfo.processInfo.environment["OPENRIG_DEBUG_DIFFERENTIATE"] == "1"
@@ -69,6 +77,8 @@ struct WireLayer: View {
     var arrowheads: Set<String> = []
     /// Every wire at `WireStyle.legible`, for New Rig's preview.
     var legible = false
+    /// Ids of wires whose row's rig is stopped: the needs-you ones among them draw in grey.
+    var quietWires: Set<String> = []
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiate
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -79,11 +89,14 @@ struct WireLayer: View {
         let shining = reduceMotion ? [] : routes.wires.filter { $0.kind == .inFlight }
         ZStack {
             Canvas { context, _ in
+                var eraser = context
+                eraser.blendMode = .clear
                 // Spec edges first so work wires (M2) draw on top.
                 let order: [WireKind] = [.related, .observes, .delegates, .past, .next, .inFlight, .needsYou]
                 for kind in order {
                     for wire in routes.wires where wire.kind == kind {
                         let style = style(wire)
+                        let covers = isQuiet(wire)
                         let arrow = arrowheads.contains(wire.id) ? arrowhead(wire.points) : nil
                         // Stops at the arrow's base, so the line's round cap doesn't blunt the tip.
                         let path = Path(roundedPath(arrow?.line ?? wire.points, sharp: sharp))
@@ -95,14 +108,21 @@ struct WireLayer: View {
                         }
                         // Under the sheen the wire steps back so the band stands out; not with Increase Contrast.
                         let dims = !shining.isEmpty && wire.kind == .inFlight && contrast != .increased
+                        // Grey is translucent: erase the wires underneath first, or they add up to white. Undashed, so
+                        // none show in the gaps. Not painted over, as that would band a pod's translucent fill.
+                        if covers {
+                            eraser.stroke(
+                                path, with: .color(.black),
+                                style: StrokeStyle(lineWidth: style.width, lineCap: .round, lineJoin: .round))
+                        }
                         context.stroke(
                             path, with: .color(dims ? style.color.opacity(0.6) : style.color),
                             style: style.strokeStyle)
                         if let start = wire.points.first, let end = wire.points.last {
                             for p in arrow == nil ? [start, end] : [start] {
-                                context.fill(
-                                    Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)),
-                                    with: .color(style.color))
+                                let dot = Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6))
+                                if covers { eraser.fill(dot, with: .color(.black)) }
+                                context.fill(dot, with: .color(style.color))
                             }
                             if let arrow { context.fill(arrow.head, with: .color(style.color)) }
                         }
@@ -110,16 +130,16 @@ struct WireLayer: View {
                 }
                 // Smaller than the port dots, in the colour of the wire that branches there.
                 for j in routes.junctions {
-                    let color = branching(at: j).map { style($0).color } ?? .secondary
-                    context.fill(
-                        Path(ellipseIn: CGRect(x: j.x - 2.25, y: j.y - 2.25, width: 4.5, height: 4.5)),
-                        with: .color(color))
+                    let wire = branching(at: j)
+                    let dot = Path(ellipseIn: CGRect(x: j.x - 2.25, y: j.y - 2.25, width: 4.5, height: 4.5))
+                    if wire.map(isQuiet) == true { eraser.fill(dot, with: .color(.black)) }
+                    context.fill(dot, with: .color(wire.map { style($0).color } ?? .secondary))
                 }
             }
             if !shining.isEmpty {
                 // White would vanish on a light canvas, so there the band is the wire's own green at full strength.
                 SheenBands(
-                    wires: shining, sharp: sharp,
+                    wires: shining, covers: routes.wires.filter(isQuiet), sharp: sharp,
                     color: colorScheme == .dark ? Color.moving.mix(with: .white, by: 0.85) : Color.moving)
             }
         }
@@ -127,13 +147,15 @@ struct WireLayer: View {
         .accessibilityHidden(true)
     }
 
+    private func isQuiet(_ wire: Wire) -> Bool { wire.kind == .needsYou && quietWires.contains(wire.id) }
+
     private func style(_ wire: Wire) -> WireStyle {
         let style: WireStyle =
             legible
             ? .legible(wire.kind)
             : contrast == .increased || focus.contains(wire.source) || focus.contains(wire.target)
                 ? .focused(wire.kind) : .of(wire.kind)
-        return style.differentiated(wire.kind, differentiate)
+        return style.differentiated(wire.kind, differentiate).quieted(wire.kind, isQuiet(wire))
     }
 
     /// A triangle with its tip on the wire's end, pointing along its last segment, and the wire up to its base.
@@ -159,22 +181,27 @@ struct WireLayer: View {
 /// Core Animation runs it; the layers are rebuilt only when the wires or the colour change.
 struct SheenBands: NSViewRepresentable {
     let wires: [Wire]
+    /// Grey wires. This layer is above the canvas, so their erasing can't reach the bands: they are masked instead.
+    let covers: [Wire]
     let sharp: Set<CGPoint>
     let color: Color
 
     func makeNSView(context: Context) -> BandsView { BandsView() }
 
     func updateNSView(_ view: BandsView, context: Context) {
-        view.show(wires: wires, sharp: sharp, color: color.resolve(in: context.environment).cgColor)
+        view.show(
+            wires: wires, covers: covers, sharp: sharp, color: color.resolve(in: context.environment).cgColor)
     }
 
     final class BandsView: NSView {
         private let sheen = Sheen()
-        private var shown: (wires: [Wire], sharp: Set<CGPoint>, color: CGColor)?
+        private let bands = CALayer()
+        private var shown: (wires: [Wire], covers: [Wire], sharp: Set<CGPoint>, color: CGColor)?
 
         override init(frame: NSRect) {
             super.init(frame: frame)
             wantsLayer = true
+            layer?.addSublayer(bands)
             setAccessibilityElement(false)
         }
 
@@ -185,17 +212,31 @@ struct SheenBands: NSViewRepresentable {
 
         override func viewDidChangeBackingProperties() {
             super.viewDidChangeBackingProperties()
-            layer?.sublayers?.forEach { $0.contentsScale = bandScale }
+            bands.sublayers?.forEach { $0.contentsScale = bandScale }
+            bands.mask?.contentsScale = bandScale
         }
 
         /// Sharp up to the canvas's 200% zoom, which scales this view rather than redrawing it.
         private var bandScale: CGFloat { (window?.backingScaleFactor ?? 2) * 2 }
 
-        func show(wires: [Wire], sharp: Set<CGPoint>, color: CGColor) {
-            if let shown, shown.wires == wires, shown.sharp == sharp, shown.color == color { return }
-            shown = (wires, sharp, color)
-            guard let root = layer else { return }
-            root.sublayers?.forEach { $0.removeFromSuperlayer() }
+        func show(wires: [Wire], covers: [Wire], sharp: Set<CGPoint>, color: CGColor) {
+            if let shown, shown.wires == wires, shown.covers == covers, shown.sharp == sharp, shown.color == color {
+                return
+            }
+            shown = (wires, covers, sharp, color)
+            // `bands` isn't a view's own layer, so each rebuild would fade in.
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            bands.sublayers?.forEach { $0.removeFromSuperlayer() }
+            bands.mask = sheen.mask(
+                for: wires.map(\.points), under: covers.map { roundedPath($0.points, sharp: sharp) }
+            ).map { path in
+                let mask = CAShapeLayer()
+                mask.path = path
+                mask.contentsScale = bandScale
+                return mask
+            }
             let now = CACurrentMediaTime()
             for wire in wires {
                 let path = roundedPath(wire.points, sharp: sharp)
@@ -226,7 +267,7 @@ struct SheenBands: NSViewRepresentable {
                         animation.timeOffset = offset
                         band.add(animation, forKey: key)
                     }
-                    root.addSublayer(band)
+                    bands.addSublayer(band)
                 }
             }
         }
@@ -399,7 +440,10 @@ struct WireChip: View {
     /// Replaces the default "q-0412" text, e.g. "next: review".
     var label: String?
     let isSelected: Bool
+    let rigStopped: Bool
     let select: () -> Void
+
+    private var quiet: Bool { rigStopped && kind == .needsYou }
 
     static func text(item: QItem, kind: WireKind, label: String?) -> String {
         label ?? (kind == .needsYou ? "\(shortQItemID(item.id)) · blocked" : shortQItemID(item.id))
@@ -424,15 +468,17 @@ struct WireChip: View {
         let text = Self.text(item: item, kind: kind, label: label)
         let size = Self.size(of: text)
         let cut = Self.naturalSize(of: text).width > size.width
+        let summary = quiet ? "\(item.summary)\nThis rig is stopped." : item.summary
         Button(action: select) {
             Text(text)
                 .font(.caption2.monospaced().weight(.semibold))
-                .foregroundStyle(.black)
+                .foregroundStyle(quiet ? .white : .black)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .padding(.horizontal, 6)
                 .frame(width: size.width, height: size.height)
-                .background(WireStyle.of(kind).color, in: .rect(cornerRadius: 4))
+                // Opaque: `.secondary` would let the wire show through behind the text.
+                .background(quiet ? Color.quietFill : WireStyle.of(kind).color, in: .rect(cornerRadius: 4))
                 .overlay {
                     if isSelected {
                         RoundedRectangle(cornerRadius: 6).strokeBorder(Color.primary, lineWidth: 2).padding(-3)
@@ -440,8 +486,8 @@ struct WireChip: View {
                 }
         }
         .buttonStyle(.plain)
-        .help(cut ? "\(text)\n\(item.summary)" : item.summary)
-        .accessibilityLabel("\(text), \(item.summary)")
+        .help(cut ? "\(text)\n\(summary)" : summary)
+        .accessibilityLabel(quiet ? "\(text), rig stopped, \(item.summary)" : "\(text), \(item.summary)")
     }
 }
 

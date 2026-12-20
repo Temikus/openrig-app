@@ -6,6 +6,7 @@ struct QItemInspector: View {
     let item: QItem
     @Environment(RigStore.self) private var rig
     @Environment(SelectionStore.self) private var selection
+    @Environment(AppStore.self) private var app
     /// Who finished a closed row, from its transitions: the row itself doesn't say.
     @State private var closedBy: String?
     /// Found off the main thread after the inspector shows; the view is rebuilt per row, so none carry over.
@@ -27,6 +28,11 @@ struct QItemInspector: View {
         var answers = RecordedAnswers(item)
         if let kind = forYou(item, me: rig.me), ForYouPanel.showsReplies(item, kind: kind) { answers.replies = [] }
         return answers
+    }
+
+    /// As the card and `StatusTag` read it: a closed row keeps its blocker but waits on nobody.
+    private var needsYou: Bool {
+        workStatus(item, me: rig.me).needsYou || forYou(item, me: rig.me) == .decision
     }
 
     var body: some View {
@@ -51,7 +57,8 @@ struct QItemInspector: View {
                         Spacer()
                         StatusTag(
                             status: workStatus(item, me: rig.me), overdue: isOverdue(item, now: .now),
-                            forYou: forYou(item, me: rig.me), outcome: outcome(item))
+                            forYou: forYou(item, me: rig.me), outcome: outcome(item),
+                            rigStopped: app.stoppedRig(of: item) != nil)
                     }
                     Text(item.summary.isEmpty ? "No summary" : item.summary)
                         .font(.title3.weight(.semibold))
@@ -90,10 +97,11 @@ struct QItemInspector: View {
                                 Text(rig.displayName(session: session)).textSelection(.enabled).help(session)
                             case .outside(let ref):
                                 // A person or event, not a row: shortQItemID would turn "artem@external" into "q-rnal".
+                                let stopped = app.stoppedRig(of: item) != nil
                                 Text(Human.isYou(ref, me: rig.me) ? "You" : ref)
-                                    .foregroundStyle(Color.attention)
+                                    .foregroundStyle(needsYou && !stopped ? Color.attention : .primary)
                                     .textSelection(.enabled)
-                                    .help(ref)
+                                    .help(needsYou && stopped ? "\(ref)\nIts rig is stopped." : ref)
                             }
                         }
                     }
@@ -174,6 +182,7 @@ struct ChainOfRecordView: View {
     let chain: Chain
     @Environment(RigStore.self) private var rig
     @Environment(SelectionStore.self) private var selection
+    @Environment(AppStore.self) private var app
 
     var body: some View {
         if chain.links.count > 1 {
@@ -199,7 +208,9 @@ struct ChainOfRecordView: View {
                             case .loaded(let item):
                                 Text(rig.displayName(session: item.destination)).font(.callout)
                                 Spacer()
-                                StatusTag(status: workStatus(item, me: rig.me), outcome: outcome(item))
+                                StatusTag(
+                                    status: workStatus(item, me: rig.me), outcome: outcome(item),
+                                    rigStopped: app.stoppedRig(of: item) != nil)
                             case .missing:
                                 Text("not loaded").font(.callout).foregroundStyle(.secondary)
                                 Spacer()

@@ -164,6 +164,15 @@ struct CanvasContent: View {
         return counts.max { $0.value < $1.value }?.key
     }
 
+    /// Needs-you wires whose row waits on a stopped rig's seat.
+    private var quietWires: Set<String> {
+        Set(
+            routes.wires.filter { wire in
+                wire.kind == .needsYou
+                    && rig.item(String(wire.id.dropFirst(2))).map { app.stoppedRig(of: $0) != nil } == true
+            }.map(\.id))
+    }
+
     var body: some View {
         let order = readingOrder
         ZStack(alignment: .topLeading) {
@@ -175,7 +184,7 @@ struct CanvasContent: View {
             }
             WireLayer(
                 routes: routes, selectedQItem: selection.qitemID,
-                focus: Set([selection.seatID, hoveredSeat].compactMap(\.self)))
+                focus: Set([selection.seatID, hoveredSeat].compactMap(\.self)), quietWires: quietWires)
             ForEach(graph.seats) { seat in
                 if let frame = layout.seats[seat.id] {
                     // Not wrapped in a Button: the node holds its own buttons (the permission control).
@@ -184,8 +193,7 @@ struct CanvasContent: View {
                         seat: seat, isSelected: selection.seatID == seat.id, selectedQItem: selection.qitemID,
                         showsModel: seat.model != nil && seat.model != commonModel,
                         prompt: prompt, linked: prompt?.linkedQItem(in: rig.items), rigStarting: rig.op == .starting,
-                        rigStopped: rig.op != .starting && rig.op != .stopping
-                            && app.selectedRig.map(isStopped) == true,
+                        rigStopped: rig.op != .starting && rig.op != .stopping && app.selectedRigStopped,
                         compactions: rig.compactions[seat.id]?.tally.map { ($0, app.settings.compactionRule) }
                     ) { selection.select(seat: seat, in: rig) }
                     .onGeometryChange(for: CGFloat.self) {
@@ -212,7 +220,8 @@ struct CanvasContent: View {
             ForEach(chips, id: \.wire.id) { chip in
                 WireChip(
                     item: chip.item, kind: chip.wire.kind, label: chip.label,
-                    isSelected: chip.wire.kind != .next && chip.item.id == selection.qitemID
+                    isSelected: chip.wire.kind != .next && chip.item.id == selection.qitemID,
+                    rigStopped: app.stoppedRig(of: chip.item) != nil
                 ) { selection.select(qitem: chip.item.id) }
                 .position(x: chip.frame.midX, y: chip.frame.midY)
                 .zIndex(0.5)
