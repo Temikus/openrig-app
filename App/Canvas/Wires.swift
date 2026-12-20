@@ -139,7 +139,7 @@ struct WireLayer: View {
             if !shining.isEmpty {
                 // White would vanish on a light canvas, so there the band is the wire's own green at full strength.
                 SheenBands(
-                    wires: shining, sharp: sharp,
+                    wires: shining, covers: routes.wires.filter(isQuiet), sharp: sharp,
                     color: colorScheme == .dark ? Color.moving.mix(with: .white, by: 0.85) : Color.moving)
             }
         }
@@ -181,22 +181,27 @@ struct WireLayer: View {
 /// Core Animation runs it; the layers are rebuilt only when the wires or the colour change.
 struct SheenBands: NSViewRepresentable {
     let wires: [Wire]
+    /// Grey wires. This layer is above the canvas, so their erasing can't reach the bands: they are masked instead.
+    let covers: [Wire]
     let sharp: Set<CGPoint>
     let color: Color
 
     func makeNSView(context: Context) -> BandsView { BandsView() }
 
     func updateNSView(_ view: BandsView, context: Context) {
-        view.show(wires: wires, sharp: sharp, color: color.resolve(in: context.environment).cgColor)
+        view.show(
+            wires: wires, covers: covers, sharp: sharp, color: color.resolve(in: context.environment).cgColor)
     }
 
     final class BandsView: NSView {
         private let sheen = Sheen()
-        private var shown: (wires: [Wire], sharp: Set<CGPoint>, color: CGColor)?
+        private let bands = CALayer()
+        private var shown: (wires: [Wire], covers: [Wire], sharp: Set<CGPoint>, color: CGColor)?
 
         override init(frame: NSRect) {
             super.init(frame: frame)
             wantsLayer = true
+            layer?.addSublayer(bands)
             setAccessibilityElement(false)
         }
 
@@ -207,17 +212,27 @@ struct SheenBands: NSViewRepresentable {
 
         override func viewDidChangeBackingProperties() {
             super.viewDidChangeBackingProperties()
-            layer?.sublayers?.forEach { $0.contentsScale = bandScale }
+            bands.sublayers?.forEach { $0.contentsScale = bandScale }
+            bands.mask?.contentsScale = bandScale
         }
 
         /// Sharp up to the canvas's 200% zoom, which scales this view rather than redrawing it.
         private var bandScale: CGFloat { (window?.backingScaleFactor ?? 2) * 2 }
 
-        func show(wires: [Wire], sharp: Set<CGPoint>, color: CGColor) {
-            if let shown, shown.wires == wires, shown.sharp == sharp, shown.color == color { return }
-            shown = (wires, sharp, color)
-            guard let root = layer else { return }
-            root.sublayers?.forEach { $0.removeFromSuperlayer() }
+        func show(wires: [Wire], covers: [Wire], sharp: Set<CGPoint>, color: CGColor) {
+            if let shown, shown.wires == wires, shown.covers == covers, shown.sharp == sharp, shown.color == color {
+                return
+            }
+            shown = (wires, covers, sharp, color)
+            bands.sublayers?.forEach { $0.removeFromSuperlayer() }
+            bands.mask = sheen.mask(
+                for: wires.map(\.points), under: covers.map { roundedPath($0.points, sharp: sharp) }
+            ).map { path in
+                let mask = CAShapeLayer()
+                mask.path = path
+                mask.contentsScale = bandScale
+                return mask
+            }
             let now = CACurrentMediaTime()
             for wire in wires {
                 let path = roundedPath(wire.points, sharp: sharp)
@@ -248,7 +263,7 @@ struct SheenBands: NSViewRepresentable {
                         animation.timeOffset = offset
                         band.add(animation, forKey: key)
                     }
-                    root.addSublayer(band)
+                    bands.addSublayer(band)
                 }
             }
         }

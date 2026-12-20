@@ -54,7 +54,21 @@ public struct Sheen: Sendable {
         return (start, end)
     }
 
-    /// Length of an orthogonal polyline. The drawn path rounds its corners, so it is a few points shorter per bend.
+    /// Where the bands of `wires` may show when the wires at `covers` draw over them. Nil when there are none.
+    public func mask(for wires: [[CGPoint]], under covers: [CGPath]) -> CGPath? {
+        guard !covers.isEmpty, let widest = layers.map(\.width).max() else { return nil }
+        let points = CGMutablePath()
+        for wire in wires { points.addLines(between: wire) }
+        let all = CGPath(rect: points.boundingBoxOfPath.insetBy(dx: -widest, dy: -widest), transform: nil)
+        // Wide enough for the whole band on a shared run, and for a wire's 6 pt end dots.
+        let width = max(widest + 1, 6)
+        return covers.reduce(all) { mask, cover in
+            mask.subtracting(
+                cover.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 10))
+        }
+    }
+
+    /// Length of an orthogonal polyline.The drawn path rounds its corners, so it is a few points shorter per bend.
     public static func length(_ points: [CGPoint]) -> CGFloat {
         zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
     }
