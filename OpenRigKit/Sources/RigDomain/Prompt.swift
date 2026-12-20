@@ -94,7 +94,7 @@ public struct Waiting: Equatable, Sendable {
     /// Seats stopped at a permission prompt or otherwise needing the person.
     public var prompts = 0
     public var fyis = 0
-    /// Decisions and prompts in a rig with no seat running: nothing moves until it starts, so they aren't urgent.
+    /// Decisions and down seats in a rig with no seat running: nothing moves until it starts, so they aren't urgent.
     public var stoppedDecisions = 0
     public var stoppedPrompts = 0
 
@@ -115,9 +115,11 @@ public struct Waiting: Equatable, Sendable {
     public var quiet: Int { inStoppedRigs + fyis }
     public var isEmpty: Bool { urgent + quiet == 0 }
 
-    /// One rig's "1 decision · 1 prompt · 1 FYI", leaving out zeros. A stopped rig's ends "· rig stopped".
-    public var summary: String {
-        let stopped = urgent == 0 && inStoppedRigs > 0
+    /// One rig's "1 decision · 1 prompt · 1 FYI", leaving out zeros. With nothing urgent, a stopped rig's ends
+    /// "· rig stopped". A running rig can hold rows whose asker is "in a stopped rig".
+    public func summary(rigStopped: Bool) -> String {
+        guard !isEmpty else { return "" }
+        let stopped = rigStopped && urgent == 0
         var parts = [
             (stopped ? stoppedDecisions : decisions, "decision", "decisions"),
             (stopped ? stoppedPrompts : prompts, "prompt", "prompts"), (fyis, "FYI", "FYIs"),
@@ -175,7 +177,9 @@ public func waiting(
     let rigStopped = rig.map(stopped.contains) ?? false
     return entries.reduce(into: Waiting()) { w, entry in
         switch entry {
-        case .prompt, .seat: if rigStopped { w.stoppedPrompts += 1 } else { w.prompts += 1 }
+        // A prompt means its seat is running and the rig list is behind.
+        case .prompt: w.prompts += 1
+        case .seat: if rigStopped { w.stoppedPrompts += 1 } else { w.prompts += 1 }
         case .qitem(let item):
             if let rig, let other = countedUnder(item, me: me, selected: rig), other != rig { return }
             w.add(item, me: me, stopped: stopped)

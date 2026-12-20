@@ -95,14 +95,38 @@ import Testing
         #expect(stopped.inStoppedRigs == 3)
         #expect(stopped.quiet == 4, "everything that waited, FYIs included")
         #expect(!stopped.isEmpty)
-        #expect(stopped.summary == "2 decisions · 1 prompt · 1 FYI · rig stopped")
+        #expect(stopped.summary(rigStopped: true) == "2 decisions · 1 prompt · 1 FYI · rig stopped")
         #expect(stopped.menuBarLabel(appName: "OpenRig") == "OpenRig")
 
         let running = waiting(entries, me: me, rig: "off", stopped: ["another"])
         #expect(running == waiting(entries, me: me, rig: "off"), "a running rig counts as before")
         #expect(running == Waiting(decisions: 2, prompts: 1, fyis: 1))
-        #expect(running.summary == "2 decisions · 1 prompt · 1 FYI")
+        #expect(running.summary(rigStopped: false) == "2 decisions · 1 prompt · 1 FYI")
         #expect(running.menuBarLabel(appName: "OpenRig") == "OpenRig, 3 need you")
+    }
+
+    /// A running rig can list a row whose asker is in a stopped one: the rig itself isn't stopped.
+    @Test func onlyAStoppedRigsSummarySaysTheRigIsStopped() {
+        let fromStopped = NeedsYouEntry.qitem(item("idle", .pending, from: "lead@off", to: "sam@on"))
+        let running = waiting([fromStopped], me: me, rig: "on", stopped: ["off"])
+        #expect(running.urgent == 0)
+        #expect(running.summary(rigStopped: false) == "1 in a stopped rig")
+
+        #expect(Waiting(fyis: 2).summary(rigStopped: true) == "2 FYIs · rig stopped", "a grey count says why")
+        #expect(Waiting(fyis: 2).summary(rigStopped: false) == "2 FYIs")
+        #expect(Waiting().summary(rigStopped: true).isEmpty)
+        // The count is coral for the urgent one, so only the others are named as stopped.
+        #expect(Waiting(prompts: 1, stoppedDecisions: 2).summary(rigStopped: true) == "1 prompt · 2 in a stopped rig")
+    }
+
+    /// A prompt means its seat is running and the rig list is behind. Its banner posts too.
+    @Test func aPromptStaysUrgentWhenItsRigReadsAsStopped() throws {
+        let seat = Seat(id: "s1", logicalId: "dev.one", sessionName: "dev@off", currentQItems: [])
+        let prompt = NeedsYouEntry.prompt(try #require(PromptInstance(seat: seat, stop: stop)), linked: nil)
+        let lost = NeedsYouEntry.seat(
+            Seat(id: "s2", logicalId: "dev.two", sessionName: "dev2@off", status: .detached), .lost)
+        let total = waiting([prompt, lost], me: me, rig: "off", stopped: ["off"])
+        #expect(total == Waiting(prompts: 1, stoppedPrompts: 1))
     }
 
     @Test func aRunningRigStaysUrgentBesideAStoppedOne() {
@@ -116,7 +140,7 @@ import Testing
         #expect(total.urgent == 2, "the running rig's decision and its seat needing attention")
         #expect(total.inStoppedRigs == 3)
         #expect(total.quiet == 3)
-        #expect(total.summary == "1 decision · 1 prompt · 3 in a stopped rig")
+        #expect(total.summary(rigStopped: false) == "1 decision · 1 prompt · 3 in a stopped rig")
         #expect(total.menuBarLabel(appName: "OpenRig") == "OpenRig, 2 need you")
     }
 

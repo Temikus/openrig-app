@@ -473,6 +473,7 @@ struct RigRow: View {
 
     var body: some View {
         let waiting = store.waiting(in: rig)
+        let summary = waiting.summary(rigStopped: store.stoppedRigs.contains(rig.name))
         let line = rigLine(rig)
         let failure = failure
         let tone = failure == nil ? line.tone : .attention
@@ -499,9 +500,9 @@ struct RigRow: View {
         } icon: {
             RigDot(tone: tone, busy: store.rigOps[rig.id])
         }
-        .help(failure?.reason ?? waiting.summary)
+        .help(failure?.reason ?? summary)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(rig.name), \(text)" + (waiting.isEmpty ? "" : ", \(waiting.summary)"))
+        .accessibilityLabel("\(rig.name), \(text)" + (waiting.isEmpty ? "" : ", \(summary)"))
     }
 
     private func captionColor(_ tone: RigLine.Tone) -> Color {
