@@ -25,10 +25,10 @@ struct NotificationSettings: View {
                 Toggle(isOn: kind(.decision)) {
                     RowLabel(
                         "An agent asks you something",
-                        "Clicking it opens the row in the inspector. Not while its rig is stopped.")
+                        "Not shown while its rig is stopped. Clicking it opens the row in the inspector.")
                 }
                 Toggle(isOn: kind(.reply)) {
-                    RowLabel("An agent replies to you", "Not while its rig is stopped.")
+                    RowLabel("An agent replies to you", "Not shown while its rig is stopped.")
                 }
                 Toggle("A seat goes down", isOn: kind(.seatDown))
                 Toggle(isOn: kind(.daemonDown)) {

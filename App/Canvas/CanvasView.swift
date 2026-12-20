@@ -166,7 +166,11 @@ struct CanvasContent: View {
 
     /// Needs-you wires whose row waits on a stopped rig's seat.
     private var quietWires: Set<String> {
-        Set(rig.items.filter { app.stoppedRig(of: $0) != nil }.map { "q:\($0.id)" })
+        Set(
+            routes.wires.filter { wire in
+                wire.kind == .needsYou
+                    && rig.item(String(wire.id.dropFirst(2))).map { app.stoppedRig(of: $0) != nil } == true
+            }.map(\.id))
     }
 
     var body: some View {

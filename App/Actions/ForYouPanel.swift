@@ -64,7 +64,7 @@ struct ForYouPanel: View {
     }
     private var cantReply: String? {
         guard let stoppedRig, askerSeat != nil else { return nil }
-        return "\(stoppedRig) is stopped, so a reply can't reach \(asker). Start the rig first."
+        return "\(stoppedRig) is stopped, so a reply can't reach \(asker). Start the rig to reply."
     }
 
     var body: some View {
