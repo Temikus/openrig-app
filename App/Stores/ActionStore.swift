@@ -112,6 +112,8 @@ final class ActionStore {
     }
 
     /// `perform`, returning what the CLI printed when it succeeded: nil when it failed or was refused.
+    /// A `.startDaemon` whose Studio isn't ready returns its result with the status left running: the caller records
+    /// the outcome, as `AppStore.startDaemon` does.
     func result(
         of action: RigAction, key: String, success: String = "Done", allowOffline: Bool = false
     ) async -> CLIResult? {

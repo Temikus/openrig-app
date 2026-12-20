@@ -30,6 +30,13 @@ enum LiveDaemon {
         "agentActivity", "binding", "needsAttention", "heldReason", "contextUsedPercentage", "currentQitems",
         "pendingWorkCount", "inProgressWorkCount", "blockedWorkCount", "resumeToken",
     ]
+    /// `seatKeys` for a daemon of `semver`. The 0.7 graphs recorded here have no `needsAttention`; 0.8.0 sends it
+    /// on every seat.
+    static func seatKeys(for semver: String?) -> Set<String> {
+        let version = (semver ?? "").split(separator: ".").prefix(2).compactMap { Int($0) }
+        let before08 = version.count == 2 && (version[0], version[1]) < (0, 8)
+        return before08 ? seatKeys.subtracting(["needsAttention"]) : seatKeys
+    }
     static let rigKeys: Set<String> = [
         "rigId", "name", "status", "lifecycleState", "nodeCount", "runningCount", "activeCount", "attentionCount",
         "uptime", "latestSnapshot", "isArchived",
@@ -130,6 +137,7 @@ struct LiveDaemonTests {
     }
 
     @Test func rigsAndSeatsCarryEveryFieldTheAppReads() async throws {
+        let seatKeys = LiveDaemon.seatKeys(for: try await client.health().semver)
         for rig in try await LiveDaemon.raw("/api/ps").items {
             let id = try #require(rig["rigId"]?.string)
             #expect(rig.missing(LiveDaemon.rigKeys) == [], "\(id)")
@@ -138,7 +146,7 @@ struct LiveDaemonTests {
             for node in graph["nodes"]?.items ?? [] where node["type"] == .string("rigNode") {
                 let data = try #require(node["data"])
                 let name = data["canonicalSessionName"]?.string ?? id
-                #expect(data.missing(LiveDaemon.seatKeys) == [], "\(name)")
+                #expect(data.missing(seatKeys) == [], "\(name)")
                 if let activity = data["agentActivity"]?.nonNull {
                     // Only hook evidence has `stale` and `eventAt`. Requiring `evidenceSource` keeps that condition honest.
                     let hook = activity["evidenceSource"] == .string("runtime_hook")
