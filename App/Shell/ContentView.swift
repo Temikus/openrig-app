@@ -205,6 +205,8 @@ struct ContentView: View {
     private var inspectorToggle: some View {
         Button("Inspector", systemImage: "sidebar.right") { inspectorBinding.wrappedValue.toggle() }
             .help(showsInspector ? "Hide Inspector (⌃⌘I)" : "Show Inspector (⌃⌘I)")
+            // With no rig it can't open, but one already open can still be closed.
+            .disabled(store.rig == nil && !showsInspector)
     }
 
     /// The toggle, ⌃⌘I and the system's own close all come through here.
@@ -214,6 +216,8 @@ struct ContentView: View {
 
     private func requestInspector() {
         wantsInspector = true
+        // Remembered: `updateInspector` opens it once a rig is selected. Widening the window now would show nothing.
+        guard store.rig != nil else { return }
         guard !showsInspector, let detailWidth, !InspectorRoom.canOpen(detailWidth: detailWidth) else { return }
         // Asked for in a narrow window: widen it, as Xcode does, and show the inspector once there is room.
         guard let window = NSApp.keyWindow ?? NSApp.mainWindow, let screen = window.screen?.visibleFrame else { return }
@@ -676,12 +680,16 @@ struct RigDetail: View {
                     ActionStatusLine(key: "daemon")
                 }
             } else {
-                ContentUnavailableView("Select a rig", systemImage: "circle.hexagongrid")
-                    // Or the banner sits just above the text, not at the top of the column.
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        BannerStrip { StudioBanner() }
-                    }
+                // The sidebar's "No rigs" has the same condition, and the button to add one.
+                ContentUnavailableView(
+                    store.rigs.isEmpty && store.isUp ? "No rigs yet" : "Select a rig",
+                    systemImage: "circle.hexagongrid"
+                )
+                // Or the banner sits just above the text, not at the top of the column.
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    BannerStrip { StudioBanner() }
+                }
             }
         }
     }
