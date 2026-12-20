@@ -168,9 +168,16 @@ struct CanvasContent: View {
     private var quietWires: Set<String> {
         Set(
             routes.wires.filter { wire in
-                wire.kind == .needsYou
-                    && rig.item(String(wire.id.dropFirst(2))).map { app.stoppedRig(of: $0) != nil } == true
+                wire.kind == .needsYou && rig.item(String(wire.id.dropFirst(2))).map(waitsInStoppedRig) == true
             }.map(\.id))
+    }
+
+    private var opInFlight: Bool { rig.op == .starting || rig.op == .stopping }
+
+    /// Not while this rig starts or stops, as its seats draw. The row may wait in another rig, which that doesn't touch.
+    private func waitsInStoppedRig(_ item: QItem) -> Bool {
+        guard let stopped = app.stoppedRig(of: item) else { return false }
+        return !(opInFlight && stopped == rig.rigName)
     }
 
     var body: some View {
@@ -193,7 +200,7 @@ struct CanvasContent: View {
                         seat: seat, isSelected: selection.seatID == seat.id, selectedQItem: selection.qitemID,
                         showsModel: seat.model != nil && seat.model != commonModel,
                         prompt: prompt, linked: prompt?.linkedQItem(in: rig.items), rigStarting: rig.op == .starting,
-                        rigStopped: rig.op != .starting && rig.op != .stopping && app.selectedRigStopped,
+                        rigStopped: !opInFlight && app.selectedRigStopped,
                         compactions: rig.compactions[seat.id]?.tally.map { ($0, app.settings.compactionRule) }
                     ) { selection.select(seat: seat, in: rig) }
                     .onGeometryChange(for: CGFloat.self) {
@@ -221,7 +228,7 @@ struct CanvasContent: View {
                 WireChip(
                     item: chip.item, kind: chip.wire.kind, label: chip.label,
                     isSelected: chip.wire.kind != .next && chip.item.id == selection.qitemID,
-                    rigStopped: app.stoppedRig(of: chip.item) != nil
+                    rigStopped: waitsInStoppedRig(chip.item)
                 ) { selection.select(qitem: chip.item.id) }
                 .position(x: chip.frame.midX, y: chip.frame.midY)
                 .zIndex(0.5)

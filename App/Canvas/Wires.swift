@@ -106,10 +106,14 @@ struct WireLayer: View {
                         }
                         // Under the sheen the wire steps back so the band stands out; not with Increase Contrast.
                         let dims = !shining.isEmpty && wire.kind == .inFlight && contrast != .increased
-                        // Grey is translucent: cover what's underneath first, or overlapping wires add up to white.
+                        // Grey is translucent: erase the wires underneath first, or they add up to white. Undashed, so
+                        // none show in the gaps. Not painted over, as that would band a pod's translucent fill.
+                        var eraser = context
+                        eraser.blendMode = .clear
                         if covers {
-                            context.stroke(
-                                path, with: .color(Color(nsColor: .windowBackgroundColor)), style: style.strokeStyle)
+                            eraser.stroke(
+                                path, with: .color(.black),
+                                style: StrokeStyle(lineWidth: style.width, lineCap: .round, lineJoin: .round))
                         }
                         context.stroke(
                             path, with: .color(dims ? style.color.opacity(0.6) : style.color),
@@ -117,7 +121,7 @@ struct WireLayer: View {
                         if let start = wire.points.first, let end = wire.points.last {
                             for p in arrow == nil ? [start, end] : [start] {
                                 let dot = Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6))
-                                if covers { context.fill(dot, with: .color(Color(nsColor: .windowBackgroundColor))) }
+                                if covers { eraser.fill(dot, with: .color(.black)) }
                                 context.fill(dot, with: .color(style.color))
                             }
                             if let arrow { context.fill(arrow.head, with: .color(style.color)) }
