@@ -104,12 +104,21 @@ final class PhoneStore {
             code = .showing(
                 try PairingCode.forThisMac(
                     credential: credential, actor: actor, daemon: daemon, relay: reach,
-                    name: Host.current().localizedName))
+                    name: Host.current().localizedName, macID: macID))
         } catch let error as DaemonError {
             code = .failed(Self.message(error))
         } catch {
             code = .failed("Couldn't make a code: \(error)")
         }
+    }
+
+    /// This Mac's id in each code, made on first use and kept, so a phone tells a new code from this Mac (replace)
+    /// from another Mac's (add).
+    private var macID: String {
+        if let id = defaults.string(forKey: "macID") { return id }
+        let id = UUID().uuidString
+        defaults.set(id, forKey: "macID")
+        return id
     }
 
     /// Leaves the credential live: the code may have been scanned.

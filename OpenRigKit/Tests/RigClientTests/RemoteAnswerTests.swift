@@ -166,15 +166,15 @@ import Testing
         #expect(outbox.loads == loads)
     }
 
-    /// An entry saved under another pairing's credential is dropped, never sent to this Mac.
-    @Test func anotherPairingsAnswerIsDroppedUnsent() async throws {
+    /// An entry saved under another pairing's credential is never sent to this Mac, and stays for that Mac's session.
+    @Test func anotherPairingsAnswerStaysUnsent() async throws {
         let outbox = MemoryAnswerOutbox()
         try outbox.add(
             PendingAnswer(
                 id: "answerother1", credentialID: "another-credential", requestID: "qitem-x", body: Data("{}".utf8)))
         let (_, script) = try await session([], outbox: outbox)
         #expect(posts(script).isEmpty)
-        #expect(try outbox.load().isEmpty)
+        #expect(try outbox.load().map(\.id) == ["answerother1"])
     }
 
     @Test func aReplyIsOneSubmissionUnderTheFirstOpenQuestion() async throws {

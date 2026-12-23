@@ -47,13 +47,18 @@ public protocol PairingStore: Sendable {
 /// One generic-password item, readable after the first unlock and never synced or restored to another device.
 public struct KeychainPairingStore: PairingStore {
     public var service: String
+    /// The slot. `pairing` is the one item phones kept before multi-Mac pairing.
+    public var account: String
 
-    public init(service: String = "dev.openrig.Remote.pairing") { self.service = service }
+    public init(service: String = "dev.openrig.Remote.pairing", account: String = "pairing") {
+        self.service = service
+        self.account = account
+    }
 
     public struct Failure: Error, Equatable { public var status: OSStatus }
 
     private var query: [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: "pairing"]
+        [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecAttrAccount: account]
     }
 
     public func load() throws -> RemotePairing? {
@@ -95,4 +100,56 @@ public final class MemoryPairingStore: PairingStore {
     public func load() throws -> RemotePairing? { stored.withLock { $0 } }
     public func save(_ pairing: RemotePairing) throws { stored.withLock { $0 = pairing } }
     public func delete() throws { stored.withLock { $0 = nil } }
+}
+
+/// Every paired Mac's pairing, one store per slot.
+public protocol PairingVault: Sendable {
+    /// The slots that hold a pairing.
+    func slots() throws -> [String]
+    func store(slot: String) -> any PairingStore
+}
+
+/// One Keychain item per Mac, all under one service. Saving one Mac never rewrites another's token.
+public struct KeychainPairingVault: PairingVault {
+    public var service: String
+
+    public init(service: String = "dev.openrig.Remote.pairing") { self.service = service }
+
+    public func slots() throws -> [String] {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecReturnAttributes: true,
+            kSecMatchLimit: kSecMatchLimitAll,
+        ]
+        var items: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &items)
+        if status == errSecItemNotFound { return [] }
+        guard status == errSecSuccess, let list = items as? [[String: Any]] else {
+            throw KeychainPairingStore.Failure(status: status)
+        }
+        return list.compactMap { $0[kSecAttrAccount as String] as? String }
+    }
+
+    public func store(slot: String) -> any PairingStore { KeychainPairingStore(service: service, account: slot) }
+}
+
+/// For tests and previews.
+public final class MemoryPairingVault: PairingVault {
+    private let stores = Mutex<[String: MemoryPairingStore]>([:])
+
+    public init(_ pairings: [String: RemotePairing] = [:]) {
+        stores.withLock { $0 = pairings.mapValues { MemoryPairingStore($0) } }
+    }
+
+    public func slots() throws -> [String] {
+        stores.withLock { $0.filter { (try? $0.value.load()) != nil }.keys.sorted() }
+    }
+
+    public func store(slot: String) -> any PairingStore {
+        stores.withLock { stores in
+            if let store = stores[slot] { return store }
+            let store = MemoryPairingStore()
+            stores[slot] = store
+            return store
+        }
+    }
 }

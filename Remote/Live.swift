@@ -3,9 +3,9 @@ import OSLog
 import RigClient
 import RigModel
 
-extension RemoteSession {
-    /// The Keychain and the real network. Debug builds apply `OPENRIG_DEBUG_STATE`.
-    static func live() -> RemoteSession {
+extension PairedMacs {
+    /// The Keychain and the real network. Debug builds apply `OPENRIG_DEBUG_STATE` once launched.
+    static func live() -> PairedMacs {
         let standard = RemoteConnector.standardClient()
         #if DEBUG
             let relayHost = DebugHooks.relayHost
@@ -17,15 +17,14 @@ extension RemoteSession {
             #endif
             return endpoint
         }
-        let session = RemoteSession(
-            store: KeychainPairingStore(), outbox: FileAnswerOutbox.standard(),
-            connector: RemoteConnector(
-                client: { standard(reach($0), $1) }, localNetworkDenied: { await RigClient.localNetworkDenied($0) }),
-            desk: { RelayTransport.deskClient(reach($0), $1) })
-        #if DEBUG
-            session.statusOverride = DebugHooks.state
-        #endif
-        return session
+        let outbox = FileAnswerOutbox.standard()
+        let connector = RemoteConnector(
+            client: { standard(reach($0), $1) }, localNetworkDenied: { await RigClient.localNetworkDenied($0) })
+        return PairedMacs(vault: KeychainPairingVault(), outbox: outbox) { slot, store in
+            RemoteSession(
+                slot: slot, store: store, outbox: outbox, connector: connector,
+                desk: { RelayTransport.deskClient(reach($0), $1) })
+        }
     }
 }
 
@@ -50,9 +49,11 @@ enum PairingStep: Hashable {
         /// `scanner` opens the scanner, `settings` the Settings tab.
         static var screen: String? { environment["OPENRIG_DEBUG_SCREEN"] }
 
-        /// Pairs at launch through `pair(link:)`, as a scan or paste does. `simctl openurl` would stop at the
-        /// system's "Open in OpenRig?" confirmation.
-        static var pairLink: String? { environment["OPENRIG_DEBUG_PAIR_LINK"] }
+        /// Pairs at launch through `pair(link:)`, as a scan or paste does, one Mac per link. Links are separated by
+        /// spaces. `simctl openurl` would stop at the system's "Open in OpenRig?" confirmation.
+        static var pairLinks: [String] {
+            environment["OPENRIG_DEBUG_PAIR_LINK"]?.split(separator: " ").map(String.init) ?? []
+        }
 
         /// Handles a link as `onOpenURL` does: it waits for the person's confirmation.
         static var openedLink: String? { environment["OPENRIG_DEBUG_OPEN_LINK"] }
@@ -128,9 +129,21 @@ enum PairingStep: Hashable {
         static var send: Bool { environment["OPENRIG_DEBUG_SEND"] == "1" }
 
         /// Replaces the status after each real check, keeping what was read: `unreachable`, `local-network-denied`,
-        /// `unpaired`, `unsupported`, `no-safe-address`.
-        static var state: RemoteStatus? {
-            switch environment["OPENRIG_DEBUG_STATE"] {
+        /// `unpaired`, `unsupported`, `no-safe-address`. Alone it applies to every Mac; `2:unpaired` only to the
+        /// second, and several are separated by commas.
+        @MainActor static func applyStates(to macs: [RemoteSession]) {
+            for part in (environment["OPENRIG_DEBUG_STATE"] ?? "").split(separator: ",") {
+                let pieces = part.split(separator: ":", maxSplits: 1).map(String.init)
+                if pieces.count == 2, let n = Int(pieces[0]), macs.indices.contains(n - 1) {
+                    macs[n - 1].statusOverride = state(pieces[1])
+                } else if pieces.count == 1 {
+                    for mac in macs { mac.statusOverride = state(pieces[0]) }
+                }
+            }
+        }
+
+        static func state(_ name: String) -> RemoteStatus? {
+            switch name {
             case "unreachable": .unreachable(detail: "Could not connect to the server.")
             case "local-network-denied": .localNetworkDenied
             case "unpaired": .unpaired

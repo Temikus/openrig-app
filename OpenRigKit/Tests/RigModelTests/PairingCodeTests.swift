@@ -62,6 +62,15 @@ import Testing
         #expect(try parsed("\(lan)&\(rest)&name=").name == nil)
     }
 
+    /// Older codes have no Mac id, and older phones skip it.
+    @Test func carriesTheMacsID() throws {
+        var original = try code()
+        original.macID = "6F1C2A9E-0B3D-4C5E-8F7A-1B2C3D4E5F60"
+        #expect(try PairingCode(parsing: original.url.absoluteString).macID == original.macID)
+        #expect(try code().macID == nil)
+        #expect(try parsed("\(lan)&\(rest)&mac=").macID == nil)
+    }
+
     @Test func linkUsesTheRemoteScheme() throws {
         let url = try code().url
         #expect(url.scheme == "openrig-remote")

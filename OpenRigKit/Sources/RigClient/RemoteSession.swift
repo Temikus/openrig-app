@@ -17,8 +17,8 @@ public final class RemoteSession {
     public private(set) var lastReached: Date?
     /// Why the last link didn't pair, or why Unpair failed.
     public var pairingError: String?
-    /// A link opened from outside the app, waiting for the person's yes.
-    public var pendingCode: PairingCode?
+    /// This Mac's Keychain slot, unchanged when a new code replaces its pairing. Screens name their Mac by it.
+    public let slot: String
     /// Replaces the status after each real check, keeping what was read. For headless captures.
     public var statusOverride: RemoteStatus?
     /// Half-made answers by decision, kept while the person moves around. Memory only.
@@ -54,11 +54,12 @@ public final class RemoteSession {
     public private(set) var unconfirmedPromptSeat: String?
 
     public init(
-        store: any PairingStore, outbox: any AnswerOutbox = MemoryAnswerOutbox(),
+        slot: String = "pairing", store: any PairingStore, outbox: any AnswerOutbox = MemoryAnswerOutbox(),
         answerRetryDelay: Duration = .seconds(1),
         desk: @escaping @Sendable (RemoteEndpoint, PairingCode) -> RelayDeskClient? = { _, _ in nil },
         connect: @escaping @Sendable (PairingCode) async -> RemoteConnector.Outcome
     ) {
+        self.slot = slot
         self.store = store
         self.outbox = outbox
         self.answerRetryDelay = answerRetryDelay
@@ -68,13 +69,16 @@ public final class RemoteSession {
         countUnsent()
     }
 
-    private func countUnsent() { unsentAnswers = (try? outbox.load().count) ?? 0 }
+    private func countUnsent() {
+        let credential = pairing?.code.credentialID
+        unsentAnswers = (try? outbox.load().count { $0.credentialID == credential }) ?? 0
+    }
 
     public convenience init(
-        store: any PairingStore, outbox: any AnswerOutbox, connector: RemoteConnector,
+        slot: String = "pairing", store: any PairingStore, outbox: any AnswerOutbox, connector: RemoteConnector,
         desk: @escaping @Sendable (RemoteEndpoint, PairingCode) -> RelayDeskClient? = RelayTransport.deskClient
     ) {
-        self.init(store: store, outbox: outbox, desk: desk, connect: { await connector.connect($0) })
+        self.init(slot: slot, store: store, outbox: outbox, desk: desk, connect: { await connector.connect($0) })
     }
 
     /// Everything Needs you lists, or nil when a state screen takes its place.
@@ -107,31 +111,17 @@ public final class RemoteSession {
 
     // MARK: Pairing
 
-    /// A scan or paste inside the app: the person chose it, so it pairs at once.
+    /// Pairs this slot with the link's Mac, replacing what it held.
     public func pair(link: String) {
         do {
-            save(try PairingCode(parsing: link))
+            pair(try PairingCode(parsing: link))
         } catch {
             pairingError = Self.message(for: error)
         }
-    }
-
-    /// A link from another app or a web page. Anyone can send one, so it pairs only after the person confirms.
-    public func receive(openedLink link: String) {
-        do {
-            pendingCode = try PairingCode(parsing: link)
-        } catch {
-            pairingError = Self.message(for: error)
-        }
-    }
-
-    public func confirmPending() {
-        if let pendingCode { save(pendingCode) }
-        pendingCode = nil
     }
 
     /// A failed save leaves the old pairing in place.
-    private func save(_ code: PairingCode) {
+    public func pair(_ code: PairingCode) {
         let new = RemotePairing(code: code, pairedAt: .now)
         do {
             try store.save(new)
@@ -141,10 +131,8 @@ public final class RemoteSession {
         }
         // Answers held back for the old pairing never go to the new one, and its relay secret goes.
         if let old = pairing?.code.credentialID, old != code.credentialID {
-            try? outbox.removeAll()
+            try? outbox.removeAll(credentialID: old)
             RelayTransport.forget(identity: old)
-        } else if pairing == nil {
-            try? outbox.removeAll()
         }
         pairing = new
         forgetReads()
@@ -161,10 +149,12 @@ public final class RemoteSession {
                 "This phone couldn't remove the pairing from its Keychain, so it still holds the key. Try again, or delete the app."
             return
         }
-        // The person unpaired to stop: nothing held back goes later, to this Mac or another, and the relay secret
-        // leaves memory.
-        try? outbox.removeAll()
-        if let old = pairing?.code.credentialID { RelayTransport.forget(identity: old) }
+        // The person unpaired to stop: nothing held back goes later, and the relay secret leaves memory. Other Macs'
+        // answers stay.
+        if let old = pairing?.code.credentialID {
+            try? outbox.removeAll(credentialID: old)
+            RelayTransport.forget(identity: old)
+        }
         pairing = nil
         forgetReads()
         pairingError = nil
@@ -401,16 +391,12 @@ public final class RemoteSession {
         }
     }
 
-    /// Sends again, with the same id and bytes, what an earlier attempt couldn't confirm. An entry from another
-    /// pairing is dropped unsent. A decision's record follows; if its answer landed with more to send, the rest goes
-    /// after a fresh read (`refresh`).
+    /// Sends again, with the same id and bytes, what an earlier attempt couldn't confirm. Another pairing's entries
+    /// are left for its own session. A decision's record follows; if its answer landed with more to send, the rest
+    /// goes after a fresh read (`refresh`).
     private func resendPending(with client: AppClient) async {
         guard let pending = try? outbox.load(), let credential = pairing?.code.credentialID else { return }
-        for answer in pending where !inFlight.contains(answer.id) {
-            guard answer.credentialID == credential else {
-                try? outbox.remove(id: answer.id)
-                continue
-            }
+        for answer in pending where !inFlight.contains(answer.id) && answer.credentialID == credential {
             let delivery = await deliver(answer, with: client, attempts: 1)
             guard var record = sent[answer.requestID], record.outcome == .notFinished else { continue }
             switch delivery {
