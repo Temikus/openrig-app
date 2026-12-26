@@ -159,11 +159,6 @@ struct CanvasContent: View {
     /// The seat VoiceOver is on, which holds the layout as the pointer does.
     @AccessibilityFocusState private var voiceOverSeat: String?
 
-    private var commonModel: String? {
-        let counts = Dictionary(grouping: graph.seats.compactMap(\.model), by: { $0 }).mapValues(\.count)
-        return counts.max { $0.value < $1.value }?.key
-    }
-
     /// Needs-you wires whose row waits on a stopped rig's seat.
     private var quietWires: Set<String> {
         Set(
@@ -175,6 +170,7 @@ struct CanvasContent: View {
 
     var body: some View {
         let order = readingOrder
+        let common = commonModel(in: graph)
         ZStack(alignment: .topLeading) {
             ForEach(podFrames, id: \.id) { pod in
                 PodGroup(title: pod.title, seatCount: pod.count)
@@ -191,7 +187,7 @@ struct CanvasContent: View {
                     let prompt = rig.prompts.first { $0.seatID == seat.id }
                     SeatNode(
                         seat: seat, isSelected: selection.seatID == seat.id, selectedQItem: selection.qitemID,
-                        showsModel: seat.model != nil && seat.model != commonModel,
+                        showsModel: seat.model != nil && seat.model != common,
                         prompt: prompt, linked: prompt?.linkedQItem(in: rig.items), rigStarting: rig.op == .starting,
                         rigStopped: rig.op != .starting && rig.op != .stopping && app.selectedRigStopped,
                         compactions: rig.compactions[seat.id]?.tally.map { ($0, app.settings.compactionRule) }
