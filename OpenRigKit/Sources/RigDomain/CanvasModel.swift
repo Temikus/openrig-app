@@ -36,3 +36,11 @@ public func specWireRequests(for graph: RigGraph) -> [WireRequest] {
         }
     }
 }
+
+/// The model more of the rig's seats use than any other; the canvas leaves its badge out. Nil on a tie.
+public func commonModel(in graph: RigGraph) -> String? {
+    let counts = Dictionary(grouping: graph.seats.compactMap(\.model), by: { $0 }).mapValues(\.count)
+    let most = counts.values.max()
+    let top = counts.filter { $0.value == most }
+    return top.count == 1 ? top.keys.first : nil
+}
