@@ -48,4 +48,16 @@ import Testing
         #expect(input.pods[1].seatIDs == ["b", "c"])
         #expect(specWireRequests(for: graph).isEmpty, "edges to unknown seats are dropped")
     }
+
+    @Test(
+        arguments: [
+            (["opus", "fable", "opus", "sonnet"], "opus"),
+            (["opus", "fable", "sonnet", "fable", "opus"], nil),
+            (["opus", nil, nil], "opus"),
+            ([nil], nil),
+        ] as [([String?], String?)])
+    func commonModelIsNilOnATie(models: [String?], common: String?) {
+        let seats = models.enumerated().map { Seat(id: "\($0.offset)", logicalId: "s", model: $0.element) }
+        #expect(commonModel(in: RigGraph(pods: [], seats: seats, edges: [])) == common)
+    }
 }
